@@ -565,6 +565,22 @@ export interface MatchLinkSetup {
    *  model is authoritative-host, not lockstep: only the host applies a command, and every
    *  other client learns the result from its snapshot, not from the command itself. */
   hostPeer: number;
+  /** The match is played ALONE, its rules on a thread of this same machine
+   *  (docs/rules-thread.md): on the page, the way to ask that thread for something; on the
+   *  thread, the way to tell the page. Absent on a match with other people in it. */
+  rules?: RulesPort | RulesHere;
+}
+
+/** The page's way to its own rules thread (src/rules/rulesThread.ts), beside the match's wire. */
+export interface RulesPort {
+  ask<T>(what: string, ...args: unknown[]): Promise<T>;
+  /** Set by the scene: what the thread has to tell the page (`MapViewerScene.rulesTold`). */
+  onTold: (what: string, args: unknown[]) => void;
+}
+
+/** The rules thread's own end of it. */
+export interface RulesHere {
+  tell(what: string, ...args: unknown[]): void;
 }
 
 /**
@@ -867,6 +883,9 @@ export class MatchLink {
    * about a rejoin too, but it is bounded by the room size and nothing reads it.
    */
   private readonly owed = new Set<number>();
+  /** The rules thread, mid-way through several steps of one frame: the next step's payload will
+   *  replace this one's before the page can look, so only the last one is built. */
+  hold = false;
 
   /**
    * Client side: send one of the local player's commands to the host's authoritative sim.
@@ -1065,6 +1084,7 @@ export class MatchLink {
     this.accum += dt;
     // The host steps at this very rate (game/simRate.ts), so every step is due. The hair of slack
     // is for steps whose floating-point sum falls a whisker short of the interval.
+    if (this.hold) return 0;
     const due = this.accum >= SNAPSHOT_INTERVAL - 1e-6;
     if (due) this.accum = 0;
     if (!due && this.owed.size === 0) return 0;

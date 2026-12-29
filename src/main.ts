@@ -87,6 +87,12 @@ import { GlueAudio } from "./ui/glueAudio";
 import { SoundBoard } from "./audio/sounds";
 import type { DataSource } from "./vfs/types";
 import type { MeleeConfig, SlotConfig } from "./ui/lobby";
+import { RulesThread } from "./rules/rulesThread";
+import { plainMeleeScript } from "./rules/eligible";
+import { readMapScript } from "./world/triggers";
+import { mobilePerf } from "./render/mobilePerf";
+import { resolveRace } from "./data/races";
+import { mountedInstall } from "./vfs/loader";
 import { readMapInfo, readMapPreviewBytes } from "./ui/mapBrowser";
 import { showGlueDialog } from "./ui/glueDialog";
 import { startsExplored } from "./world/mapKind";
@@ -102,7 +108,7 @@ import { LayeredDataSource } from "./vfs/layered";
 import { MpqDataSource } from "./vfs/mpq";
 import { RECOMMENDED_INSTALL } from "./vfs/version";
 import { ModelViewerScene, type SequenceInfo } from "./render/modelViewer";
-import { MapViewerScene, lastRecordedReplay } from "./render/mapViewer";
+import { MapViewerScene, lastRecordedReplay, randomSeed } from "./render/mapViewer";
 import { matchLinkFrom, type MatchLinkSetup } from "./game/matchLink";
 import { LoadGate } from "./game/loadGate";
 import { MenuScene } from "./render/menuScene";
@@ -972,7 +978,7 @@ async function saveCurrentGame(name: string): Promise<string> {
   const m = lastMatch;
   const config = scene?.matchConfig();
   if (!scene || !m || !config) throw new Error("there is no match to save");
-  const cap = scene.captureSave();
+  const cap = await scene.captureMatch();
   const header: SaveHeader = {
     format: SAVE_FORMAT,
     version: __OW3_VERSION__,
@@ -1382,6 +1388,9 @@ async function startGame(
   // music is cut, or the departure plays silent. The match owns the screen from here, wire
   // included; the LAN screen handed that over before calling us (LanLobby.handOff).
   await glue.leave();
+  // A match played alone may have its rules on a thread of its own (docs/rules-thread.md), started
+  // now so that it loads beside the page rather than after it.
+  const alone = !link && !restore && !config.replay && !HEADLESS;
   glueAudio?.stop(); // …and the music channel: the map's own script cues its music from here
 
   // The readiness gate goes up FIRST, before a byte is read (src/game/loadGate.ts). A peer on a
@@ -1401,6 +1410,14 @@ async function startGame(
   const mapBytes = map instanceof Uint8Array ? map : new Uint8Array(await map.arrayBuffer());
   // A HEADLESS instance shows no screen and so waits on none (src/headlessBoot.ts).
   const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
+  let rules: RulesThread | null = null;
+  const onPage = alone ? rulesStayBecause(info, config, mapBytes) : "not a match played alone";
+  if (onPage) console.info(`[rules] on the page: ${onPage}`);
+  else {
+    const path = mapPath ?? (map instanceof File ? [...installMaps].find(([, f]) => f === map)?.[0] : undefined) ?? config.mapName ?? info.name;
+    config = settled(config);
+    rules = RulesThread.start(mountedInstall()!, mapBytes, path, config, { map: { path, name: info.name, hash: fnv64(mapBytes), size: mapBytes.length }, install: installFlavour });
+  }
   if (gate && loading) {
     gate.onReady = (peer) => loading.setPeerReady(peer);
     // …including anyone who reported while the screen was still being built.
@@ -1462,6 +1479,8 @@ async function startGame(
     // (~1.0 s of streaming against ~0.3 s of preload).
     const setupProgress = (p: number): void => loading?.setProgress(0.6 + 0.3 * p);
     mapScene?.hostFor(link);
+    // The thread is laying the same map out. One that cannot leaves the rules on the page, where
+    // they always were.
     await step(0.6, () => (info.isMelee
       ? mapScene?.startMelee(config, setupProgress)
       : mapScene?.startCustom(config, setupProgress)));
@@ -1506,6 +1525,12 @@ async function startGame(
     // `Preload` natives do for a map). It is also what the hold below is spent on.
     const tailStart = performance.now();
     await mapScene?.preloadForStart((p) => loading?.setProgress(0.9 + 0.1 * p));
+    if (rules && (await rules.ready) && mapScene) {
+      mapScene.attachMatchLink(rules.link(config));
+      rulesThread = rules;
+      const scene = mapScene;
+      rules.onLost = (why) => scene.rulesLost(why);
+    } else rules?.stop(), (rules = null);
     // Our bar is full. Tell the room (a LAN match), and hold while any other machine is still
     // loading — their seats light as their messages arrive and the bar's caption becomes the
     // game's own "WAITING FOR OTHER PLAYERS". `waitForAll` gives up after a minute rather than
@@ -1552,6 +1577,7 @@ async function startGame(
     loadingCanvas.width = 1;
     loadingCanvas.height = 1;
     mapScene?.holdAtStart(false);
+    rules?.go();
     mapScene?.setLoadingScreen(false);
     sounds?.setLoadingGate(false);
   }
@@ -1585,6 +1611,48 @@ function previewOf(bytes: Uint8Array): MapPreview | null {
     console.warn("[OpenWar3] couldn't read the map's minimap markers:", err);
     return null;
   }
+}
+
+/** The thread the match on screen has its rules on, if it has one. */
+let rulesThread: RulesThread | null = null;
+
+/**
+ * Do this match's rules go on a thread of their own? One person against computers on a plain melee
+ * map (rules/eligible.ts), on a machine with the cores and the memory for a second copy of the
+ * world. `?rules=thread` and `?rules=page` say so outright, and a `?dev` boot stays on the page:
+ * its tools reach straight into the world. Null when they do, else why they stay on the page.
+ */
+function rulesStayBecause(info: MapInfo, config: MeleeConfig, map: Uint8Array): string | null {
+  const flags = new URLSearchParams(location.search);
+  const said = flags.get("rules");
+  if (said === "page") return "asked for";
+  if (!mountedInstall() || typeof OffscreenCanvas === "undefined") return "nothing to start a thread with";
+  if (!info.isMelee || config.campaign) return "not a melee map";
+  if (config.observer || !config.slots.some((s) => s.controller === "user")) return "nobody plays";
+  if (said !== "thread") {
+    const { hardwareConcurrency, deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+    // A 32-bit build is told by its heap (electron/main.mjs HEAP_MIB): it has no room for two.
+    const heap = (performance as Performance & { memory?: { jsHeapSizeLimit: number } }).memory?.jsHeapSizeLimit ?? 0;
+    if (flags.has("dev")) return "a dev boot";
+    if (mobilePerf() || hardwareConcurrency < 4 || (deviceMemory ?? 0) < 8 || heap < 2e9) {
+      return `the machine (${hardwareConcurrency} cores, ${deviceMemory ?? "?"} GB, heap ${Math.round(heap / 1048576)} MB)`;
+    }
+  }
+  try {
+    const script = readMapScript(new MpqDataSource("map", map));
+    return script.language === "jass" && plainMeleeScript(script.source) ? null : "the map's script does more than a melee map's";
+  } catch {
+    return "the map's script cannot be read"; // the page will say what is wrong with it
+  }
+}
+
+/** The config with every roll in it made, so that two copies of the match make the same ones. */
+function settled(config: MeleeConfig): MeleeConfig {
+  return {
+    ...config,
+    seed: config.seed ?? randomSeed(),
+    slots: config.slots.map((s) => (s.race === "random" ? { ...s, race: resolveRace(s.race), random: true } : s)),
+  };
 }
 
 /** The relay peers of the OTHER machines in this match — everyone the gate waits for. A seat
@@ -1753,6 +1821,8 @@ function endMatch(): void {
   // socket open behind a player who is back at the main menu.
   if (matchLink && matchBegan !== null) onlineLobby()?.report("match-end", { secs: Math.round((Date.now() - matchBegan) / 1000) });
   matchBegan = null;
+  rulesThread?.stop();
+  rulesThread = null;
   matchLink?.channel.close?.();
   matchLink = null;
   lan = null; // the wire the match owned is closed; a fresh LAN session opens a fresh one

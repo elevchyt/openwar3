@@ -48,11 +48,17 @@ export interface LoadResult {
 let installBuild = "";
 export const installedBuild = (): string => installBuild;
 
+/** The install that is mounted, as it was picked: what a rules thread opens for itself
+ *  (src/rules/rulesThread.ts). */
+let pickedInstall: PickedInstall | null = null;
+export const mountedInstall = (): PickedInstall | null => pickedInstall;
+
 export async function loadProfile(
   install: PickedInstall,
   profile: ContentProfile,
   onProgress?: LoadProgress,
 ): Promise<LoadResult> {
+  pickedInstall = install;
   // The version gate, BEFORE a byte is mounted (src/vfs/version.ts). Here rather than at either
   // door, because both go through this function — the browser's picker, the desktop app reading
   // the folder it remembered, and the scripted `?dev` boot — and a check that only one of them

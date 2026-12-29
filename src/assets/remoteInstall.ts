@@ -70,13 +70,20 @@ export async function rangedReader(url: FileUrl, path: string): Promise<ByteRead
   // applies a Range HEADER to the hook's answer a second time (android/…/InstallStore.java), so
   // every slice not starting at byte 0 failed. The desktop shell and the dev server read the header.
   const byQuery = head.headers.get("x-ow3-ranges") === "query";
+  return urlReader(url(path), size, byQuery);
+}
+
+/** The reader over one URL whose size is known: what `rangedReader` answers with, and what the
+ *  rules thread builds for itself from a reader's `source` (src/rules/rules.worker.ts). */
+export function urlReader(url: string, size: number, byQuery: boolean): ByteReader {
   return {
     size,
+    source: { url: new URL(url, location.href).href, byQuery },
     slice: async (start, end) => {
       const res = byQuery
-        ? await fetch(`${url(path)}&range=${start}-${end - 1}`)
-        : await fetch(url(path), { headers: { Range: `bytes=${start}-${end - 1}` } });
-      if (!res.ok) throw new Error(`${path} [${start},${end}): ${res.status}`);
+        ? await fetch(`${url}&range=${start}-${end - 1}`)
+        : await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+      if (!res.ok) throw new Error(`${url} [${start},${end}): ${res.status}`);
       return new Uint8Array(await res.arrayBuffer());
     },
   };

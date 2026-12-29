@@ -4,8 +4,15 @@
 
 import type { MatchLogSink } from "./matchLog";
 
+/** A thread of our own has none of these doors, and is handed one (src/rules/hosted.ts). */
+let handed: MatchLogSink | null = null;
+export function setMatchLogSink(sink: MatchLogSink): void {
+  handed = sink;
+}
+
 /** The sink this build has: the dev server's, the desktop shell's, or none. */
 export function matchLogSink(): MatchLogSink | null {
+  if (handed) return handed;
   // A HEADLESS instance (src/headlessBoot.ts) hands its log to the test tool, which writes it
   // beside the match's replay in the batch's own folder.
   const headless = (window as unknown as { ow3headless?: { matchLog?: MatchLogSink } }).ow3headless?.matchLog;

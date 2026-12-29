@@ -134,6 +134,11 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   per call — ~24% of a 287-unit frame, more than the whole renderer cost by then. `targetFlagSet`
   (data/abilities.ts) normalises once per array and keeps it in a WeakMap: **−23% in Low
   Performance Mode and −26% at full quality**, exact, with `TargetFlagCache.enabled` to re-measure.
+- **Rules thread:** read [`docs/rules-thread.md`](docs/rules-thread.md) before touching
+  [`src/rules/`](src/rules/), `MapViewerScene.rules`/`rulesHere` or anything only single player may
+  do. A solo match on a plain melee map runs its rules in a Web Worker as a LAN HOST with nobody
+  sitting at it, and the page is its one client. So a new single-player power (a cheat, a dev tool, a
+  dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture.
 - **Replays:** read [`docs/replays.md`](docs/replays.md) before touching
   [`src/game/replay.ts`](src/game/replay.ts), `Authority.onCommand`, `Interpreter.inputTap`, a
   `spawnUnit` call site or anything that makes the sim wait on the renderer. A replay (`.o3r`) is

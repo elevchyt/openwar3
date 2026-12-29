@@ -64,9 +64,9 @@ import { WeatherOverlay } from "./weather";
 import { loadWeatherRegistry, type WeatherRegistry } from "../data/weather";
 import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type ColliderBatch } from "./debugColliders";
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
-import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type RtsHost, type SelectionInfo, type PlacedRef } from "../game/rts";
+import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
-import type { MatchLinkSetup } from "../game/matchLink";
+import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView } from "../game/mapScreen";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
@@ -356,7 +356,7 @@ const PAD_PAN_SCALE = 0.75;
 /** A match seed for a game nobody specified one for (single player). Math.random is fine
  *  HERE and nowhere near the sim: this picks the seed, it doesn't roll off it. The Park-
  *  Miller LCG the sim uses wants a positive int below 2^31-1. */
-function randomSeed(): number {
+export function randomSeed(): number {
   return 1 + Math.floor(Math.random() * 2147483645);
 }
 
@@ -3931,7 +3931,7 @@ export class MapViewerScene {
     // Nothing to name the map by (a dev boot with no start, a test page), a mission (a chapter
     // is not a game off a list, and WC3 keeps no replay of one either), or a build with nowhere
     // to put the file: nothing records. A LAN CLIENT stops it again in `attachMatchLink`.
-    if (!this.replayMap || config.campaign || !replaySink()) return;
+    if (!this.replayMap || config.campaign || !(this.rulesHere || replaySink())) return;
     // …nor a phone's own game, whose steps run in slices (`slicing`): an input that lands between
     // two of them has no place in a step a replay could put it back at.
     if (mobilePerf()) return;
@@ -3947,6 +3947,7 @@ export class MapViewerScene {
       // set on a seat that was Random, which is what the watcher's HUD prints.
       config: {
         ...config,
+        ...(this.rulesHere ? { localPlayer: this.pageSeat, observer: undefined } : {}),
         seed,
         replay: undefined,
         slots: config.slots.map((s) => ({ ...s, race: races.get(s.id) ?? s.race, random: s.random || s.race === "random" })),
@@ -3967,8 +3968,8 @@ export class MapViewerScene {
           // when the match turns out to be MULTIPLAYER — the wire attaches after this header is
           // made (`attachMatchLink`) — since only a multiplayer replay goes to the collection.
         })),
-      localPlayer: this.localPlayer,
-      observer: this.observer,
+      localPlayer: this.rulesHere ? this.pageSeat : this.localPlayer,
+      observer: this.observer && !this.rulesHere,
       simHz: this.simHz,
       edition: isRoc() ? "roc" : "tft",
       patch: patchLevel(),
@@ -4514,6 +4515,7 @@ export class MapViewerScene {
   saveRefusal(): string | null {
     if (!this.rts || !this.viewer.map) return "no match";
     if (this.replayPlayback) return "a replay";
+    if (this.rules) return this.startHeld ? "the loading screen" : this.rulesRefuseSave;
     if (this.rts.frozenClient || this.hostSeat !== null) return "a multiplayer game";
     if (this.matchEnded) return "a finished match";
     if (this.startHeld) return "the loading screen";
@@ -4683,6 +4685,8 @@ export class MapViewerScene {
     // The region pump's bookkeeping is a cache of where the units WERE (TRANSIENT): measured whole.
     this.mapScript?.interp.forgetRegionCaches();
     if (!inPlace) this.loadedFromSave = true;
+    // Saved on the rules thread, the player was somebody at another machine (jass/seatScreens.ts).
+    this.mapScript?.interp.rt.screens.leave(this.localPlayer);
     // MAP_RELOADED is what a SUB-MAP campaign tells "the player came back" by: its main map's
     // EVENT_GAME_LOADED trigger opens on `IsMapFlagSet(MAP_RELOADED)` and only then restores the
     // heroes the side map stored ("TROLL CAMPAIGN" Chapter 3's `MainMap Loaded from SubMap 1`,
@@ -5152,6 +5156,7 @@ export class MapViewerScene {
     this.replayStates = null;
     if (this.rts) this.rts.simWorld.deathTap = null;
     this.rts?.setCommandTap(null);
+    if (this.rules) return this.keepThreadReplay(this.rules);
     if (!rec) return;
     const networked = this.replayNetworked;
     this.replayNetworked = false;
@@ -5183,6 +5188,24 @@ export class MapViewerScene {
     lastReplay = { sink, written, suggested: suggestedName(rec.header.map.name) };
   }
 
+  /** THE PAGE: the match is over, so the thread closes its log and hands over the replay, which is
+   *  kept here as one recorded here would be. */
+  private keepThreadReplay(rules: RulesPort): void {
+    this.rules = null;
+    const sink = replaySink();
+    const name = this.replayMap?.name ?? this.mapDisplayName;
+    const written = rules.ask<Uint8Array | null>("end").then(async (bytes) => {
+      if (!bytes || !sink) return false;
+      await sink.saveLast(bytes, autosaveReplay() ? autosaveName(name) : undefined);
+      console.info(`[replay] recorded on the rules thread (${bytes.length} bytes)`);
+      return true;
+    }).catch((err) => {
+      console.warn("[replay] could not be saved:", err);
+      return false;
+    });
+    if (sink) lastReplay = { sink, written, suggested: suggestedName(name) };
+  }
+
   /**
    * The desktop window is closing — Exit Program, Alt+F4, Ctrl+F4, the title bar's X — and the
    * page goes with it, so nothing after this runs: no `stop()`, no score screen. A match that
@@ -5195,7 +5218,7 @@ export class MapViewerScene {
    */
   async closeForShutdown(): Promise<void> {
     if (this.rts?.hostsLanMatch) await this.shareReplay();
-    const had = this.replayRecorder !== null;
+    const had = this.replayRecorder !== null || this.rules !== null;
     this.closeReplay();
     if (had) await lastReplay?.written;
   }
@@ -5299,13 +5322,204 @@ export class MapViewerScene {
   /** HOST: who sits at another machine, said BEFORE the map's script runs, so that what its
    *  `main()` puts on one player's board alone is kept for them (jass/seatScreens.ts). */
   hostFor(setup: MatchLinkSetup | undefined): void {
+    this.rulesHere = setup?.rules && "tell" in setup.rules ? setup.rules : null;
     this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
+  }
+
+  // --- the rules on their own thread (docs/rules-thread.md) ---------------------------------------
+  //
+  // A match played alone may have its rules on a thread of its own: the same scene, run headless in
+  // a worker, HOSTING the match, with this page as its one LAN client. These two say which end this
+  // scene is; everything a match played alone may do that a LAN one may not is asked across `rules`.
+
+  /** THE PAGE: the way to our own rules thread. Null in every other match. */
+  private rules: RulesPort | null = null;
+  /** THE THREAD: this scene is one, and the match it hosts is played alone. */
+  private rulesHere: RulesHere | null = null;
+  /** THE THREAD: the last step whose drains and bookkeeping a frame has done (`start`). */
+  private framedTick = -1;
+  /** THE THREAD: the page has the world stopped: a panel is open there, or nobody can see it. */
+  private pageHolds = false;
+  /** THE THREAD: frames a second over there, for the match log. */
+  private pageFps = 0;
+  /** Whichever end: what the other was last told, so that only news is sent. */
+  private rulesNews = "";
+
+  /** THE THREAD: the seat of the player at the page. */
+  private get pageSeat(): number {
+    return this.hostedSeats[0] ?? this.localPlayer;
+  }
+
+  /** THE THREAD: the page asks for something only the rules can do. */
+  rulesAsked(what: string, args: unknown[]): unknown {
+    const rts = this.rts;
+    if (!rts) throw new Error("no match");
+    const me = this.pageSeat;
+    switch (what) {
+      case "hold":
+        this.pageHolds = args[0] === true;
+        this.syncPanelPause();
+        return;
+      case "fps":
+        this.pageFps = args[0] as number;
+        return;
+      case "speed":
+        return this.setGameSpeed(args[0] as GameSpeed);
+      case "boost":
+        return this.setSpeedBoost(args[0] as number);
+      case "cheat":
+        return this.cheat(args[0] as CheatKind, me);
+      case "cheatsel":
+        return rts.cheatSelected(args[0] as "hp", args[1] as number[]);
+      case "reveal":
+        return rts.revealAllTo(me, args[0] === true);
+      case "spawn":
+        this.replayRecorder?.taint("dev tools spawned units");
+        return void this.spawnTest(args[0] as SpawnRequest);
+      case "ally":
+        return this.setAlly(me, args[0] as number, args[1] as AllianceType, args[2] === true);
+      case "give":
+        return this.giveResources(args[0] as number, args[1] as number, args[2] as number, me);
+      case "click": {
+        // The answer to the dialog the page was last sent, as its own `onClick` would give it.
+        const interp = this.mapScript?.interp;
+        const dialog = interp?.rt.dialogs.find((d) => d.visibleFor.has(me));
+        const button = dialog?.buttons[args[0] as number];
+        if (!interp || !dialog || !button) return;
+        dialog.visibleFor.delete(me);
+        dialog.revision++;
+        return interp.fireDialogClick(button.handleId, button.dialogId, me);
+      }
+      case "save":
+        return this.captureSaveFor(me, args[0] as HandHeld);
+      case "end":
+        return this.endOnThread();
+      default:
+        throw new Error(`the rules thread was asked for "${what}"`);
+    }
+  }
+
+  /** THE THREAD: a frame that stepped tells the page what only this end knows. */
+  private tellPage(): void {
+    const news = { paused: this.scriptPaused, refusal: this.saveRefusal(), speed: this.speed };
+    const text = JSON.stringify(news);
+    if (text === this.rulesNews) return;
+    this.rulesNews = text;
+    this.rulesHere?.tell("news", news);
+  }
+
+  /** THE PAGE: …and here it is. */
+  private rulesTold(what: string, args: unknown[]): void {
+    if (what !== "news") return;
+    const news = args[0] as { paused: boolean; refusal: string | null };
+    this.scriptPaused = news.paused;
+    this.rulesRefuseSave = news.refusal;
+  }
+  private rulesRefuseSave: string | null = null;
+
+  /** THE PAGE, once a frame: stop the thread's world whenever ours is stopped, or not looked at. */
+  private syncRules(dt: number): void {
+    if (!this.rules) return;
+    const hold = this.panelPaused || document.hidden;
+    if (String(hold) !== this.rulesNews) {
+      this.rulesNews = String(hold);
+      this.askRules("hold", hold);
+    }
+    this.rulesFrames++;
+    if ((this.rulesFrameMs += dt) < 1000) return;
+    // The same question tells whether it is still there: a thread that ran out of memory is gone
+    // without a word, and the world would only stand still.
+    if (++this.rulesSilent > MapViewerScene.RULES_SILENCE) return this.rulesLost("no answer");
+    void this.rules.ask("fps", (this.rulesFrames * 1000) / this.rulesFrameMs).then(() => void (this.rulesSilent = 0), () => {});
+    this.rulesFrames = this.rulesFrameMs = 0;
+  }
+  /** Seconds of play without an answer after which the thread is taken for dead. Ours. */
+  private static readonly RULES_SILENCE = 15;
+  private rulesSilent = 0;
+  private rulesFrames = 0;
+  private rulesFrameMs = 0;
+
+  /** THE PAGE: ask and look no further. */
+  private askRules(what: string, ...args: unknown[]): void {
+    this.rules?.ask(what, ...args).catch((err) => console.warn(`[rules] ${what}:`, err));
+  }
+
+  /** THE THREAD: the match is over for the page. What it owes is written: the log, and the replay,
+   *  whose bytes the page keeps under its own options. */
+  private async endOnThread(): Promise<Uint8Array | null> {
+    this.pageHolds = true;
+    this.syncPanelPause();
+    this.closeMatchLog();
+    const rec = this.replayRecorder;
+    this.replayRecorder = null;
+    const ticks = this.simTick - this.replayTick0;
+    if (!rec || ticks <= 0 || this.replayForbidden) return null;
+    rec.end(this.replayEnding(ticks));
+    return rec.finish();
+  }
+
+  /** THE PAGE: the thread is gone, and the world with it. The game's own words for a match whose
+   *  host is not there any more, over a quit button. */
+  rulesLost(why: string): void {
+    console.error("[rules] the match is lost:", why);
+    this.rules = null;
+    this.showDisconnected();
+  }
+
+  /** A cheat, by the panel or by its typed name, and its line in the match's log. */
+  private cheat(kind: CheatKind, player?: number): boolean {
+    const on = this.rts?.cheat(kind, player) ?? false;
+    const toggle = kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall";
+    this.matchLog?.event(`cheat ${kind}${toggle ? (on ? " on" : " off") : ""}`, player ?? this.localPlayer);
+    return on;
+  }
+
+  /** One player's alliance setting towards another, off the Allies dialog. */
+  private setAlly(player: number, other: number, type: AllianceType, on: boolean): void {
+    // An input the command door never sees, so the replay takes it here (game/replay.ts).
+    this.replayRecorder?.push({ k: "ally", p: player, other, type, on });
+    this.rts?.setPlayerAlliance(player, other, type, on);
+  }
+
+  /** THE THREAD: the match written down as the machine its player sits at would hold it, since that
+   *  is where a saved game is loaded. */
+  private captureSaveFor(player: number, hand: HandHeld): ReturnType<MapViewerScene["captureSave"]> {
+    const rt = this.mapScript?.interp.rt;
+    const was = { mine: this.localPlayer, script: rt?.localPlayer, watchers: rt?.watchers };
+    this.localPlayer = player;
+    if (rt) Object.assign(rt, { localPlayer: player, watchers: new Set<number>() });
+    try {
+      return this.rts!.asPlayer(player, this.teamOf(player), hand, () => this.captureSave());
+    } finally {
+      this.localPlayer = was.mine;
+      if (rt) Object.assign(rt, { localPlayer: was.script, watchers: was.watchers });
+    }
+  }
+
+  /** `captureSave`, wherever the rules are: on their own thread, the world is written over there
+   *  and what this screen alone knows (the camera, the music) here. */
+  async captureMatch(): Promise<ReturnType<MapViewerScene["captureSave"]>> {
+    if (!this.rules || !this.rts) return this.captureSave();
+    const why = this.saveRefusal();
+    if (why) throw new Error(`cannot save ${why}`);
+    const cap = await this.rules.ask<ReturnType<MapViewerScene["captureSave"]>>("save", this.rts.handHeld());
+    const { camera, interfaceShown, userUi, userControl, music, mix, loops, cineFilter } = this.captureScene();
+    Object.assign(cap.scene, { camera, interfaceShown, userUi, userControl, music, mix, loops, cineFilter });
+    return cap;
   }
 
   /** Hand the LAN match's end of the wire to the controller (docs/multiplayer.md 10b-note).
    *  A plain pass-through — the scene owns the `RtsController`, and `startGame` in main.ts
    *  owns the setup; neither should reach across the other. */
   attachMatchLink(setup: MatchLinkSetup): void {
+    this.rules = setup.rules && "ask" in setup.rules ? setup.rules : null;
+    this.rulesNews = "";
+    this.rulesSilent = 0;
+    if (this.rts) {
+      this.rts.alone = !!setup.rules;
+      this.rts.askRules = this.rules ? (what, ...args) => this.askRules(what, ...args) : null;
+    }
+    if (this.rules) this.rules.onTold = (what, args) => this.rulesTold(what, args);
     // A client runs no rules: its step draws the host's payloads, at a rate of its own.
     if (!setup.isHost) {
       this.simHz = CLIENT_HZ;
@@ -5344,7 +5558,7 @@ export class MapViewerScene {
       this.replayRecorder = null;
       this.rts.setCommandTap(null);
       this.rts.onInputs = null;
-    } else if (this.replayRecorder && setup.isHost) {
+    } else if (this.replayRecorder && setup.isHost && !this.rulesHere) {
       // The HOST of a multiplayer match: its recording is the match's, and goes to the
       // collection when the match closes (`closeReplay`) — under the host's anonymous id, the one
       // seat whose id this machine knows.
@@ -5354,14 +5568,17 @@ export class MapViewerScene {
     }
     // Everybody who PLAYS a multiplayer match gives their own input track — the host straight into
     // the replay, a client to the host in batches.
-    this.beginInputTrack();
-    void this.voiceChat.warm(); // open the microphone now, so the first press loses nothing
+    if (!setup.rules) {
+      this.beginInputTrack();
+      void this.voiceChat.warm(); // open the microphone now, so the first press loses nothing
+    }
     // Arm the background pump HERE, not from the frame loop: rAF is stopped in a hidden
     // window, so a host whose tab is already covered when the match starts would otherwise
     // never run the frame that starts the pump — the authority sits dead until refocused
     // (exactly how the two-tab harness kills it). The pump stands down while rAF is alive,
     // so arming it early costs nothing on a visible window.
-    this.startBackgroundPump();
+    // (A match played alone stops with its window, wherever its rules are: `syncRules`.)
+    if (!setup.rules) this.startBackgroundPump();
     this.hostSeat = setup.isHost ? null : (setup.seats.find((s) => s.peer === setup.hostPeer)?.id ?? null);
     this.linkSeats = setup.seats;
     this.playersOut.clear();
@@ -5391,7 +5608,13 @@ export class MapViewerScene {
           if (msg.replay) void this.awaitPeerReplay().finally(() => this.rts?.endMatchWire());
           else this.rts?.endMatchWire();
         }
-        if (msg.scores) this.remoteScores = msg.scores; // the host's count (see `leave`)
+        // The host's count (see `leave`). Our own thread is still there to be asked for a later one.
+        if (msg.scores && !this.rules) this.remoteScores = msg.scores;
+        // The sting `MeleeVictoryDialogBJ` and `MeleeDefeatDialogBJ` play is a script's sound, and
+        // the thread that ran them has nothing to play it on.
+        if (this.rules && msg.buttons.some((b) => b.quit)) {
+          this.sounds?.playUi(msg.message === (this.globalStrings?.strings.get("GAMEOVER_VICTORY_MSG") ?? "Victory!") ? "QuestCompleted" : "QuestFailed");
+        }
         this.remoteDialog = {
           handleId: -1, // not the script's; nothing looks it up
           message: msg.message,
@@ -5750,6 +5973,7 @@ export class MapViewerScene {
    *  can be cast on camera. A single unit of the local player's is selected. */
   private async spawnTest(req: SpawnRequest): Promise<void> {
     if (!this.rts || !this.cheatsAllowed) return;
+    if (this.rules) return this.askRules("spawn", { ...req, at: req.at ?? [this.target[0], this.target[1]] });
     const world = this.rts.simWorld;
     const [cx, cy] = req.at ?? [this.target[0], this.target[1]];
     const count = Math.max(1, Math.min(100, Math.trunc(req.count)));
@@ -7942,6 +8166,7 @@ export class MapViewerScene {
         this.remoteDialog = null;
         this.showDialog(null);
         engine?.interp.fireDialogClick(button.handleId, button.dialogId, this.localPlayer);
+        if (button.dialogId < 0) this.askRules("click", -button.handleId - 2); // relayed: the thread's script asked
         if (button.quit) {
           this.scriptPaused = false; // as above: the dialog's own PauseGame goes with it
           // `DialogAddQuitButton(d, doScoreScreen, …)` — the melee victory and defeat screens
@@ -8057,9 +8282,10 @@ export class MapViewerScene {
           // guessed by the recipient — a map raising a quest popup for a remote player must not
           // drop that player off the wire mid-match, and neither must their own defeat while
           // somebody else is still playing.
-          ...(this.matchDecided ? { over: true } : {}),
+          // (A match played alone goes on behind it: Continue Game.)
+          ...(this.matchDecided && !this.rulesHere ? { over: true } : {}),
           // …and the host's replay follows it, so the recipient keeps its wire up for it.
-          ...(this.matchDecided && this.replayRecorder && this.rts?.hostsLanMatch ? { replay: true } : {}),
+          ...(this.matchDecided && !this.rulesHere && this.replayRecorder && this.rts?.hostsLanMatch ? { replay: true } : {}),
         });
         // Remembered only when it actually went somewhere, so a player who has not been
         // seated yet is retried rather than silently written off.
@@ -8103,7 +8329,7 @@ export class MapViewerScene {
     if (this.matchDecided && !this.matchEnded) {
       this.matchEnded = true;
       // …and the replay goes to every peer before it does (issue #158; they wait for it).
-      void this.shareReplay().finally(() => this.rts?.endMatchWire());
+      if (!this.rulesHere) void this.shareReplay().finally(() => this.rts?.endMatchWire());
     }
   }
 
@@ -14448,6 +14674,7 @@ export class MapViewerScene {
   private mountHud(): void {
     this.hud?.dispose();
     const ui = document.getElementById("ui") ?? document.body;
+    if (this.rulesHere) return this.mountScriptUi(ui); // no console where there is nobody to look at one
     // The dim that says "stopped", laid down BEFORE anything else goes into `#ui` so every
     // piece of interface built below paints over it. `#ui` is the layer above both the map
     // canvas and the world overlays (z-index 3 vs 0 and 2), so one element parked at the
@@ -14750,11 +14977,7 @@ export class MapViewerScene {
       minimapBlight: () => this.minimapBlight(),
       consoleSkinned: () => this.consoleSkinned(),
       skinPath: (key) => this.skinPath(key),
-      cheat: (kind) => {
-        const on = this.rts?.cheat(kind) ?? false;
-        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall" ? (on ? " on" : " off") : ""}`);
-        return on;
-      },
+      cheat: (kind) => this.cheat(kind),
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),
       matchSeed: () => this.matchSeed ?? null,
       cheatSelected: (kind) => this.rts?.cheatSelected(kind),
@@ -14891,14 +15114,13 @@ export class MapViewerScene {
       isAlly: (other) => this.rts?.playersAreCoAllied(this.localPlayer, other) ?? false,
       get: (other, type) => this.rts?.getPlayerAlliance(this.localPlayer, other, type) ?? false,
       set: (other, type, value) => {
-        // An input the command door never sees, so the replay takes it here (game/replay.ts).
-        this.replayRecorder?.push({ k: "ally", p: this.localPlayer, other, type, on: value });
-        this.rts?.setPlayerAlliance(this.localPlayer, other, type, value);
+        this.setAlly(this.localPlayer, other, type, value);
+        this.askRules("ally", other, type, value);
       },
       stash: () => this.rts?.stashFor(this.localPlayer) ?? { gold: 0, lumber: 0 },
       trade: (other, gold, lumber) => this.giveResources(other, gold, lumber),
       resourceClick: () => this.sounds?.playUi("InterfaceClick"),
-      mutable: () => !!this.rts?.matchLinkHandle,
+      mutable: () => !!this.rts?.matchLinkHandle && !this.rules,
       isMuted: (p) => this.mutedPlayers.has(p),
       setMuted: (p, on) => void (on ? this.mutedPlayers.add(p) : this.mutedPlayers.delete(p)),
       // A LAN client cannot write: see AllianceModel.writable.
@@ -14980,7 +15202,7 @@ export class MapViewerScene {
    */
   private get cheatsAllowed(): boolean {
     // Not while watching a replay: a cheat now would change a match that was already played.
-    return !!this.rts && !this.rts.networked && !this.replayPlayback;
+    return !!this.rts && (!this.rts.networked || this.rts.alone) && !this.replayPlayback;
   }
 
   /**
@@ -15277,10 +15499,11 @@ export class MapViewerScene {
    * And only ever to an ALLY: the dialog greys an enemy's fields, and this is the last door
    * before the stash (issue #217).
    */
-  private giveResources(other: number, gold: number, lumber: number): void {
-    if (!this.rts?.playersAreCoAllied(this.localPlayer, other)) return;
-    this.replayRecorder?.push({ k: "give", p: this.localPlayer, other, gold, lumber }); // as `ally`
-    this.transferResources(this.localPlayer, other, gold, lumber);
+  private giveResources(other: number, gold: number, lumber: number, from = this.localPlayer): void {
+    if (!this.rts?.playersAreCoAllied(from, other)) return;
+    if (this.rules) return this.askRules("give", other, gold, lumber);
+    this.replayRecorder?.push({ k: "give", p: from, other, gold, lumber }); // as `ally`
+    this.transferResources(from, other, gold, lumber);
   }
 
   /**
@@ -16462,7 +16685,7 @@ export class MapViewerScene {
    * nothing here can leave the world stopped behind something that is no longer there.
    */
   private syncPanelPause(): void {
-    this.panelPaused = this.singlePlayer && this.modalUp;
+    this.panelPaused = this.rulesHere ? this.pageHolds : this.singlePlayer && this.modalUp;
   }
 
   // --- the player's pause (F10 → Pause Game) ------------------------------------------
@@ -20290,7 +20513,7 @@ export class MapViewerScene {
     // A HEADLESS instance has no frame to keep responsive and spends the longer budget (see
     // HEADLESS_FRAME_MS): fewer, longer frames, so less of the wall clock goes to the frame's
     // own bookkeeping between the steps.
-    const budgetEnd = this.speedBoost > 1 || seeking ? now + (this.headless ? MapViewerScene.HEADLESS_FRAME_MS : MapViewerScene.BOOST_FRAME_MS) : Infinity;
+    const budgetEnd = this.speedBoost > 1 || seeking ? now + (this.rules ? MapViewerScene.PAGE_FRAME_MS : this.rulesHere ? MapViewerScene.RULES_FRAME_MS : this.headless ? MapViewerScene.HEADLESS_FRAME_MS : MapViewerScene.BOOST_FRAME_MS) : Infinity;
     // Silent while it races: a minute of fighting in a tenth of a second is noise, not sound.
     if (seeking) this.sounds?.setLoadingGate(true);
     // A phone's step is spread over the frames before the next one (advanceSliced).
@@ -20321,6 +20544,7 @@ export class MapViewerScene {
       this.drawOwed++;
       const lastStep = !(this.simAccum - this.simDt >= this.simDt && steps + 1 < maxSteps)
         || performance.now() + 2 * this.stepCost >= budgetEnd;
+      if (this.rulesHere) this.rts?.holdPayload(!lastStep);
       // The step only; the drawing half waits for the map script below (RtsController.syncDrawn).
       this.rts?.tick(this.simDt, 0); // sim runs in seconds
       this.stepStage = "post";
@@ -20737,7 +20961,7 @@ export class MapViewerScene {
   /** The match's Game Speed, and whether this machine may change it — never in a networked
    *  match, whose speed the host picked for every machine. */
   gameSpeedState(): { speed: GameSpeed; locked: boolean } {
-    return { speed: this.speed, locked: this.speedLocked || this.rts?.networked === true };
+    return { speed: this.speed, locked: this.speedLocked || (this.rts?.networked === true && !this.rts.alone) };
   }
 
   /** Set the Game Speed: the rate the sim's fixed steps come at (`advanceSim`) and the rate the
@@ -20748,6 +20972,7 @@ export class MapViewerScene {
     this.speed = speed;
     this.speedRate = gameSpeedRate(speed) * this.speedBoost * this.replaySpeed;
     if (was !== speed) {
+      this.askRules("speed", speed);
       this.matchLog?.event(`game speed ${gameSpeedLabel(speed, null)}`);
       this.replayRecorder?.push({ k: "speed", speed, boost: this.speedBoost });
     }
@@ -20766,6 +20991,7 @@ export class MapViewerScene {
     if ((!this.cheatsAllowed && !this.replayPlayback) || !Number.isFinite(factor)) return this.speedBoost;
     const next = Math.max(1, Math.min(MapViewerScene.MAX_SPEED_BOOST, factor));
     if (next === this.speedBoost) return next;
+    this.askRules("boost", next);
     this.speedBoost = next;
     this.speedRate = gameSpeedRate(this.speed) * this.speedBoost * this.replaySpeed;
     this.matchLog?.event(`sim speed ${Math.round(next * 100)}% (cheat)`);
@@ -20784,6 +21010,10 @@ export class MapViewerScene {
    *  a second of stepping, then the frame's own bookkeeping (the drains, the match log, the
    *  progress report). Ours. */
   static readonly HEADLESS_FRAME_MS = 500;
+  /** …and with the rules on their own thread: that thread owes the page a picture some thirty times
+   *  a second, and the page's own steps only age what it is sent. Ours. */
+  static readonly RULES_FRAME_MS = 30;
+  static readonly PAGE_FRAME_MS = 8;
 
   /** A HEADLESS instance (docs/headless-tests.md): the match plays exactly as it would on screen,
    *  and nothing is DRAWN — the fog veil and the world's render passes are skipped (`start`), and
@@ -20843,7 +21073,7 @@ export class MapViewerScene {
         ai: () => rts.computerPlusLog(),
         pace: () => {
           const now = performance.now();
-          const fps = this.logFramesAt ? (this.logFrames * 1000) / Math.max(1, now - this.logFramesAt) : 0;
+          const fps = this.rulesHere ? this.pageFps : this.logFramesAt ? (this.logFrames * 1000) / Math.max(1, now - this.logFramesAt) : 0;
           this.logFrames = 0;
           this.logFramesAt = now;
           return { fps, speed: `${gameSpeedLabel(this.speed, null)}${this.speedBoost > 1 ? ` x${this.speedBoost}` : ""}` };
@@ -20857,7 +21087,7 @@ export class MapViewerScene {
         "warcraft iii": installedBuild() || "unknown",
         edition: isRoc() ? "Reign of Chaos" : "The Frozen Throne",
         patch: patchLevel(),
-        mode: rts.networked ? "LAN (host)" : "single player",
+        mode: this.rulesHere ? "single player (rules on their own thread)" : rts.networked ? "LAN (host)" : "single player",
         "game speed": gameSpeedLabel(this.speed, null),
         // The seed ROLLED for a match that named none is still the match's seed, and the one a
         // player needs to play it again (the dev tools' Seed row, the headless test tool).
@@ -20928,7 +21158,7 @@ export class MapViewerScene {
       // stops there, and on ONE machine with two windows the host is usually the covered
       // one (docs/multiplayer.md Phase G item 4). Single-player keeps the browser's
       // natural "hidden tab = paused game".
-      if (!this.bgPump && this.rts?.networked) this.startBackgroundPump();
+      if (!this.bgPump && this.rts?.networked && !this.rts.alone) this.startBackgroundPump();
       // The sim steps FIRST, and the camera is derived from the world it just produced.
       //
       // The camera used to be updated at the top of the frame, off the world as it stood
@@ -20943,6 +21173,15 @@ export class MapViewerScene {
       stepping = true;
       this.advanceSim(t);
       stepping = false;
+      // On the rules thread a frame is only there to look whether a step is due: what follows a step
+      // (the drains above all) is owed once per step, not once per look.
+      if (this.rulesHere && !this.startHeld && this.simTick === this.framedTick) {
+        this.last = t - dt;
+        return;
+      }
+      this.framedTick = this.simTick;
+      this.syncRules(dt);
+      if (this.rulesHere) this.tellPage();
       // Sliced (a phone): on a render clock of game time that runs at real speed about one step
       // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
       // and the clock is what keeps the glide even across that.
@@ -20977,7 +21216,7 @@ export class MapViewerScene {
       perfLog.begin("ui.bars");
       if (!perfFlag("nobars")) this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
       perfLog.end("ui.bars");
-      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
+      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rules ? undefined : this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
       // One `selectedInfo` for the whole interface pass: the HUD, its command card and the
       // portrait each asked for it again about the same world (issue #391).
       this.rts?.holdSelectionInfo(true);
@@ -22835,6 +23074,9 @@ export class MapViewerScene {
     this.syncFrame(); // one layout read a frame — the pointer handlers convert against it
     const scene = this.viewer.map?.worldScene;
     if (!scene) return;
+    // Nobody looks at the rules thread's picture: the camera faces away from the map, so nothing on
+    // it is in view and no skeleton is worked out for a drawing that is never made.
+    if (this.rulesHere) return scene.camera.moveToAndFace(new Float32Array([0, 0, -1e6]), new Float32Array([0, 0, -2e6]), new Float32Array([0, 1, 0]));
 
     // Portrait held: keep the camera locked onto the selected unit as it moves.
     if (this.cameraLock) {

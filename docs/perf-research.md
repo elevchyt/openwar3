@@ -108,6 +108,12 @@ Top self-time after row 7, as a share of all CPU:
 - `(program)` 15.5%, and an `(unaccounted)` phase of ~17 ms that has since been SPLIT and holds
   nothing worth chasing — see the list below
 
+## The rules off the page's thread
+
+A solo melee match runs its rules in a worker (docs/rules-thread.md, with the figures): a 450-unit
+fight went from 43–61 to 93–109 frames a second. Exact work, no trade in the picture; it costs
+about 450 MB, and it is separate runs that were compared, not interleaved ones.
+
 ## Still on the list
 
 Roughly in value order, with the kind marked, because that is what decides where each one lands:

@@ -43,12 +43,16 @@ import { type DataSource, type LoadProgress, normalizeMpqPath } from "./types";
 export interface ByteReader {
   readonly size: number;
   slice(start: number, end: number): Promise<Uint8Array>;
+  /** Where the bytes are, in a form another thread can be handed and read for itself
+   *  (src/rules/rulesThread.ts). Absent on a reader that only this one can read through. */
+  readonly source?: Blob | { url: string; byQuery: boolean };
 }
 
 /** A `File` (or any Blob) as a ByteReader. */
 export function fileReader(file: Blob): ByteReader {
   return {
     size: file.size,
+    source: file,
     slice: async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
   };
 }
@@ -63,6 +67,9 @@ export interface CascFiles {
   idx: Map<string, Uint8Array>;
   /** `Data/data/data.NNN` — NNN → reader. */
   data: Map<number, ByteReader>;
+  /** Files this mount is not to hold in memory: a rules thread's textures, which nobody there
+   *  looks at (src/rules/hosted.ts). They still exist; their bytes are not to be had at once. */
+  leaveOut?: RegExp;
 }
 
 /** True when a picked folder is a 1.30+ CASC install rather than an MPQ-era one. */
@@ -416,7 +423,7 @@ export class CascDataSource implements DataSource {
 
     const byArchive = parseRoot(rootText);
     source.mount(byArchive, encoding, index, pickLocale(info, byArchive, encoding, index));
-    await source.preload(onProgress);
+    await source.preload(onProgress, files.leaveOut);
     return source;
   }
 
@@ -501,12 +508,12 @@ export class CascDataSource implements DataSource {
    * less than the ~1 GB the four MPQs already cost us; the 1.3 GB of audio and video is what
    * we leave on disk, because every one of those goes through the async path.
    */
-  private async preload(onProgress?: LoadProgress): Promise<void> {
+  private async preload(onProgress?: LoadProgress, leaveOut?: RegExp): Promise<void> {
     // Unique by location: the eleven locales share most of their content, and even inside one
     // locale `Units\MiscData.txt` and `Melee_V0\Units\MiscData.txt` are one stored file.
     const wanted = new Map<string, Location>();
     for (const [key, entry] of this.entries) {
-      if (STREAMED.test(key)) continue;
+      if (STREAMED.test(key) || leaveOut?.test(key)) continue;
       wanted.set(`${entry.location.archive}:${entry.location.offset}`, entry.location);
     }
 

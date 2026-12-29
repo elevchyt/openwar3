@@ -615,6 +615,13 @@ export class VisionSet {
     return vp;
   }
 
+  /** Take `player`'s viewpoint out of the set; the answer puts it back (RtsController.asPlayer). */
+  without(player: number): () => void {
+    const vp = this.byPlayer.get(player);
+    this.byPlayer.delete(player);
+    return () => void (vp && this.byPlayer.set(player, vp));
+  }
+
   /**
    * Make `player` an OBSERVER, or stop it being one (see `observers`): its viewpoint sees the
    * whole map, and every player's invisible units reach it drawn faded, as they do to their own

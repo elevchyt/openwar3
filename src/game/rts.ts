@@ -92,6 +92,16 @@ import { steadyPose } from "../render/videoQuality";
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
 export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat" | "controlall";
 
+/** The cheats that are switches: thrown on the page too when the rules are on their own thread. */
+const MIRRORED_CHEATS: ReadonlySet<CheatKind> = new Set(["fastbuild", "godmode", "novictory", "nodefeat", "controlall"]);
+
+/** What a player has selected and grouped (`RtsController.handHeld`). */
+export interface HandHeld {
+  selected: number[];
+  primary: number | null;
+  groups: Array<[string, number[]]>;
+}
+
 // Ties the headless SimWorld to the rendered map (plan §5 vertical slice):
 // seeds movable units from the loaded map, syncs sim state → model instances
 // each frame, and handles click-to-select / right-click-to-move picking.
@@ -2621,7 +2631,51 @@ export class RtsController {
   toggleRevealAll(): boolean {
     const on = !this.local.revealed;
     this.setLocalRevealAll(on);
+    this.askRules?.("reveal", on);
     return on;
+  }
+
+  /** THE RULES THREAD: the page's player sees everything, or stops (`toggleRevealAll` over there). */
+  revealAllTo(player: number, on: boolean): void {
+    this.viewpoints.viewpointFor(player).setRevealAll(on);
+  }
+
+  // --- the rules on a thread of their own (docs/rules-thread.md) ----------------------------------
+
+  /** The match is played ALONE although it has a wire: its rules are on a thread of this machine.
+   *  True on both ends, and what single player alone may do (the cheats) is allowed again. */
+  alone = false;
+  /** THE PAGE's end: ask the thread for it. */
+  askRules: ((what: string, ...args: unknown[]) => void) | null = null;
+
+  /** THE RULES THREAD: only a frame's last step is worth a payload (`MatchLink.hold`). */
+  holdPayload(on: boolean): void {
+    if (this.matchLink) this.matchLink.hold = on;
+  }
+
+  /** What the player has in hand, for a saved game written on the thread. */
+  handHeld(): HandHeld {
+    return { selected: [...this.selected], primary: this.primary, groups: [...this.groups] };
+  }
+
+  /**
+   * THE RULES THREAD: run `fn` as though `player`, the page's, sat HERE. A saved game is loaded by a
+   * machine its player sits at, so the controller is written down as that machine would hold it.
+   */
+  asPlayer<T>(player: number, team: number, hand: HandHeld | null, fn: () => T): T {
+    const was = {
+      localPlayer: this.localPlayer, localTeam: this.localTeam, local: this.local, observing: this.observing,
+      observedColors: this.observedColors, selected: this.selected, primary: this.primary, groups: this.groups,
+    };
+    const watcher = this.viewpoints.without(this.localPlayer);
+    Object.assign(this, { localPlayer: player, localTeam: team, local: this.viewpoints.viewpointFor(player), observing: false, observedColors: new Map() });
+    if (hand) Object.assign(this, { selected: new Set(hand.selected), primary: hand.primary, groups: new Map(hand.groups) });
+    try {
+      return fn();
+    } finally {
+      Object.assign(this, was);
+      watcher();
+    }
   }
 
   /** Reveal the whole map to THIS MACHINE and to nobody else — an observer's eyes, and
@@ -12124,7 +12178,13 @@ export class RtsController {
    *  SINGLE PLAYER ONLY: a networked match refuses every cheat here, whoever asks — the
    *  panel and the chat both gate on it too, and this is the last door. */
   cheat(kind: CheatKind, player = this.localPlayer): boolean {
-    if (this.networked) return false;
+    if (this.networked && !this.alone) return false;
+    if (this.askRules) {
+      // The world is the rules thread's, so the cheat is too. A SWITCH is thrown here as well: the
+      // panel wants its new state back now, and both ends start with every one of them off.
+      this.askRules("cheat", kind, player);
+      if (!MIRRORED_CHEATS.has(kind)) return false;
+    }
     // A cheat changes the match, so a replay carries it (game/replay.ts) — for the player who
     // typed it, which on playback is not the machine's own seat.
     this.onCheat?.(player, kind);
@@ -12153,6 +12213,7 @@ export class RtsController {
       const on = this.controlAllPlayer !== player;
       this.controlAllPlayer = on ? player : null;
       if (player === this.localPlayer) this.setLocalRevealAll(on);
+      else if (this.alone) this.revealAllTo(player, on);
       return on;
     }
     if (kind === "day" || kind === "night") {
@@ -12195,7 +12256,8 @@ export class RtsController {
   }
 
   cheatSelected(kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[] = [...this.selected]): void {
-    if (this.networked) return;
+    if (this.networked && !this.alone) return;
+    if (this.askRules) return this.askRules("cheatsel", kind, ids);
     this.onCheatSelected?.(kind, ids);
     // A copy: a death takes the body out of the selection while we walk it.
     for (const id of ids) {
