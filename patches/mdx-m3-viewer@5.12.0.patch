@@ -1697,10 +1697,28 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
              size += modification.getByteLength(useOptionalInts);
          }
 diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
-index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..1bcaad2f5d66686a9264edfcc6e2219b0e8d6ab7 100644
+index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..154dba4d3e04a900df6f3f98bf7f4279aeafed5a 100644
 --- a/dist/cjs/viewer/gl/gl.js
 +++ b/dist/cjs/viewer/gl/gl.js
-@@ -92,8 +92,17 @@ class WebGL {
+@@ -43,7 +43,7 @@ class WebGL {
+         }
+         return false;
+     }
+-    createShader(vertexSource, fragmentSource) {
++    createShader(vertexSource, fragmentSource, first = []) {
+         const gl = this.gl;
+         const vertex = gl.createShader(gl.VERTEX_SHADER);
+         gl.shaderSource(vertex, vertexSource);
+@@ -54,6 +54,8 @@ class WebGL {
+         const program = gl.createProgram();
+         gl.attachShader(program, vertex);
+         gl.attachShader(program, fragment);
++        // OpenWar3: the attributes that must have the first locations, in order (mdx/ow3crowd.js).
++        first.forEach((name, location) => gl.bindAttribLocation(program, location, name));
+         gl.linkProgram(program);
+         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+             let log = 'Shader failed to link:';
+@@ -92,8 +94,17 @@ class WebGL {
       */
      useShader(shader) {
          if (shader && shader !== this.currentShader) {
@@ -1718,7 +1736,7 @@ index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..1bcaad2f5d66686a9264edfcc6e2219b
              if (this.currentShader) {
                  oldAttribs = this.currentShader.attribsCount;
              }
-@@ -105,6 +114,25 @@ class WebGL {
+@@ -105,6 +116,25 @@ class WebGL {
                  this.disableVertexAttribs(newAttribs, oldAttribs);
              }
              this.currentShader = shader;
@@ -1966,10 +1984,10 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908faa926bb8d 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..06011b679f38a58d45bb834810d24a89d7b9665b 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-@@ -2,6 +2,73 @@
+@@ -2,6 +2,189 @@
  Object.defineProperty(exports, "__esModule", { value: true });
  const handler_1 = require("./handler");
  const batch_1 = require("./batch");
@@ -1992,6 +2010,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
 +    const depth = instance.depth;
 +    return depth > lod.far ? 2 : depth > lod.near ? 1 : 0;
 +}
++exports.ow3LodLevel = ow3LodLevel;
 +// OpenWar3: instanced drawing (BatchGroup.render with a list). The viewer's one instance buffer:
 +// per instance its world matrix (16 floats) and tint (4), 80 bytes apart.
 +const OW3_INST_FLOATS = 20;
@@ -2040,10 +2059,125 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
 +}
 +// OpenWar3 (issue #161): what `u_instance` says when the bones are already world space.
 +const OW3_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
++/** What `shader` is told once for a scene and a frame, whoever is drawn with it. */
++function ow3SceneUniforms(shader, scene, terrain, isHd) {
++    const viewer = scene.viewer;
++    const gl = viewer.gl;
++    const camera = scene.camera;
++    const uniforms = shader.uniforms;
++    // OpenWar3: everything from here to the end of this block belongs to the SCENE and not
++    // to the instance -- the camera, the scene's lights, its fog, its boundary mask. It was
++    // being re-uploaded for every instance of every batch group, which in a match is ~20
++    // redundant GL calls a time and several thousand a frame; a uniform lives on the PROGRAM,
++    // so writing it once per (shader, scene, frame) leaves exactly the same values in place.
++    // The stamp carries the SCENE as well as the frame because one viewer draws several
++    // (the glue screens have four), and `viewer.frame` advances in `update()`, which every
++    // render path calls first. `ow3HoistUniforms = false` turns it off so the saving can be
++    // measured in a real match, the way TerrainCull.enabled and SightStamps.enabled are.
++    // …and whether the model is a piece of the TERRAIN (`ow3Terrain`, the map it was cut into:
++    // a cave in a cliff, w3x/map.js ow3PlaceCliffDoodads), which takes the terrain's light.
++    if (shader.ow3Scene === scene && shader.ow3Frame === viewer.frame && shader.ow3Terrain === terrain && viewer.ow3HoistUniforms !== false) {
++        return;
++    }
++    shader.ow3Terrain = terrain;
++    shader.ow3Scene = scene;
++    shader.ow3Frame = viewer.frame;
++    gl.uniformMatrix4fv(uniforms['u_VP'], false, camera.viewProjectionMatrix);
++    gl.uniform3fv(uniforms['u_lightPos'], scene.lightPosition);
++    // OpenWar3: the scene's day/night light for models (Environment\DNC\*Unit.mdx).
++    // Only the SD shader declares these; on HD/other shaders the lookup misses and
++    // the uniform call is a no-op. Scenes without a cycle keep dncEnabled = 0.
++    const dncUnit = terrain ? scene.dncTerrain : scene.dncUnit;
++    if (scene.dncEnabled && dncUnit) {
++        gl.uniform1f(uniforms['u_dncEnabled'], 1);
++        gl.uniform3fv(uniforms['u_dncAmbient'], dncUnit.ambient);
++        gl.uniform3fv(uniforms['u_dncDiffuse'], dncUnit.diffuse);
++        gl.uniform3fv(uniforms['u_dncLightDir'], dncUnit.direction);
++    }
++    else {
++        gl.uniform1f(uniforms['u_dncEnabled'], 0);
++    }
++    // OpenWar3: a piece of the terrain dims by the FOG OF WAR as the cliff it stands in does,
++    // fragment by fragment off the same mask (sd.frag). Unit 13 is free here (14 is the
++    // boundary mask, 15 the bones).
++    gl.uniform1f(uniforms['u_terrain'], terrain ? 1 : 0);
++    if (terrain) {
++        terrain.setFogOfWarUniforms(uniforms, 13);
++        gl.activeTexture(gl.TEXTURE0);
++    }
++    // OpenWar3: the fixed-function lighting path (scene.ffp; see sd.vert).
++    const ffp = scene.ffp;
++    if (ffp) {
++        gl.uniform1f(uniforms['u_ffpEnabled'], 1);
++        gl.uniform1f(uniforms['u_ffpLit'], 1);
++        gl.uniform3fv(uniforms['u_ffpEmissive'], ffp.emissive);
++        gl.uniform3fv(uniforms['u_ffpLightPos[0]'], ffp.positions);
++        gl.uniform3fv(uniforms['u_ffpLightColor[0]'], ffp.colors);
++        gl.uniform4fv(uniforms['u_ffpAtten'], ffp.atten);
++        gl.uniform1f(uniforms['u_lodBias'], ffp.lodBias);
++    }
++    else {
++        gl.uniform1f(uniforms['u_ffpEnabled'], 0);
++        gl.uniform1f(uniforms['u_ffpLit'], 0);
++        gl.uniform1f(uniforms['u_lodBias'], 0);
++    }
++    // OpenWar3: scene distance fog (src/render/fog.ts → scene.distFog). Same no-op
++    // rule as dnc: only the SD shader declares these uniforms.
++    const distFog = scene.distFog;
++    if (distFog && distFog.enabled) {
++        gl.uniform1f(uniforms['u_distFogEnabled'], 1);
++        gl.uniform1f(uniforms['u_distFogFlags'], distFog.honourFlags ? 1 : 0);
++        gl.uniform1f(uniforms['u_distFogStart'], distFog.start);
++        gl.uniform1f(uniforms['u_distFogEnd'], distFog.end);
++        gl.uniform3fv(uniforms['u_distFogColor'], distFog.color);
++        gl.uniform3fv(uniforms['u_distFogEye'], camera.location);
++        // The camera's +Z axis in world space — which points BACKWARD, away from what
++        // the camera looks at (gl-matrix lookAt convention). The shaders take the fog
++        // distance along it, so `eye - fragment` projects to a POSITIVE depth. See the
++        // u_distFogDir note in the SD fragment shader.
++        gl.uniform3fv(uniforms['u_distFogDir'], camera.directionZ);
++    }
++    else {
++        gl.uniform1f(uniforms['u_distFogEnabled'], 0);
++    }
++    // OpenWar3: the unplayable area's OBJECT tint (issue #117; see sd.frag). Same no-op
++    // rule as dnc/distFog. Texture unit 14 is free in this pipeline -- SD uses 0, HD 0..5,
++    // and the bone texture 15 -- and the active unit is put back to 0 afterwards, because
++    // the overlays we draw after the world bind their textures without naming one.
++    const boundaryMask = scene.boundaryMask;
++    if (boundaryMask) {
++        gl.uniform1f(uniforms['u_boundaryEnabled'], 1);
++        gl.activeTexture(gl.TEXTURE0 + 14);
++        gl.bindTexture(gl.TEXTURE_2D, boundaryMask.texture);
++        gl.activeTexture(gl.TEXTURE0);
++        gl.uniform1i(uniforms['u_boundaryTexture'], 14);
++        gl.uniform4fv(uniforms['u_boundaryParams'], boundaryMask.params);
++        gl.uniform3fv(uniforms['u_boundaryLit'], boundaryMask.lit);
++        gl.uniform3fv(uniforms['u_boundaryFogged'], boundaryMask.fogged);
++    }
++    else {
++        gl.uniform1f(uniforms['u_boundaryEnabled'], 0);
++    }
++    if (isHd) {
++        // The sampler slots never change, and the view matrix and eye are the camera's --
++        // all of them scene-wide, so they ride in here rather than being re-stated per
++        // instance below. The BLEND/DEPTH state does not: the SD path changes it per batch,
++        // so an HD group has to restate it every time it draws.
++        gl.uniform1i(uniforms['u_diffuseMap'], 0);
++        gl.uniform1i(uniforms['u_normalsMap'], 1);
++        gl.uniform1i(uniforms['u_ormMap'], 2);
++        gl.uniform1i(uniforms['u_emissiveMap'], 3);
++        gl.uniform1i(uniforms['u_teamColorMap'], 4);
++        gl.uniform1i(uniforms['u_environmentMap'], 5);
++        gl.uniformMatrix4fv(uniforms['u_MV'], false, camera.viewMatrix);
++        gl.uniform3fv(uniforms['u_eyePos'], camera.location);
++    }
++}
++exports.ow3SceneUniforms = ow3SceneUniforms;
  /**
   * A group of batches that are going to be rendered together.
   */
-@@ -12,7 +79,7 @@ class BatchGroup {
+@@ -12,7 +195,7 @@ class BatchGroup {
          this.skinningType = skinningType;
          this.isHd = isHd;
      }
@@ -2052,118 +2186,27 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
          const scene = instance.scene;
          const camera = scene.camera;
          const textureOverrides = instance.textureOverrides;
-@@ -31,11 +98,154 @@ class BatchGroup {
+@@ -21,6 +204,13 @@ class BatchGroup {
+         const textures = model.textures;
+         const batches = model.batches;
+         const viewer = model.viewer;
++        // OpenWar3: in a scene drawn as a CROWD (mdx/ow3crowd.js) a body's own turn goes through
++        // the crowd's program too.
++        const crowd = viewer.ow3CrowdState;
++        if (crowd !== undefined && crowd.scene === scene && instance.ow3CrowdStamp === crowd.stamp && viewer.ow3Crowd) {
++            crowd.renderGroup(this, instance);
++            return;
++        }
+         const mdxCache = viewer.sharedCache.get('mdx');
+         const gl = viewer.gl;
+         const webgl = viewer.webgl;
+@@ -31,11 +221,48 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
-+        // OpenWar3: everything from here to the end of this block belongs to the SCENE and not
-+        // to the instance -- the camera, the scene's lights, its fog, its boundary mask. It was
-+        // being re-uploaded for every instance of every batch group, which in a match is ~20
-+        // redundant GL calls a time and several thousand a frame; a uniform lives on the PROGRAM,
-+        // so writing it once per (shader, scene, frame) leaves exactly the same values in place.
-+        // The stamp carries the SCENE as well as the frame because one viewer draws several
-+        // (the glue screens have four), and `viewer.frame` advances in `update()`, which every
-+        // render path calls first. `ow3HoistUniforms = false` turns it off so the saving can be
-+        // measured in a real match, the way TerrainCull.enabled and SightStamps.enabled are.
-+        // …and whether the model is a piece of the TERRAIN (`ow3Terrain`, the map it was cut into:
-+        // a cave in a cliff, w3x/map.js ow3PlaceCliffDoodads), which takes the terrain's light.
-+        const terrain = model.ow3Terrain || null;
-+        if (shader.ow3Scene !== scene || shader.ow3Frame !== viewer.frame || shader.ow3Terrain !== terrain || viewer.ow3HoistUniforms === false) {
-+        shader.ow3Terrain = terrain;
-+        shader.ow3Scene = scene;
-+        shader.ow3Frame = viewer.frame;
-         gl.uniformMatrix4fv(uniforms['u_VP'], false, camera.viewProjectionMatrix);
+-        gl.uniformMatrix4fv(uniforms['u_VP'], false, camera.viewProjectionMatrix);
 -        const boneTexture = instance.boneTexture;
-+        gl.uniform3fv(uniforms['u_lightPos'], scene.lightPosition);
-+        // OpenWar3: the scene's day/night light for models (Environment\DNC\*Unit.mdx).
-+        // Only the SD shader declares these; on HD/other shaders the lookup misses and
-+        // the uniform call is a no-op. Scenes without a cycle keep dncEnabled = 0.
-+        const dncUnit = terrain ? scene.dncTerrain : scene.dncUnit;
-+        if (scene.dncEnabled && dncUnit) {
-+            gl.uniform1f(uniforms['u_dncEnabled'], 1);
-+            gl.uniform3fv(uniforms['u_dncAmbient'], dncUnit.ambient);
-+            gl.uniform3fv(uniforms['u_dncDiffuse'], dncUnit.diffuse);
-+            gl.uniform3fv(uniforms['u_dncLightDir'], dncUnit.direction);
-+        }
-+        else {
-+            gl.uniform1f(uniforms['u_dncEnabled'], 0);
-+        }
-+        // OpenWar3: a piece of the terrain dims by the FOG OF WAR as the cliff it stands in does,
-+        // fragment by fragment off the same mask (sd.frag). Unit 13 is free here (14 is the
-+        // boundary mask, 15 the bones).
-+        gl.uniform1f(uniforms['u_terrain'], terrain ? 1 : 0);
-+        if (terrain) {
-+            terrain.setFogOfWarUniforms(uniforms, 13);
-+            gl.activeTexture(gl.TEXTURE0);
-+        }
-+        // OpenWar3: the fixed-function lighting path (scene.ffp; see sd.vert).
-+        const ffp = scene.ffp;
-+        if (ffp) {
-+            gl.uniform1f(uniforms['u_ffpEnabled'], 1);
-+            gl.uniform1f(uniforms['u_ffpLit'], 1);
-+            gl.uniform3fv(uniforms['u_ffpEmissive'], ffp.emissive);
-+            gl.uniform3fv(uniforms['u_ffpLightPos[0]'], ffp.positions);
-+            gl.uniform3fv(uniforms['u_ffpLightColor[0]'], ffp.colors);
-+            gl.uniform4fv(uniforms['u_ffpAtten'], ffp.atten);
-+            gl.uniform1f(uniforms['u_lodBias'], ffp.lodBias);
-+        }
-+        else {
-+            gl.uniform1f(uniforms['u_ffpEnabled'], 0);
-+            gl.uniform1f(uniforms['u_ffpLit'], 0);
-+            gl.uniform1f(uniforms['u_lodBias'], 0);
-+        }
-+        // OpenWar3: scene distance fog (src/render/fog.ts → scene.distFog). Same no-op
-+        // rule as dnc: only the SD shader declares these uniforms.
-+        const distFog = scene.distFog;
-+        if (distFog && distFog.enabled) {
-+            gl.uniform1f(uniforms['u_distFogEnabled'], 1);
-+            gl.uniform1f(uniforms['u_distFogFlags'], distFog.honourFlags ? 1 : 0);
-+            gl.uniform1f(uniforms['u_distFogStart'], distFog.start);
-+            gl.uniform1f(uniforms['u_distFogEnd'], distFog.end);
-+            gl.uniform3fv(uniforms['u_distFogColor'], distFog.color);
-+            gl.uniform3fv(uniforms['u_distFogEye'], camera.location);
-+            // The camera's +Z axis in world space — which points BACKWARD, away from what
-+            // the camera looks at (gl-matrix lookAt convention). The shaders take the fog
-+            // distance along it, so `eye - fragment` projects to a POSITIVE depth. See the
-+            // u_distFogDir note in the SD fragment shader.
-+            gl.uniform3fv(uniforms['u_distFogDir'], camera.directionZ);
-+        }
-+        else {
-+            gl.uniform1f(uniforms['u_distFogEnabled'], 0);
-+        }
-+        // OpenWar3: the unplayable area's OBJECT tint (issue #117; see sd.frag). Same no-op
-+        // rule as dnc/distFog. Texture unit 14 is free in this pipeline -- SD uses 0, HD 0..5,
-+        // and the bone texture 15 -- and the active unit is put back to 0 afterwards, because
-+        // the overlays we draw after the world bind their textures without naming one.
-+        const boundaryMask = scene.boundaryMask;
-+        if (boundaryMask) {
-+            gl.uniform1f(uniforms['u_boundaryEnabled'], 1);
-+            gl.activeTexture(gl.TEXTURE0 + 14);
-+            gl.bindTexture(gl.TEXTURE_2D, boundaryMask.texture);
-+            gl.activeTexture(gl.TEXTURE0);
-+            gl.uniform1i(uniforms['u_boundaryTexture'], 14);
-+            gl.uniform4fv(uniforms['u_boundaryParams'], boundaryMask.params);
-+            gl.uniform3fv(uniforms['u_boundaryLit'], boundaryMask.lit);
-+            gl.uniform3fv(uniforms['u_boundaryFogged'], boundaryMask.fogged);
-+        }
-+        else {
-+            gl.uniform1f(uniforms['u_boundaryEnabled'], 0);
-+        }
-+        if (isHd) {
-+            // The sampler slots never change, and the view matrix and eye are the camera's --
-+            // all of them scene-wide, so they ride in here rather than being re-stated per
-+            // instance below. The BLEND/DEPTH state does not: the SD path changes it per batch,
-+            // so an HD group has to restate it every time it draws.
-+            gl.uniform1i(uniforms['u_diffuseMap'], 0);
-+            gl.uniform1i(uniforms['u_normalsMap'], 1);
-+            gl.uniform1i(uniforms['u_ormMap'], 2);
-+            gl.uniform1i(uniforms['u_emissiveMap'], 3);
-+            gl.uniform1i(uniforms['u_teamColorMap'], 4);
-+            gl.uniform1i(uniforms['u_environmentMap'], 5);
-+            gl.uniformMatrix4fv(uniforms['u_MV'], false, camera.viewMatrix);
-+            gl.uniform3fv(uniforms['u_eyePos'], camera.location);
-+        }
-+        } // ---- end of the once-per-(shader, scene, frame) block -------------------------
++        ow3SceneUniforms(shader, scene, model.ow3Terrain || null, isHd);
 +        // ---- and from here it is the INSTANCE's ------------------------------------------
 +        // OpenWar3 (issue #161): in Low Performance Mode an instance may be wearing a skeleton a
 +        // whole bucket of its own kind shares — one texture, filled once by whoever composed it.
@@ -2208,7 +2251,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +254,14 @@ class BatchGroup {
+@@ -44,24 +271,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -2235,7 +2278,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +315,19 @@ class BatchGroup {
+@@ -115,6 +332,19 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
@@ -2255,7 +2298,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -123,6 +336,10 @@ class BatchGroup {
+@@ -123,6 +353,10 @@ class BatchGroup {
                  const layerIndex = layer.index;
                  const geosetColor = geosetColors[geosetIndex];
                  const layerAlpha = layerAlphas[layerIndex];
@@ -2266,7 +2309,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
                  if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
                      const textureIndex = layerTextures[layerIndex];
                      const layerTexture = textures[textureIndex];
-@@ -133,7 +350,7 @@ class BatchGroup {
+@@ -133,7 +367,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -2275,7 +2318,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908fa
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
-@@ -158,9 +375,17 @@ class BatchGroup {
+@@ -158,9 +392,17 @@ class BatchGroup {
                      else {
                          geoset.bind(shader, layer.coordId);
                      }
@@ -3117,10 +3160,16 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f325c26eec 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf13048378dc27 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -9,24 +9,1082 @@ const attachmentinstance_1 = require("./attachmentinstance");
+@@ -4,29 +4,1088 @@ const gl_matrix_1 = require("gl-matrix");
+ const modelinstance_1 = require("../../modelinstance");
+ const skeletalnode_1 = require("../../skeletalnode");
+ const datatexture_1 = require("../../gl/datatexture");
++const ow3crowd_1 = require("./ow3crowd");
+ const node_1 = require("./node");
+ const attachmentinstance_1 = require("./attachmentinstance");
  const particleemitter_1 = require("./particleemitter");
  const particleemitter2_1 = require("./particleemitter2");
  const ribbonemitter_1 = require("./ribbonemitter");
@@ -3748,7 +3797,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
 +    const model = instance.model;
 +    // A model with billboarded subtrees sends a texture of each instance's own (ow3RedoNodes),
 +    // so the bucket's would be filled for nobody — one upload per bucket that nothing ever binds.
-+    if (ow3Billboards(model) === null) {
++    if (ow3Billboards(model) === null && !(0, ow3crowd_1.ow3CrowdOn)(model.viewer)) {
 +        if (pose.texture === null && instance.boneTexture) {
 +            pose.texture = new datatexture_1.default(model.viewer.gl, 4, model.bones.length * 4, 1);
 +            ow3GrowPose(model.viewer, pose, model.bones.length * 64);
@@ -4203,7 +4252,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +1106,65 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +1107,65 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -4269,7 +4318,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -179,6 +1290,9 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +1291,9 @@ class MdxModelInstance extends modelinstance_1.default {
       * Initialize a skeletal node.
       */
      initNode(nodes, node, genericObject, object) {
@@ -4279,7 +4328,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
          if (genericObject.parentId === -1) {
              node.parent = this;
-@@ -216,45 +1330,187 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1331,187 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -4437,7 +4486,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
 +                        sc[1] += (snapshot[s + 8] - sc[1]) * blendInv;
 +                        sc[2] += (snapshot[s + 9] - sc[2]) * blendInv;
 +                    }
-+                }
+                 }
 +                // OpenWar3 (issue #161): this instance is the one sampling this bucket, so what
 +                // it sampled becomes the bucket's pose for everybody else in it.
 +                if (fillPose) {
@@ -4456,11 +4505,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
 +                    trs[s + 8] = sc[1];
 +                    trs[s + 9] = sc[2];
 +                    pose.dirty[i] = 1;
-                 }
-             }
++                }
++            }
 +            if (i === ow3LookNode) {
 +                wasDirty = true; // OpenWar3 (issue #376): aimed every frame, the target moves
-+            }
+             }
              node.wasDirty = wasDirty;
              // If this is a forced update, or this node's local data was updated, or the parent node was updated, do a full world update.
              if (wasDirty) {
@@ -4477,7 +4526,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -269,6 +1525,16 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -269,6 +1526,16 @@ class MdxModelInstance extends modelinstance_1.default {
                  child.update(dt);
              }
          }
@@ -4494,7 +4543,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1628,208 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1629,213 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4516,6 +4565,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
      updateBoneTexture() {
 -        if (this.boneTexture) {
 -            this.boneTexture.bindAndUpdate(this.worldMatrices);
++        // OpenWar3: a crowd's skeletons all go up together (mdx/ow3crowd.js). `ow3BonesDirty` is
++        // left standing, for the day this body is drawn by itself again.
++        if ((0, ow3crowd_1.ow3CrowdOn)(this.model.viewer)) {
++            return;
++        }
 +        // OpenWar3 (issue #161): an instance wearing the bucket's skeleton has nothing of its own
 +        // to send — the texture was filled once, by whoever opened it (`ow3SendSkeleton`).
 +        if (this.ow3SharedTexture) {
@@ -4705,7 +4759,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1855,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1861,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4727,7 +4781,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1885,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1891,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4740,7 +4794,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          return this;
      }
      /**
-@@ -436,6 +1906,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1912,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4753,7 +4807,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1921,84 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1927,84 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -4838,6 +4892,531 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f3
      getBounds() {
          const model = this.model;
          if (this.sequence === -1) {
+diff --git a/dist/cjs/viewer/handlers/mdx/ow3crowd.js b/dist/cjs/viewer/handlers/mdx/ow3crowd.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc19cacc1611a6055df75b0c44d2aa2379278529
+--- /dev/null
++++ b/dist/cjs/viewer/handlers/mdx/ow3crowd.js
+@@ -0,0 +1,519 @@
++"use strict";
++Object.defineProperty(exports, "__esModule", { value: true });
++exports.ow3CrowdScene = exports.ow3CrowdOn = void 0;
++/**
++ * OpenWar3: a CROWD drawn together, whatever each body is doing (docs/video-options.md, "Drawing a
++ * crowd").
++ *
++ * A body used to be drawn by itself: its bones in a texture of their own, its matrix, tint and clip
++ * colours in uniforms, and one draw call for every layer of every geoset of it — some twenty GL
++ * calls a layer, for thousands of layers in a big fight. Two things kept two Footmen from being
++ * drawn at once, and both are data rather than state:
++ *
++ *   - THE SKELETON. Every skeleton in view goes into ONE float texture (`bones`), end to end, sent
++ *     in one upload; an instance says where its own begins, and the vertex shader finds a bone from
++ *     there. So a hundred poses are one texture.
++ *   - WHAT IS THE INSTANCE'S: matrix, tint x geoset colour x layer alpha, the clip's texture
++ *     animation. Those are per-instance attributes (ANGLE_instanced_arrays), a record of 24 floats.
++ *
++ * What is left is state, and splits the draws: the model's layer, its texture (a team colour is a
++ * texture) and its detail level. Each such bucket is one instanced draw.
++ *
++ * OPAQUE layers can go in any order, the depth test decides. So can a SKIN: a blended layer over a
++ * solid, depth-writing one of the very same triangles, which is how the game puts a team colour
++ * under a unit (`ow3IsSkin`). It can only ever land where its own base is what shows. Skins are
++ * drawn all together at the head of the translucent pass and not with their bases, because the
++ * selection rings, splats and water go down in between and the body covers its own ring by them.
++ * Everything else that blends keeps its turn, back to front, one body at a time — through the SAME
++ * program, the record given as constant attributes: a layer that lies on another is tested for an
++ * equal depth, and only one program's arithmetic is sure to give it.
++ */
++const batch_1 = require("./batch");
++const batchgroup_1 = require("./batchgroup");
++const sd_vert_1 = require("./shaders/sd.vert");
++const sd_frag_1 = require("./shaders/sd.frag");
++/** Matrices to a row of the bone texture: 1024 texels, a width every WebGL allows. */
++const BONES_A_ROW = 256;
++/** The per-instance record, in floats, and the attributes that read it (sd.vert). */
++const RECORD = 24;
++const ATTRIBUTES = ['a_c0', 'a_c1', 'a_c2', 'a_cColor', 'a_cMisc', 'a_cUv'];
++/** Bone textures taken in turn, so that an upload never waits for a frame still being drawn. */
++const TEXTURES = 3;
++const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
++/** Does this viewer draw its scenes' bodies together? The page asks (`viewer.ow3Crowd`); the
++ *  context has to have what it takes. */
++function ow3CrowdOn(viewer) {
++    if (!viewer.ow3Crowd) {
++        return false;
++    }
++    if (viewer.ow3CrowdOk === undefined) {
++        const gl = viewer.gl;
++        viewer.ow3CrowdOk = !!gl.getExtension('ANGLE_instanced_arrays') && gl.getParameter(gl.MAX_VERTEX_ATTRIBS) >= 12;
++    }
++    return viewer.ow3CrowdOk;
++}
++exports.ow3CrowdOn = ow3CrowdOn;
++/** The viewer's crowd, opened on this scene: everything in view packed and its batches made up. */
++function ow3CrowdScene(scene) {
++    const viewer = scene.viewer;
++    const crowd = viewer.ow3CrowdState || (viewer.ow3CrowdState = new Crowd(viewer));
++    crowd.open(scene);
++    return crowd;
++}
++exports.ow3CrowdScene = ow3CrowdScene;
++/**
++ * Is `batch` a blended layer that shows exactly where a solid layer of the same geoset does? The
++ * solid one has to be drawn whenever it is (its own alpha never animated away), write its depth, and
++ * show every face the skin shows.
++ */
++function ow3IsSkin(model, batch) {
++    const layer = batch.layer;
++    if (layer.filterMode < 2 || layer.noDepthTest) {
++        return false;
++    }
++    for (const base of model.batches) {
++        const under = base.layer;
++        if (base.geoset === batch.geoset && base.index < batch.index && under.filterMode === 0 && !under.noDepthTest && !under.noDepthSet &&
++            under.alpha > 0.01 && !under.animations.has('KMTA') && (under.twoSided || !layer.twoSided)) {
++            return true;
++        }
++    }
++    return false;
++}
++/** A model's batches a crowd of it is drawn by, in the order one body draws them. */
++function ow3Plan(model) {
++    if (model.ow3CrowdPlan === undefined) {
++        const plan = { opaque: [], skins: [], batched: false };
++        let hd = false;
++        for (const batch of model.batches) {
++            hd = hd || batch.isHd;
++            batch.ow3Skin = !batch.isHd && ow3IsSkin(model, batch);
++        }
++        for (const group of model.opaqueGroups) {
++            for (const index of group.objects) {
++                plan.opaque.push(model.batches[index]);
++            }
++        }
++        for (const group of model.translucentGroups) {
++            if (group instanceof batchgroup_1.default) {
++                for (const index of group.objects) {
++                    if (model.batches[index].ow3Skin) {
++                        plan.skins.push(model.batches[index]);
++                    }
++                }
++            }
++        }
++        model.ow3CrowdPlan = hd ? null : plan;
++    }
++    return model.ow3CrowdPlan;
++}
++/** The texture a layer of this instance wears now, as BatchGroup.render finds it. */
++function ow3TextureOf(cache, instance, index, layerTexture) {
++    if (instance.textureOverrides.size > 0) {
++        const own = instance.textureOverrides.get(index);
++        if (own) {
++            return own;
++        }
++    }
++    const replaceable = layerTexture.replaceableId;
++    const from = replaceable === 1 ? cache.teamColors[instance.teamColor] : replaceable === 2 ? cache.teamGlows[instance.teamColor] : layerTexture;
++    return from ? from.texture : undefined;
++}
++class Crowd {
++    constructor(viewer) {
++        const gl = viewer.gl;
++        this.viewer = viewer;
++        this.gl = gl;
++        this.ext = gl.getExtension('ANGLE_instanced_arrays');
++        this.scene = null;
++        /** One a scene opened: what says that an instance, a pose or a model was packed in it. */
++        this.stamp = 0;
++        this.shaders = [null, null];
++        this.bones = new Float32Array(BONES_A_ROW * 16 * 16);
++        this.boneCount = 0;
++        this.textures = [];
++        this.texture = null;
++        this.records = new Float32Array(RECORD * 1024);
++        this.recordCount = 0;
++        this.buffer = gl.createBuffer();
++        this.models = [];
++        this.draws = [];
++        this.drawCount = 0;
++        /** Where the skins' draws begin. */
++        this.skinsAt = 0;
++        this.buckets = [];
++    }
++    /** The two programs: up to four bones a vertex, or eight. */
++    shader(skinningType) {
++        const extended = skinningType === batch_1.SkinningType.ExtendedVertexGroups ? 1 : 0;
++        let shader = this.shaders[extended];
++        if (shader === null) {
++            const defines = '#define CROWD\n' + (extended ? '#define EXTENDED_BONES\n' : '');
++            // Location 0 is one that always has an array behind it: a desktop GL draws slowly
++            // from a constant there.
++            shader = this.viewer.webgl.createShader(defines + sd_vert_1.default, '#define CROWD\n' + sd_frag_1.default, ['a_position']);
++            // Off unless a crowd is being drawn (WebGL.useShader): the constants then stand.
++            shader.ow3InstLocs = ATTRIBUTES.map((name) => shader.attribs[name]);
++            this.shaders[extended] = shader;
++        }
++        return shader;
++    }
++    open(scene) {
++        this.scene = scene;
++        this.stamp += 1;
++        this.boneCount = 0;
++        this.recordCount = 0;
++        this.drawCount = 0;
++        const models = this.models;
++        models.length = 0;
++        const instances = scene.instances;
++        for (let i = 0, l = instances.length; i < l; i++) {
++            const instance = instances[i];
++            const model = instance.model;
++            if (!model.opaqueGroups || ow3Plan(model) === null) {
++                continue;
++            }
++            this.pack(instance, model);
++            if (instance.isFaded()) {
++                continue; // drawn by itself, in its turn
++            }
++            instance.ow3Crowded = this.stamp;
++            instance.ow3CrowdLod = (0, batchgroup_1.ow3LodLevel)(instance, model);
++            if (model.ow3CrowdStamp !== this.stamp) {
++                model.ow3CrowdStamp = this.stamp;
++                (model.ow3CrowdList || (model.ow3CrowdList = [])).length = 0;
++                models.push(model);
++            }
++            model.ow3CrowdList.push(instance);
++        }
++        for (let i = 0; i < models.length; i++) {
++            this.gather(models[i], ow3Plan(models[i]).opaque);
++        }
++        this.skinsAt = this.drawCount;
++        for (let i = 0; i < models.length; i++) {
++            this.gather(models[i], ow3Plan(models[i]).skins);
++            models[i].ow3CrowdList.length = 0;
++        }
++        this.send();
++    }
++    /** An instance's skeleton, laid down once however many wear it. */
++    pack(instance, model) {
++        const count = model.bones.length;
++        instance.ow3CrowdStamp = this.stamp;
++        instance.ow3CrowdBase = 0;
++        if (count === 0) {
++            return;
++        }
++        const local = instance.ow3LocalPose === true;
++        const from = local ? instance.ow3SharedBones : instance.worldMatrices;
++        const pose = local ? instance.ow3WornPose : null;
++        const shared = pose !== null && pose !== undefined && pose.bones === from;
++        if (shared && pose.crowdStamp === this.stamp) {
++            instance.ow3CrowdBase = pose.crowdBase;
++            return;
++        }
++        const base = this.boneCount;
++        const end = (base + count) * 16;
++        if (end > this.bones.length) {
++            const grown = new Float32Array(Math.ceil(end * 1.5 / (BONES_A_ROW * 16)) * BONES_A_ROW * 16);
++            grown.set(this.bones);
++            this.bones = grown;
++        }
++        this.bones.set(from.length === count * 16 ? from : from.subarray(0, count * 16), base * 16);
++        this.boneCount += count;
++        instance.ow3CrowdBase = base;
++        if (shared) {
++            pose.crowdStamp = this.stamp;
++            pose.crowdBase = base;
++        }
++    }
++    /** `batches` of this model's instances, split by texture and detail level: one draw each. */
++    gather(model, batches) {
++        const list = model.ow3CrowdList;
++        const cache = this.viewer.sharedCache.get('mdx');
++        const buckets = this.buckets;
++        for (let b = 0; b < batches.length; b++) {
++            const batch = batches[b];
++            const geoset = batch.geoset;
++            const geosetIndex = geoset.index;
++            const layerIndex = batch.layer.index;
++            const lods = geoset.ow3Lods;
++            let used = 0;
++            for (let i = 0, l = list.length; i < l; i++) {
++                const instance = list[i];
++                if (!(instance.geosetColors[geosetIndex][3] > 0.01 && instance.layerAlphas[layerIndex] > 0.01)) {
++                    continue;
++                }
++                const lod = lods ? instance.ow3CrowdLod : 0;
++                if (lod && lods[lod - 1].count === 0) {
++                    continue;
++                }
++                const textureIndex = instance.layerTextures[layerIndex];
++                const layerTexture = model.textures[textureIndex];
++                const texture = ow3TextureOf(cache, instance, textureIndex, layerTexture);
++                let k = 0;
++                while (k < used && !(buckets[k].texture === texture && buckets[k].lod === lod && buckets[k].layerTexture === layerTexture)) {
++                    k++;
++                }
++                if (k === used) {
++                    if (buckets.length === used) {
++                        buckets.push({ texture: null, layerTexture: null, lod: 0, list: [] });
++                    }
++                    const fresh = buckets[used++];
++                    fresh.texture = texture;
++                    fresh.layerTexture = layerTexture;
++                    fresh.lod = lod;
++                    fresh.list.length = 0;
++                }
++                buckets[k].list.push(instance);
++            }
++            for (let k = 0; k < used; k++) {
++                const bucket = buckets[k];
++                let draw = this.draws[this.drawCount];
++                if (draw === undefined) {
++                    draw = this.draws[this.drawCount] = { batch: null, texture: null, layerTexture: null, lod: 0, first: 0, count: 0 };
++                }
++                this.drawCount += 1;
++                draw.batch = batch;
++                draw.texture = bucket.texture;
++                draw.layerTexture = bucket.layerTexture;
++                draw.lod = bucket.lod;
++                draw.first = this.recordCount;
++                draw.count = bucket.list.length;
++                this.record(bucket.list, geosetIndex, layerIndex);
++                bucket.list.length = 0;
++                bucket.texture = null;
++            }
++        }
++    }
++    record(list, geosetIndex, layerIndex) {
++        const count = list.length;
++        const need = (this.recordCount + count) * RECORD;
++        if (need > this.records.length) {
++            const grown = new Float32Array(need * 2);
++            grown.set(this.records);
++            this.records = grown;
++        }
++        const data = this.records;
++        let o = this.recordCount * RECORD;
++        this.recordCount += count;
++        for (let i = 0; i < count; i++, o += RECORD) {
++            const instance = list[i];
++            const m = ow3MatrixOf(instance);
++            const tint = instance.vertexColor;
++            const color = instance.geosetColors[geosetIndex];
++            const uv = instance.uvAnims[layerIndex];
++            data[o] = m[0];
++            data[o + 1] = m[4];
++            data[o + 2] = m[8];
++            data[o + 3] = m[12];
++            data[o + 4] = m[1];
++            data[o + 5] = m[5];
++            data[o + 6] = m[9];
++            data[o + 7] = m[13];
++            data[o + 8] = m[2];
++            data[o + 9] = m[6];
++            data[o + 10] = m[10];
++            data[o + 11] = m[14];
++            // A geoset's colour is kept blue first.
++            data[o + 12] = tint[0] * color[2];
++            data[o + 13] = tint[1] * color[1];
++            data[o + 14] = tint[2] * color[0];
++            data[o + 15] = color[3] * instance.layerAlphas[layerIndex];
++            data[o + 16] = instance.ow3CrowdBase;
++            data[o + 17] = 1;
++            data[o + 18] = uv[4];
++            data[o + 19] = 0;
++            data[o + 20] = uv[0];
++            data[o + 21] = uv[1];
++            data[o + 22] = uv[2];
++            data[o + 23] = uv[3];
++        }
++    }
++    /** The frame's bones and records, each in one upload. */
++    send() {
++        const gl = this.gl;
++        if (this.boneCount > 0) {
++            const rows = Math.ceil(this.boneCount / BONES_A_ROW);
++            const turn = this.stamp % TEXTURES;
++            let texture = this.textures[turn];
++            gl.activeTexture(gl.TEXTURE0 + 15);
++            if (!texture || texture.height < rows) {
++                // A power of two of rows, so it is made a handful of times a match.
++                let height = texture ? texture.height : 16;
++                while (height < rows) {
++                    height *= 2;
++                }
++                if (texture) {
++                    texture.reserve(BONES_A_ROW * 4, height);
++                }
++                else {
++                    texture = this.textures[turn] = this.viewer.webgl.createDataTexture(4, BONES_A_ROW * 4, height);
++                }
++            }
++            texture.bindAndUpdate(this.bones.subarray(0, rows * BONES_A_ROW * 16), BONES_A_ROW * 4, rows);
++            this.texture = texture;
++            gl.activeTexture(gl.TEXTURE0);
++        }
++        if (this.recordCount > 0) {
++            gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
++            gl.bufferData(gl.ARRAY_BUFFER, this.records.subarray(0, this.recordCount * RECORD), gl.STREAM_DRAW);
++        }
++    }
++    /** Take up `shader` for `model`: the scene's own uniforms, and this frame's bones. */
++    use(shader, model) {
++        const gl = this.gl;
++        const uniforms = shader.uniforms;
++        shader.use();
++        (0, batchgroup_1.ow3SceneUniforms)(shader, this.scene, model.ow3Terrain || null, false);
++        if (shader.ow3Stamp !== this.stamp) {
++            shader.ow3Stamp = this.stamp;
++            gl.uniform1i(uniforms['u_texture'], 0);
++            gl.uniform1i(uniforms['u_boneMap'], 15);
++            if (this.texture !== null) {
++                gl.uniform1f(uniforms['u_boneRow'], 1 / this.texture.height);
++            }
++        }
++        if (model.bones.length > 0) {
++            this.texture.bind(15);
++            gl.activeTexture(gl.TEXTURE0);
++            gl.uniform1f(uniforms['u_hasBones'], 1);
++        }
++        else {
++            gl.uniform1f(uniforms['u_hasBones'], 0);
++        }
++        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, model.elementBuffer);
++    }
++    /** The attributes that come off the model's own buffer. */
++    mesh(shader, batch) {
++        const gl = this.gl;
++        gl.bindBuffer(gl.ARRAY_BUFFER, batch.geoset.model.arrayBuffer);
++        if (batch.skinningType === batch_1.SkinningType.ExtendedVertexGroups) {
++            batch.geoset.bindExtended(shader, batch.layer.coordId);
++        }
++        else {
++            batch.geoset.bind(shader, batch.layer.coordId);
++        }
++    }
++    drawOpaque() {
++        this.drawAll(0, this.skinsAt);
++        // What no crowd can hold (an HD model) draws itself, as ever.
++        const instances = this.scene.instances;
++        for (let i = 0, l = instances.length; i < l; i++) {
++            if (instances[i].ow3CrowdStamp !== this.stamp) {
++                instances[i].renderOpaque();
++            }
++        }
++    }
++    drawSkins() {
++        this.drawAll(this.skinsAt, this.drawCount);
++    }
++    drawAll(from, to) {
++        const gl = this.gl;
++        const ext = this.ext;
++        const webgl = this.viewer.webgl;
++        let shader = null;
++        let model = null;
++        let meshOf = null;
++        for (let d = from; d < to; d++) {
++            const draw = this.draws[d];
++            const batch = draw.batch;
++            const geoset = batch.geoset;
++            const next = this.shader(batch.skinningType);
++            if (next !== shader) {
++                this.instanced(shader, false);
++                model = null;
++            }
++            if (geoset.model !== model) {
++                model = geoset.model;
++                this.use(next, model);
++                meshOf = null;
++            }
++            if (next !== shader) {
++                shader = next;
++                this.instanced(shader, true);
++            }
++            batch.layer.bind(shader, 1);
++            webgl.bindTextureAndWrap(draw.texture, 0, draw.layerTexture.wrapS, draw.layerTexture.wrapT);
++            if (meshOf !== batch) {
++                this.mesh(shader, batch);
++                meshOf = batch;
++            }
++            gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
++            const locs = shader.ow3InstLocs;
++            for (let k = 0; k < locs.length; k++) {
++                gl.vertexAttribPointer(locs[k], 4, gl.FLOAT, false, RECORD * 4, draw.first * RECORD * 4 + k * 16);
++            }
++            geoset.ow3RenderInstanced(draw.lod, draw.count, ext);
++            draw.batch = null;
++            draw.texture = null;
++        }
++        this.instanced(shader, false);
++    }
++    instanced(shader, on) {
++        if (shader === null) {
++            return;
++        }
++        for (const loc of shader.ow3InstLocs) {
++            if (on) {
++                this.gl.enableVertexAttribArray(loc);
++                this.ext.vertexAttribDivisorANGLE(loc, 1);
++            }
++            else {
++                this.ext.vertexAttribDivisorANGLE(loc, 0);
++                this.gl.disableVertexAttribArray(loc);
++            }
++        }
++    }
++    /** One body's turn at one of its groups (BatchGroup.render): its record in constants. */
++    renderGroup(group, instance) {
++        const gl = this.gl;
++        const model = group.model;
++        const alpha = instance.vertexColor[3] * instance.ow3Fade;
++        if (alpha < 0.01) {
++            return; // fully transparent — nothing to draw
++        }
++        const crowded = instance.ow3Crowded === this.stamp;
++        const lod = (0, batchgroup_1.ow3LodLevel)(instance, model);
++        const cache = this.viewer.sharedCache.get('mdx');
++        const tint = instance.vertexColor;
++        let shader = null;
++        for (const index of group.objects) {
++            const batch = model.batches[index];
++            if (crowded && batch.ow3Skin) {
++                continue; // drawn with everybody's (drawSkins)
++            }
++            const geoset = batch.geoset;
++            const layerIndex = batch.layer.index;
++            const color = instance.geosetColors[geoset.index];
++            const layerAlpha = instance.layerAlphas[layerIndex];
++            if (!(color[3] > 0.01 && layerAlpha > 0.01) || lod && geoset.ow3Lods && geoset.ow3Lods[lod - 1].count === 0) {
++                continue;
++            }
++            if (shader === null) {
++                shader = this.shader(group.skinningType);
++                this.use(shader, model);
++                const m = ow3MatrixOf(instance);
++                const locs = shader.ow3InstLocs;
++                gl.vertexAttrib4f(locs[0], m[0], m[4], m[8], m[12]);
++                gl.vertexAttrib4f(locs[1], m[1], m[5], m[9], m[13]);
++                gl.vertexAttrib4f(locs[2], m[2], m[6], m[10], m[14]);
++            }
++            const locs = shader.ow3InstLocs;
++            const uv = instance.uvAnims[layerIndex];
++            gl.vertexAttrib4f(locs[3], tint[0] * color[2], tint[1] * color[1], tint[2] * color[0], color[3] * layerAlpha);
++            gl.vertexAttrib4f(locs[4], instance.ow3CrowdBase, alpha, uv[4], 0);
++            gl.vertexAttrib4f(locs[5], uv[0], uv[1], uv[2], uv[3]);
++            batch.layer.bind(shader, alpha);
++            const textureIndex = instance.layerTextures[layerIndex];
++            const layerTexture = model.textures[textureIndex];
++            this.viewer.webgl.bindTextureAndWrap(ow3TextureOf(cache, instance, textureIndex, layerTexture), 0, layerTexture.wrapS, layerTexture.wrapT);
++            this.mesh(shader, batch);
++            geoset.render(lod);
++        }
++    }
++}
++/** What puts this body's vertices in the world: nothing, when its bones are world space already. */
++function ow3MatrixOf(instance) {
++    return instance.ow3LocalPose === true || instance.model.bones.length === 0 ? instance.worldMatrix : IDENTITY;
++}
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter.js b/dist/cjs/viewer/handlers/mdx/particleemitter.js
 index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..6cd2b5990eca69f9563a5733a06269b206c5c037 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter.js
@@ -5291,10 +5870,10 @@ index 394717c8138c40ad4b5222f6d54f32c8239771dc..6ad529ce22ea5de7cc02422ef7cd2864
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4cbd455b14 100644
+index 235f29101256617d34587316e8f40984a8f95685..b8f39d82949fb3826d241e936afc9f1a7f8df24a 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-@@ -11,12 +11,153 @@ uniform sampler2D u_texture;
+@@ -11,12 +11,158 @@ uniform sampler2D u_texture;
  uniform float u_filterMode;
  uniform bool u_unshaded;
  
@@ -5303,7 +5882,12 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
 +// sees the layer's own alpha; see sd.vert. Layers pick up matching blend state in
 +// mdx/layer.js bind(), and a faded instance is drawn in the translucent pass
 +// (mdx/modelinstance.js) so it blends over finished opaque geometry.
++#ifdef CROWD
++varying float v_instanceAlpha; // per instance (mdx/ow3crowd.js)
++#define u_instanceAlpha v_instanceAlpha
++#else
 +uniform float u_instanceAlpha;
++#endif
 +
 +// OpenWar3: day/night cycle, from the tileset's Environment\DNC\*Unit.mdx light
 +// (src/render/dayNight.ts). Same colours the terrain gets, but a higher ambient
@@ -5399,7 +5983,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
 +// layer.js, and 2) it's the alpha; for additive (3/4) black is the identity, so scale
 +// rgb; for modulate (5/6) the identity is white / mid-grey, so mix toward that.
 +vec4 applyInstanceAlpha(vec4 color, float filterMode) {
-+  if (u_instanceAlpha >= 1.0) return color;
++  if (u_instanceAlpha > 0.9999) return color;
 +  if (filterMode >= 3.0 && filterMode <= 4.0) color.rgb *= u_instanceAlpha;
 +  else if (filterMode == 5.0) color.rgb = mix(vec3(1.0), color.rgb, u_instanceAlpha);
 +  else if (filterMode == 6.0) color.rgb = mix(vec3(0.5), color.rgb, u_instanceAlpha);
@@ -5448,7 +6032,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
  
  vec4 getDiffuseColor() {
    vec2 uv = v_uv;
-@@ -30,7 +171,7 @@ vec4 getDiffuseColor() {
+@@ -30,7 +176,7 @@ vec4 getDiffuseColor() {
    // Scale animation
    uv = v_uvScale * (uv - 0.5) + 0.5;
  
@@ -5457,7 +6041,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
    vec4 color = texel * v_color;
  
    // 1bit Alpha
-@@ -43,7 +184,7 @@ vec4 getDiffuseColor() {
+@@ -43,7 +189,7 @@ vec4 getDiffuseColor() {
      discard;
    }
  
@@ -5466,7 +6050,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
  }
  
  void onlyTexCoords() {
-@@ -55,19 +196,34 @@ void onlyNormals() {
+@@ -55,19 +201,34 @@ void onlyNormals() {
  }
  
  void onlyDiffuse() {
@@ -5507,13 +6091,32 @@ index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4c
  }
  
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9ea166e01 100644
+index 49733805785c0ef269901d8928e47a953ada93a9..40b01f708b7c0749687e55c4ca6a113a3c2dee70 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-@@ -12,6 +12,20 @@ uniform vec2 u_uvTrans;
+@@ -5,13 +5,39 @@ const transforms_glsl_1 = require("./transforms.glsl");
+ const shader = `
+ uniform mat4 u_VP;
+ uniform vec3 u_lightPos;
++uniform bool u_hasBones;
++#ifdef CROWD
++// OpenWar3: a crowd drawn together (mdx/ow3crowd.js). What the uniforms below say of one body and
++// one layer comes per instance, and every skeleton in view lies in one texture.
++attribute vec4 a_c0; // the instance's matrix, by rows
++attribute vec4 a_c1;
++attribute vec4 a_c2;
++attribute vec4 a_cColor; // tint x geoset colour, and the geoset's alpha x the layer's
++attribute vec4 a_cMisc;  // where its bones begin, its transparency, the uv scale
++attribute vec4 a_cUv;    // uv translation, uv rotation
++varying float v_instanceAlpha;
++#else
+ uniform vec4 u_vertexColor;
+ uniform vec4 u_geosetColor;
+ uniform float u_layerAlpha;
+ uniform vec2 u_uvTrans;
  uniform vec2 u_uvRot;
  uniform float u_uvScale;
- uniform bool u_hasBones;
+-uniform bool u_hasBones;
 +// OpenWar3 (issue #161): the instance's own world matrix, applied AFTER skinning. Identity for
 +// everything drawn the old way — an instance's bone matrices are world space already. In Low
 +// Performance Mode's shared-skeleton path they are the INSTANCE's space instead, because a pose
@@ -5528,10 +6131,11 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9
 +attribute vec4 a_i2;
 +attribute vec4 a_i3;
 +attribute vec4 a_iColor;
++#endif
  
  attribute vec3 a_position;
  attribute vec3 a_normal;
-@@ -23,6 +37,18 @@ varying vec4 v_color;
+@@ -23,8 +49,35 @@ varying vec4 v_color;
  varying vec4 v_uvTransRot;
  varying float v_uvScale;
  varying vec3 v_lightDir;
@@ -5548,17 +6152,40 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9
 +uniform vec4 u_ffpAtten; // (a0, a1, a2, range)
 +varying vec3 v_ffpLight;
  
++#ifdef CROWD
++uniform sampler2D u_boneMap;
++uniform float u_boneRow; // 1 / the texture's rows; a row holds 256 matrices of 4 texels
++mat4 fetchMatrix(float bone, float unused) {
++  bone += a_cMisc.x;
++  float row = floor((bone + 0.5) / 256.0);
++  float x = (bone - row * 256.0) / 256.0 + 0.5 / 1024.0;
++  float y = (row + 0.5) * u_boneRow;
++  return mat4(texture2D(u_boneMap, vec2(x, y)),
++              texture2D(u_boneMap, vec2(x + 1.0 / 1024.0, y)),
++              texture2D(u_boneMap, vec2(x + 2.0 / 1024.0, y)),
++              texture2D(u_boneMap, vec2(x + 3.0 / 1024.0, y)));
++}
++#else
  ${bonetexture_glsl_1.default}
++#endif
  ${transforms_glsl_1.default}
-@@ -35,12 +61,38 @@ void main() {
+ 
+ void main() {
+@@ -35,12 +88,51 @@ void main() {
      transformVertexGroups(position, normal);
    }
  
++#ifdef CROWD
++  vec4 model = vec4(position, 1.0);
++  position = vec3(dot(a_c0, model), dot(a_c1, model), dot(a_c2, model));
++  normal = normalize(vec3(dot(a_c0.xyz, normal), dot(a_c1.xyz, normal), dot(a_c2.xyz, normal)));
++#else
 +  // OpenWar3 (issue #161): identity unless this instance wears a shared skeleton.
 +  mat4 instanceMatrix = u_instanced > 0.5 ? mat4(a_i0, a_i1, a_i2, a_i3) : u_instance;
 +  vec4 vertexColor = u_instanced > 0.5 ? a_iColor : u_vertexColor;
 +  position = (instanceMatrix * vec4(position, 1.0)).xyz;
 +  normal = normalize(mat3(instanceMatrix) * normal);
++#endif
 +
    v_uv = a_uv;
    v_normal = normal;
@@ -5568,9 +6195,16 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9
 +  // applied in sd.frag as u_instanceAlpha, AFTER the 1-bit alpha test — folding it
 +  // in here would drag a filterMode-1 texel under the 0.75 cutoff and discard the
 +  // fragment, making a faded unit vanish instead of ghosting.
++#ifdef CROWD
++  v_color = a_cColor;
++  v_uvTransRot = a_cUv;
++  v_uvScale = a_cMisc.z;
++  v_instanceAlpha = a_cMisc.y;
++#else
 +  v_color = vec4(vertexColor.rgb, 1.0) * u_geosetColor.bgra * vec4(1.0, 1.0, 1.0, u_layerAlpha);
    v_uvTransRot = vec4(u_uvTrans, u_uvRot);
    v_uvScale = u_uvScale;
++#endif
    v_lightDir = normalize(u_lightPos - position);
 +  v_worldPos = position; // world space (skinned above; gl_Position needs no model matrix)
 +
@@ -7385,7 +8019,7 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..b0000af2ed6fbcd50aee99ba7efecc1a
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/node.js b/dist/cjs/viewer/node.js
-index 74089bf8fb4d32100e966646a1447b350b850c58..e0d0238a81e50ccd5d511e56f746c78b6aa03a76 100644
+index 74089bf8fb4d32100e966646a1447b350b850c58..c5fce56724a37a77790128ed5784f3d7262ac48b 100644
 --- a/dist/cjs/viewer/node.js
 +++ b/dist/cjs/viewer/node.js
 @@ -160,6 +160,28 @@ class Node {
@@ -7418,19 +8052,20 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..e0d0238a81e50ccd5d511e56f746c78b
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2ebe9975a 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..53777c93c4b7df945c91da6d3c7f59c216f29397 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
-@@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");
+@@ -4,6 +4,9 @@ const gl_matrix_1 = require("gl-matrix");
  const camera_1 = require("./camera");
  const grid_1 = require("./grid");
  const emittedobjectupdater_1 = require("./emittedobjectupdater");
 +const emittergroup_1 = require("./handlers/mdx/emittergroup");
 +const geometryemitterfuncs_1 = require("./handlers/mdx/geometryemitterfuncs");
++const ow3crowd_1 = require("./handlers/mdx/ow3crowd");
  /**
   * A scene.
   *
-@@ -13,6 +15,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
+@@ -13,6 +16,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
   * If audio is enabled, the AudioContext's listener's location will be updated automatically.
   * Note that due to browser policies, this may be done only after user interaction with the web page.
   */
@@ -7452,7 +8087,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
  class Scene {
      constructor(viewer) {
          this.camera = new camera_1.default();
-@@ -52,6 +69,16 @@ class Scene {
+@@ -52,6 +70,16 @@ class Scene {
           * Affects HD MDX and M3 models.
           */
          this.lightPosition = gl_matrix_1.vec3.fromValues(0, 0, 10000);
@@ -7469,7 +8104,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
          this.viewer = viewer;
          const canvas = viewer.canvas;
          const width = canvas.width;
-@@ -169,9 +196,18 @@ class Scene {
+@@ -169,9 +197,18 @@ class Scene {
          const instances = this.instances;
          this.visibleCells = 0;
          this.visibleInstances = 0;
@@ -7489,7 +8124,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
                  this.visibleCells += 1;
                  for (const instance of cell.instances) {
                      // If an instance is rendered, wasn't updated on this frame, and has no parent, update it.
-@@ -179,11 +215,63 @@ class Scene {
+@@ -179,11 +216,63 @@ class Scene {
                      // Note that the update frame is needed because instances can exist in any number of cells at the same time.
                      if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
                          instance.updateFrame = frame;
@@ -7554,7 +8189,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
          instances.sort((a, b) => a.depth - b.depth);
-@@ -193,6 +281,25 @@ class Scene {
+@@ -193,6 +282,25 @@ class Scene {
      renderInstance(instance) {
          this.instances[this.visibleInstances++] = instance;
      }
@@ -7580,12 +8215,17 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
      /**
       * Use the scene's viewport.
       *
-@@ -221,7 +328,41 @@ class Scene {
+@@ -221,7 +329,46 @@ class Scene {
       * They are rendered front to back.
       */
      renderOpaque() {
 +        this.ow3DropDetached();
          const instances = this.instances;
++        // OpenWar3: every body in view together, one draw per part of a model (mdx/ow3crowd.js).
++        if ((0, ow3crowd_1.ow3CrowdOn)(this.viewer)) {
++            (0, ow3crowd_1.ow3CrowdScene)(this).drawOpaque();
++            return;
++        }
 +        // OpenWar3: a phone draws the instances that differ only in where they stand (mostly the
 +        // trees: ~150 in a frame, in ~30 groups) together, one call per batch (`ow3Instancing`,
 +        // ModelInstance.ow3BatchKey). Opaque, so the order between groups is free: the depth
@@ -7622,7 +8262,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
          for (let i = 0, l = instances.length; i < l; i++) {
              instances[i].renderOpaque();
          }
-@@ -232,9 +373,62 @@ class Scene {
+@@ -232,9 +379,66 @@ class Scene {
       * They are rendered back to front.
       */
      renderTranslucent() {
@@ -7634,6 +8274,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
 +        // draw (mdx/emittergroup.js, geometryemitterfuncs.js ow3Batchable) and drawn here, one
 +        // call per emitter for all of its copies. Open only for this loop, so an emitter group
 +        // drawn anywhere else draws itself.
++        const crowd = this.viewer.ow3CrowdState;
++        if (crowd !== undefined && crowd.scene === this && (0, ow3crowd_1.ow3CrowdOn)(this.viewer)) {
++            crowd.drawSkins();
++        }
 +        const batches = this.ow3Batches || (this.ow3Batches = new Map());
 +        this.ow3BatchesOpen = true;
 +        try {
@@ -7688,7 +8332,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
      }
      /**
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
-index 2ae99b7f8f6167035bd01cf13339de280c3f402c..83e2196fc04d85bd1d30dce2560bcea6d8c8437b 100644
+index 2ae99b7f8f6167035bd01cf13339de280c3f402c..24508713227db5561c1bd1ae7b12b12dc046c136 100644
 --- a/dist/cjs/viewer/skeletalnode.js
 +++ b/dist/cjs/viewer/skeletalnode.js
 @@ -67,6 +67,52 @@ class SkeletalNode {

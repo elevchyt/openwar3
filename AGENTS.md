@@ -393,6 +393,15 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   because interleaved it is worth nothing and the sign flips between runs: a silent node's sample
   is a miss or a constant, and the instances a move forces are the UNITS, whose clips animate most
   of their skeleton. See docs/video-options.md before reaching for it again.
+- **Drawing a crowd:** read [`docs/video-options.md`](docs/video-options.md) "Drawing a crowd"
+  before touching `mdx/ow3crowd.js` (the viewer patch), `BatchGroup.render` or the draw order in
+  `mapViewer.ts`. On a desktop every body in view goes out in one instanced draw per part of a
+  model: all the skeletons in one float texture, matrix/colour/uv per instance. Two rules keep the
+  picture: a layer blended over its own solid one (`ow3IsSkin`, the team colour under every unit)
+  is drawn at the HEAD of the translucent pass, after the selection rings; and anything drawn alone
+  still uses the crowd's program, because a layer over a layer passes on an EQUAL depth. A new
+  per-instance look is a field of the record (`RECORD`), never a uniform.
+  `ow3Flags.nocrowd` is the control; `render-crowd-test.cjs` compares every draw's inputs.
 - **No WebGL:** a GPU Chromium will not use leaves the page with NO WebGL at all since Chromium
   139 — no quiet SwiftShader fallback — so an old machine (the report was a ThinkPad T500's GM45)
   got a menu with no 3D and a black match. `probeWebgl` ([`src/render/webglSupport.ts`](src/render/webglSupport.ts))

@@ -22917,6 +22917,9 @@ export class MapViewerScene {
     (scene as unknown as { ow3DynamicStride?: number }).ow3DynamicStride = mobilePerf() && !perfFlag("nodyn") ? DYNAMIC_STRIDE : 1;
     // …and draws the furniture that differs only in where it stands together, instanced.
     (scene as unknown as { ow3Instancing?: boolean }).ow3Instancing = mobilePerf() && !perfFlag("noinst");
+    // A desktop draws every body in view together, whatever pose each is in (docs/video-options.md,
+    // "Drawing a crowd"). A phone keeps the instancing above: nobody has measured this on one.
+    (this.viewer as unknown as { ow3Crowd?: boolean }).ow3Crowd = !mobilePerf() && !perfFlag("nocrowd");
 
     this.clampTarget(); // keep the focus on the map, whatever moved it (pan/edge-scroll/minimap/follow)
     if (autoCamOn) this.autoCam.confirm({ x: this.target[0], y: this.target[1] });

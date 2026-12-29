@@ -437,6 +437,37 @@ for the later ones):
 | A mixed human army (Footmen, Riflemen, Knights, Priests) | 63–79 ms | 33–45 ms | **1.8–2.0×** |
 | All Footmen — billboarded, so nothing shared before this pass | 50–52 ms | 30–32 ms | **1.6×** |
 
+### Drawing a crowd — one draw for a part of a model, whatever pose each body is in
+
+A shared skeleton saves composing it. Each body was still DRAWN by itself: its bones in a texture of
+its own, its matrix, tint and clip colours in uniforms, and a draw call for every layer of every
+geoset — about 1,750 draws and twenty GL calls each in a 500-unit fight. `mdx/ow3crowd.js` (in the
+viewer patch) draws them together. Every skeleton in view goes into one float texture, sent in one
+upload; matrix, colour, texture animation and "my bones begin here" are per-instance attributes
+(`ANGLE_instanced_arrays`, 24 floats a record); and one instanced draw is made for each part of a
+model, split only by what is really state: the texture (a team colour is one) and the detail level.
+The same fight takes **49 draws**. GTX 1650, 1080p, alternating runs: **58 → 74 fps**.
+
+What may be drawn together is decided by what the picture can tell:
+
+- **Opaque layers**: any order, the depth test decides.
+- **Skins** (`ow3IsSkin`): a blended layer over a solid, depth-writing one of the same triangles,
+  which is how the game puts the team colour under a unit. It can only land where its own base is
+  what shows, so those go together too — at the HEAD of the translucent pass and not with their
+  bases, because the selection rings, splats and water are drawn in between and the body covers its
+  own ring by them.
+- **Everything else that blends** (glows, a ghosted unit, a prop faded out of the way) keeps its
+  turn, back to front, one body at a time. It still goes through the crowd's PROGRAM, its record
+  given as constant attributes: a layer lying on another passes on an EQUAL depth, and only one
+  program's arithmetic is sure to give it.
+
+Compared in pixels inside one frame (the scene drawn both ways, nothing moving in between): 2–9 of
+two million differ in the opaque pass of that fight, and what differs with the translucent pass on
+is where one body's glow crosses another's, whose order was never exact. 380 of the game's models,
+each drawn both ways in a random clip, agree. `render-crowd-test.cjs` holds what every draw is
+handed. `ow3Flags.nocrowd` turns it off in a running match, for a measurement. A phone keeps its
+older grouping of identical props (docs/android.md): nobody has measured this on one.
+
 ### One that was tried at FULL quality and taken back out
 
 The `forced`-means-two-things insight looks like it should pay off outside this mode as well. At

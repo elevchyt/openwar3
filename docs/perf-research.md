@@ -48,6 +48,8 @@ Read [`docs/video-options.md`](video-options.md) for what the mode IS and
 | 24 | A lower cap on the mend itself (2,048 → 1,024 / 512 / 256) | gameplay | −11% / −16% / −24% expansions, but units engaged slipped in every arm (495 → 479 / 485 / 469 of 540) and a mend that WORKS costs up to 2,027 here (p99 1,544), 300–3,000 at a real choke | **not taken**, knob kept (`RepairBudget`) |
 | 25 | **Pose cache: byte budget + LRU eviction** (`OW3_POSE_BUDGET`, per viewer) — the count cap only ever cleared once | **fix** (leak) | Test of Balance replay, 18–20 min: 94–108 → 179–180 fps, animation 4.5–5.1 → 2.7–2.8 ms, heap 4.1 → 1.3 GB | landed |
 | 26 | **Steady clips** — corpses past their fall at 15 Hz, looping effect models at 30 Hz, frame snapped to the step (`steadyPose`) | **trade** (a rotting body and an aura's loop step) | scene update −17 to −30 % late in the same replay | landed |
+| 27 | **Cross-fades on the shared path**, billboards and object nodes off the walk (`ow3FadeSkeleton`, `ow3RedoNodes`) | exact (≤0.0002 world units) | 500-unit fight, GTX 1650, 1080p: **36.7 → 54.6 fps** | landed |
+| 28 | **Bodies drawn as a crowd** (`mdx/ow3crowd.js`): one bone texture, one instanced draw per part of a model | exact, but for where glows of different bodies cross | the same fight: 1,750 → 49 draws, **58 → 74 fps** | landed |
 
 **Rows 6, 7, 8 and 12 are the point of this file.** All three are exact, all three were found while
 chasing the low-performance frame, and all three help full quality as much as they help the mode —
