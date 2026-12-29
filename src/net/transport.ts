@@ -66,6 +66,9 @@ export class WebSocketTransport implements Transport {
       // relay one version behind reported "Connection to the game host was lost." and the actual
       // fault — two numbers that differ, and which file to change — was never shown to anybody.
       let refused = false;
+      // Only a connection that was MADE can be lost: a dial that failed is told once, by the
+      // rejection. The browser reports it twice (`onerror`, then `onclose`).
+      let made = false;
       let ws: WebSocket;
       try {
         ws = new WebSocket(url);
@@ -102,6 +105,7 @@ export class WebSocketTransport implements Transport {
               ),
             );
           }
+          made = true;
           return resolve();
         }
         this.onMessage(msg);
@@ -119,8 +123,8 @@ export class WebSocketTransport implements Transport {
         settled = true;
         this.ws = null;
         if (refused) return; // we closed it, and the caller already has the reason why
-        if (wasSettled) this.onClose("Connection to the game host was lost.");
-        else reject(new Error(noRelay(url)));
+        if (made) this.onClose("Connection to the game host was lost.");
+        else if (!wasSettled) reject(new Error(noRelay(url)));
       };
     });
   }

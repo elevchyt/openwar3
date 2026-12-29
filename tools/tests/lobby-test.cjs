@@ -685,6 +685,36 @@ const ME = { id: 2, name: "Joiner", host: false };
     lobby.close();
   }
 
+  console.log("\na server that refuses is dialled once a round, not twice as often every round");
+  {
+    // A refused socket ends twice in a browser: an error (the rejection) and then a close. Each
+    // used to leave a retry behind, so the dials doubled every round and ate the machine's memory.
+    const real = globalThis.setTimeout;
+    let due = [];
+    globalThis.setTimeout = (go, ms, ...rest) => (ms >= 1000 ? (due.push(go), 0) : real(go, ms, ...rest));
+    const settle = () => new Promise((r) => real(r, 0));
+    let dials = 0;
+    const lobby = new LanLobby(() => {
+      const t = fakeTransport();
+      t.connect = () => { dials++; return Promise.reject(new Error("refused")); };
+      const dial = t.connect;
+      t.connect = () => { const p = dial(); real(() => t.onClose("Connection to the game host was lost."), 0); return p; };
+      return t;
+    }, memoryStore());
+    for (const s of OFFICIAL_SERVERS) lobby.addRelay(s.address, "official");
+    const rounds = [];
+    for (let i = 0; i < 6; i++) {
+      await settle(); await settle();
+      rounds.push(dials);
+      dials = 0;
+      const now = due; due = [];
+      for (const go of now) go();
+    }
+    globalThis.setTimeout = real;
+    check("three servers, three dials, every round", rounds, [3, 3, 3, 3, 3, 3]);
+    lobby.close();
+  }
+
   console.log("\nwhat the network says is there is watched like an address you typed");
   {
     const made = [];

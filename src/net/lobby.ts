@@ -579,9 +579,17 @@ export class LanLobby {
    *
    * `RETRY_MS` is a whole failed TCP connect on a LAN, which costs nothing, against how long a
    * player is willing to sit looking at a list that has not noticed yet.
+   *
+   * ONE dial leaves ONE retry behind, however many times its end is reported: a refused socket is
+   * both an error and a close, and answering each with a retry DOUBLED the dials every round. With
+   * no internet that was a million sockets a minute and a half after the list was opened, and the
+   * whole machine's memory with them.
    */
   private dial(url: string, entry: RemoteRelay): void {
+    let ended = false;
     const again = (): void => {
+      if (ended) return;
+      ended = true;
       entry.transport = null;
       if (entry.connected) { entry.connected = false; entry.rooms = []; this.mergeRooms(); }
       // Removed while we were away: stop, and leave no timer behind.
