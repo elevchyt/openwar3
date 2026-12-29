@@ -10159,12 +10159,55 @@ export class MapViewerScene {
     return fx;
   }
 
+  /** Persistent art walked along the ground under a unit rather than hung from its model, by key:
+   *  what `followBuffFx` has to move. Written by the pass above it, every pass. */
+  private readonly looseFx = new Map<string, number>();
+  /** A model has just come in for some of it: whoever asked places it on the very next frame. */
+  private buffFxArrived = false;
+
+  /**
+   * A frame no step landed on: the persistent art stays as it is, on units that are drawn moving.
+   * Art hung from a model rides it by itself, so what is left is the art that is not hung, the
+   * planted models turning back against their holder, a Birth clip that has just run out, and the
+   * floors that move with a clip.
+   */
+  private followBuffFx(): void {
+    const rts = this.rts;
+    if (!rts || !this.viewer.map) return;
+    for (const key of this.buffFxBirthing) {
+      const inst = this.buffFx.get(key);
+      if (inst && this.fxActive.has(key)) this.settleBuffFx(key, inst);
+    }
+    for (const [key, simId] of this.looseFx) {
+      const inst = this.buffFx.get(key);
+      const u = inst && rts.simView.units.get(simId);
+      if (u) this.standBuffFx(inst, u);
+    }
+    for (const key of this.buffFxPlanted.keys()) {
+      const inst = this.buffFx.get(key);
+      const host = this.buffFxParented.get(key)?.host;
+      if (inst && host) this.plantBuffFx(key, inst, host);
+    }
+    this.updateRisingDecks();
+    this.updateAnimatedDecks();
+  }
+
+  /** Stand an unattached effect on the ground at its unit's DRAWN place. */
+  private standBuffFx(inst: SpawnInstance, u: SimUnit): void {
+    this.loc3[0] = this.rts!.drawnX(u);
+    this.loc3[1] = this.rts!.drawnY(u);
+    this.loc3[2] = this.rts!.floorAt(this.loc3[0], this.loc3[1]);
+    inst.setLocation(this.loc3);
+  }
+
   private updateAuraEffects(): void {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
     const active = this.fxActive;
     active.clear();
+    this.looseFx.clear();
+    this.buffFxArrived = false;
     // Every frame, over every buffed unit in the world — so the per-unit set is one set cleared,
     // not one set made, and a group's aura code is split out once per group string for the match
     // rather than once per buff per frame (a late-game army wears a couple of hundred of them).
@@ -10327,6 +10370,7 @@ export class MapViewerScene {
         this.loc3[1] = sy;
         this.loc3[2] = this.rts!.floorAt(sx, sy);
         inst.setLocation(this.loc3);
+        this.looseFx.delete(key); // on its station, not under the mine
         // …and TURNED to face the mine. The mark is not radially symmetric: it is a broken
         // ring whose open side — the straight bar the runes hang off — is the side the
         // Acolyte kneels on, so every one of the five has to be rolled around the building
@@ -10542,6 +10586,7 @@ export class MapViewerScene {
       this.loc3[1] = u.y;
       this.loc3[2] = (host?.localLocation[2] ?? this.rts!.floorAt(u.x, u.y)) + lift;
       inst.setLocation(this.loc3);
+      this.looseFx.delete(key); // placed here, not at the well's feet
     }
   }
 
@@ -11060,10 +11105,8 @@ export class MapViewerScene {
       }
       const u = this.rts?.simView.units.get(simId);
       if (u) {
-        this.loc3[0] = this.rts!.drawnX(u);
-        this.loc3[1] = this.rts!.drawnY(u);
-        this.loc3[2] = this.rts!.floorAt(this.loc3[0], this.loc3[1]);
-        inst.setLocation(this.loc3);
+        this.standBuffFx(inst, u);
+        this.looseFx.set(key, simId);
       }
     } else if (!this.buffFxLoading.has(key)) {
       this.buffFxLoading.add(key);
@@ -11151,6 +11194,7 @@ export class MapViewerScene {
     }
     inst.show();
     this.buffFx.set(key, inst);
+    this.buffFxArrived = true;
   }
 
   /**
@@ -11809,9 +11853,9 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
-    // A phone looks for new and dead Blood Mages on the frames a step landed (who stands where
-    // changes only then), and between them only swings the spheres it already has.
-    if (mobilePerf() && this.lastSimStep === 0 && !this.paused) {
+    // New and dead Blood Mages are looked for on the frames a step landed (who stands where
+    // changes only then); between them the spheres already up are only swung.
+    if (this.lastSimStep === 0 && !this.paused) {
       for (const [id, rig] of this.bloodMageSpheres) this.updateSphereRig(id, rig, dt);
       return;
     }
@@ -20999,9 +21043,11 @@ export class MapViewerScene {
       if (this.waterTint) this.applyWaterTint(); // SetWaterBaseColor, held against a late Water.slk
       this.lightning?.update(wdt / 1000); // age the live bolts; expired ones retire themselves
       this.updateMirrorMissiles(wdt / 1000);
-      // A phone re-reads which buffs and auras are worn on the frames a step landed (20 Hz), not on
-      // every frame: they change only on a step, and the effects themselves animate on their own.
-      if (!mobilePerf() || this.lastSimStep > 0 || this.paused) this.updateAuraEffects();
+      // Which buffs, auras and orbs are worn changes only on a step of the rules (20 a second), so
+      // the world is walked for them on the frames one landed; between those, the art already up is
+      // only kept on its unit. The effects animate on their own either way.
+      if (this.lastSimStep > 0 || this.paused || this.buffFxArrived) this.updateAuraEffects();
+      else this.followBuffFx();
       this.updateRiders(wdt / 1000); // bodies riding a carrier (Cyclone): after the carriers are tracked
       this.updateSpecialFx(wdt / 1000); // script effects: age them, settle Birth→Stand, fog-gate
       this.updateDyingFx(wdt / 1000); // buff art + script effects playing out their Death clip

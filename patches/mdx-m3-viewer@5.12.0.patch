@@ -1696,8 +1696,59 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
          for (const modification of this.modifications) {
              size += modification.getByteLength(useOptionalInts);
          }
+diff --git a/dist/cjs/viewer/cell.js b/dist/cjs/viewer/cell.js
+index 2daf5d755c30e778efce6708226359f04bdf89ce..0451517f1370c0dc4a52155703a197b1606eaad4 100644
+--- a/dist/cjs/viewer/cell.js
++++ b/dist/cjs/viewer/cell.js
+@@ -8,6 +8,9 @@ class Cell {
+     constructor(left, right, bottom, top) {
+         this.plane = -1;
+         this.instances = [];
++        // OpenWar3: the ones among them that keep time off camera (see ow3KeepsTime).
++        this.ow3Clocked = [];
++        this.ow3ClockedStale = true;
+         this.visible = false;
+         this.left = left;
+         this.right = right;
+@@ -16,16 +19,36 @@ class Cell {
+     }
+     add(instance) {
+         this.instances.push(instance);
++        this.ow3ClockedStale = true;
+     }
+     remove(instance) {
+         const index = this.instances.indexOf(instance);
+         this.instances.splice(index, 1);
++        this.ow3ClockedStale = true;
+     }
+     /**
+      * Remove all of the instances from this cell.
+      */
+     clear() {
+         this.instances.length = 0;
++        this.ow3ClockedStale = true;
++    }
++    /**
++     * OpenWar3: what in this cell still needs its clock run when the camera cannot see it, i.e.
++     * everything but the furniture (`ow3Static`). Six in seven instances of a wooded map are
++     * furniture, and walking past every one of them every frame, only to skip it, was a cost of
++     * its own. The list is read again only after something came, went or stopped being furniture.
++     */
++    ow3KeepsTime() {
++        if (this.ow3ClockedStale) {
++            const clocked = this.ow3Clocked;
++            clocked.length = 0;
++            for (const instance of this.instances) {
++                if (!instance.ow3Static) clocked.push(instance);
++            }
++            this.ow3ClockedStale = false;
++        }
++        return this.ow3Clocked;
+     }
+     isVisible(camera) {
+         this.plane = (0, gl_matrix_addon_1.testCell)(camera.planes, this.left, this.right, this.bottom, this.top, this.plane);
 diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
-index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..154dba4d3e04a900df6f3f98bf7f4279aeafed5a 100644
+index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..a7c309cf825cb6747529f52950dea8570d30f04d 100644
 --- a/dist/cjs/viewer/gl/gl.js
 +++ b/dist/cjs/viewer/gl/gl.js
 @@ -43,7 +43,7 @@ class WebGL {
@@ -1763,7 +1814,7 @@ index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..154dba4d3e04a900df6f3f98bf7f4279
      }
      /**
 diff --git a/dist/cjs/viewer/grid.js b/dist/cjs/viewer/grid.js
-index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5af5c46415 100644
+index f8f11b10761fef9f217186d917dc2582043a35b4..0c3671dac315fa0fc9431768aa05afd9fa7e35d0 100644
 --- a/dist/cjs/viewer/grid.js
 +++ b/dist/cjs/viewer/grid.js
 @@ -7,8 +7,15 @@ const cell_1 = require("./cell");
@@ -1784,6 +1835,22 @@ index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5a
          this.x = x;
          this.y = y;
          this.width = width;
+@@ -93,6 +100,15 @@ class Grid {
+             }
+         }
+     }
++    /** OpenWar3: `instance` started or stopped being furniture (see Cell.ow3KeepsTime). */
++    ow3Restatic(instance) {
++        if (instance.left === -1) return;
++        for (let y = instance.bottom; y <= instance.top; y++) {
++            for (let x = instance.left; x <= instance.right; x++) {
++                this.cells[y * this.columns + x].ow3ClockedStale = true;
++            }
++        }
++    }
+     /**
+      * Removes all of the instances from this grid.
+      */
 diff --git a/dist/cjs/viewer/handlers/blp/texture.js b/dist/cjs/viewer/handlers/blp/texture.js
 index 26347d6d988194c95415c2a40597123e80bd61a2..475cd392aefcc4b7502c18ee144f1c1f862068d0 100644
 --- a/dist/cjs/viewer/handlers/blp/texture.js
@@ -1984,7 +2051,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..06011b679f38a58d45bb834810d24a89d7b9665b 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d24a4fd27d 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,189 @@
@@ -3160,7 +3227,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf13048378dc27 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..7fe46407eeb3ff0a945a9a7ec2dcceb94db8e73f 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -4,29 +4,1088 @@ const gl_matrix_1 = require("gl-matrix");
@@ -4759,7 +4826,13 @@ index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf1304
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1861,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -400,12 +1856,27 @@ class MdxModelInstance extends modelinstance_1.default {
+                     this.allowParticleSpawn = false;
+                 }
+                 this.sequenceEnded = true;
++                if (this.ow3Widget) this.ow3Widget.ow3WantsClip();
+             }
+             else {
                  this.sequenceEnded = false;
              }
          }
@@ -4781,7 +4854,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf1304
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1891,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1892,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4794,7 +4867,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf1304
          return this;
      }
      /**
-@@ -436,6 +1912,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,20 +1913,101 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4802,12 +4875,16 @@ index 020a99b949ec1634579d439261027e00b6da23ac..5592768bccb4512804b2ac489fbf1304
 +        // keeps time again. (Not `nonLooping`: the trees' own Stand clips carry that flag.)
 +        if (this.ow3Static && id >= 0 && id < sequences.length && !/^stand/i.test(sequences[id].name)) {
 +            this.ow3Static = false;
++            if (this.scene) this.scene.grid.ow3Restatic(this);
 +        }
 +        const previous = this.sequence; // captured before the switch, for cross-fade
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1927,84 @@ class MdxModelInstance extends modelinstance_1.default {
+             this.frame = 0;
+             this.allowParticleSpawn = false;
++            if (this.ow3Widget) this.ow3Widget.ow3WantsClip();
+         }
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -5870,7 +5947,7 @@ index 394717c8138c40ad4b5222f6d54f32c8239771dc..6ad529ce22ea5de7cc02422ef7cd2864
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-index 235f29101256617d34587316e8f40984a8f95685..b8f39d82949fb3826d241e936afc9f1a7f8df24a 100644
+index 235f29101256617d34587316e8f40984a8f95685..b7b5f291c82c8f695b1a94019f0a46c7992bebb7 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 @@ -11,12 +11,158 @@ uniform sampler2D u_texture;
@@ -6091,7 +6168,7 @@ index 235f29101256617d34587316e8f40984a8f95685..b8f39d82949fb3826d241e936afc9f1a
  }
  
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-index 49733805785c0ef269901d8928e47a953ada93a9..40b01f708b7c0749687e55c4ca6a113a3c2dee70 100644
+index 49733805785c0ef269901d8928e47a953ada93a9..90681fa66ee41748ea67473758640996810a2b74 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 @@ -5,13 +5,39 @@ const transforms_glsl_1 = require("./transforms.glsl");
@@ -6225,10 +6302,10 @@ index 49733805785c0ef269901d8928e47a953ada93a9..40b01f708b7c0749687e55c4ca6a113a
    gl_Position = u_VP * vec4(position, 1.0);
  }
 diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
-index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea469d8a0ae 100644
+index 438d3906c45a40dbd929eea9918d6c749c6e43f2..65394e93c4dbc2ea234970fc7606f916778e8aa9 100644
 --- a/dist/cjs/viewer/handlers/w3x/doodad.js
 +++ b/dist/cjs/viewer/handlers/w3x/doodad.js
-@@ -14,6 +14,10 @@ class Doodad extends widget_1.Widget {
+@@ -14,8 +14,29 @@ class Doodad extends widget_1.Widget {
          instance.rotateLocal(gl_matrix_1.quat.setAxisAngle(gl_matrix_1.quat.create(), gl_matrix_addon_1.VEC3_UNIT_Z, doodad.angle));
          instance.scale(doodad.scale);
          instance.setScene(map.worldScene);
@@ -6236,11 +6313,30 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
 +        // it), since an idle sway nobody watched needs no catching up — until a clip that ENDS is
 +        // set on it (a tree felled: ModelInstance.setSequence), which makes it an ordinary instance.
 +        instance.ow3Static = true;
++        map.worldScene.grid.ow3Restatic(instance);
          this.instance = instance;
          this.row = row;
++        this.ow3Map = map;
++        this.ow3Queued = false;
++        instance.ow3Widget = this;
++        this.ow3WantsClip(); // it has none yet
++    }
++    /**
++     * OpenWar3: this doodad's clip has ended, or it has none: put it before the map's next
++     * `update()`, which is where a widget picks its next idle clip. The map used to ask every
++     * doodad on it every frame whether that had happened: thousands of questions, for the few
++     * in view whose clip could have moved at all.
++     */
++    ow3WantsClip() {
++        if (!this.ow3Queued) {
++            this.ow3Queued = true;
++            this.ow3Map.ow3Ended.push(this);
++        }
      }
+ }
+ exports.default = Doodad;
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99dcc7a277 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..718161c38ce10905e70d8107aef7943d4b918d60 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -6300,7 +6396,15 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.waterHeightOffset = 0;
          this.waterTextures = [];
          this.maxDeepColor = new Float32Array(4);
-@@ -44,6 +81,13 @@ class War3MapViewerMap {
+@@ -32,6 +69,7 @@ class War3MapViewerMap {
+         this.terrainReady = false;
+         this.cliffsReady = false;
+         this.doodads = [];
++        this.ow3Ended = [];
+         this.terrainDoodads = [];
+         this.doodadsReady = false;
+         this.units = [];
+@@ -44,6 +82,13 @@ class War3MapViewerMap {
          this.mapSize = new Int32Array(2);
          this.tilesets = [];
          this.blightTextureIndex = -1;
@@ -6314,7 +6418,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.cliffTilesets = [];
          this.columns = 0;
          this.rows = 0;
-@@ -53,6 +97,10 @@ class War3MapViewerMap {
+@@ -53,6 +98,10 @@ class War3MapViewerMap {
          this.textureBuffer = null;
          this.variationBuffer = null;
          this.waterBuffer = null;
@@ -6325,7 +6429,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.heightMap = null;
          this.waterHeightMap = null;
          this.cliffHeightMap = null;
-@@ -85,6 +133,13 @@ class War3MapViewerMap {
+@@ -85,6 +134,13 @@ class War3MapViewerMap {
          this.applyModificationFile(viewer.doodadsData, viewer.destructableMetaData, modifications.w3b);
          this.applyModificationFile(viewer.unitsData, viewer.unitMetaData, modifications.w3u);
          this.applyModificationFile(viewer.unitsData, viewer.unitMetaData, modifications.w3t);
@@ -6339,7 +6443,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.loadDoodadsAndDestructibles();
          this.loadUnitsAndItems();
      }
-@@ -109,9 +164,15 @@ class War3MapViewerMap {
+@@ -109,9 +165,15 @@ class War3MapViewerMap {
          }
          this.solverParams.tileset = parser.tileset.toLowerCase();
          this.buildVersion = parser.getBuildVersion();
@@ -6358,7 +6462,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      }
      async loadTerrainCliffsAndWater() {
          const mpqFile = this.map.get('war3map.w3e');
-@@ -134,14 +195,37 @@ class War3MapViewerMap {
+@@ -134,14 +196,37 @@ class War3MapViewerMap {
          this.centerOffset.set(centerOffset);
          this.mapSize.set(mapSize);
          // Override the grid based on the map.
@@ -6399,7 +6503,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              this.tilesets.push(row);
              tilesetTextures.push(this.load(`${row.string('dir')}\\${row.string('file')}${texturesExt}`));
          }
-@@ -165,16 +249,33 @@ class War3MapViewerMap {
+@@ -165,16 +250,33 @@ class War3MapViewerMap {
              Y: 'Village',
              Z: 'Ruins',
          };
@@ -6436,7 +6540,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.waterTextures.length = 0;
          this.maxDeepColor.set([waterRow.number('Dmax_R'), waterRow.number('Dmax_G'), waterRow.number('Dmax_B'), waterRow.number('Dmax_A')]);
          this.minDeepColor.set([waterRow.number('Dmin_R'), waterRow.number('Dmin_G'), waterRow.number('Dmin_B'), waterRow.number('Dmin_A')]);
-@@ -199,6 +300,103 @@ class War3MapViewerMap {
+@@ -199,6 +301,103 @@ class War3MapViewerMap {
          const cliffs = {};
          this.columns = columns - 1;
          this.rows = rows - 1;
@@ -6540,7 +6644,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          for (let y = 0; y < rows; y++) {
              for (let x = 0; x < columns; x++) {
                  const bottomLeft = corners[y][x];
-@@ -209,8 +407,15 @@ class War3MapViewerMap {
+@@ -209,8 +408,15 @@ class War3MapViewerMap {
                  if (y < rows - 1 && x < columns - 1) {
                      // Water can be used with cliffs and normal corners, so store water state regardless.
                      waterFlags[instance] = this.isWater(x, y);
@@ -6558,7 +6662,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
                          const bottomLeftLayer = bottomLeft.layerHeight;
                          const bottomRightLayer = corners[y][x + 1].layerHeight;
                          const topLeftLayer = corners[y + 1][x].layerHeight;
-@@ -234,38 +439,30 @@ class War3MapViewerMap {
+@@ -234,38 +440,30 @@ class War3MapViewerMap {
                          }
                      }
                      else {
@@ -6616,7 +6720,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          const gl = this.viewer.gl;
          const webgl = this.viewer.webgl;
          this.vertexBuffer = gl.createBuffer();
-@@ -278,10 +475,42 @@ class War3MapViewerMap {
+@@ -278,10 +476,42 @@ class War3MapViewerMap {
          gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
          gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cliffHeights);
@@ -6660,7 +6764,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.waterHeightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.waterHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
-@@ -291,10 +520,16 @@ class War3MapViewerMap {
+@@ -291,10 +521,16 @@ class War3MapViewerMap {
          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instanceCount).map((currentValue, index) => index), gl.STATIC_DRAW);
          this.textureBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.textureBuffer);
@@ -6679,7 +6783,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +550,259 @@ class War3MapViewerMap {
+@@ -315,6 +551,259 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -6939,7 +7043,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +842,34 @@ class War3MapViewerMap {
+@@ -354,11 +843,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -6976,7 +7080,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
                              }
                          });
                      }
-@@ -371,32 +882,8 @@ class War3MapViewerMap {
+@@ -371,32 +883,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -7011,7 +7115,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,10 +946,6 @@ class War3MapViewerMap {
+@@ -459,18 +947,26 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -7019,10 +7123,17 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
 -            if (this.waterIndex >= this.waterTextures.length) {
 -                this.waterIndex = 0;
 -            }
-             for (const doodad of this.doodads) {
-                 doodad.update();
+-            for (const doodad of this.doodads) {
+-                doodad.update();
++            // OpenWar3: only the doodads whose clip ran out (Doodad.ow3WantsClip), not every one.
++            const ended = this.ow3Ended;
++            for (let i = 0; i < ended.length; i++) {
++                ended[i].ow3Queued = false;
++                ended[i].update();
              }
-@@ -471,6 +954,14 @@ class War3MapViewerMap {
++            ended.length = 0;
+             for (const unit of this.units) {
+                 unit.update();
              }
          }
      }
@@ -7037,7 +7148,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      /**
       * Render the map.
       */
-@@ -485,6 +976,31 @@ class War3MapViewerMap {
+@@ -485,6 +981,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -7069,7 +7180,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +1019,8 @@ class War3MapViewerMap {
+@@ -503,6 +1024,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -7078,7 +7189,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +1045,32 @@ class War3MapViewerMap {
+@@ -527,15 +1050,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -7118,7 +7229,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +1093,19 @@ class War3MapViewerMap {
+@@ -558,11 +1098,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -7138,7 +7249,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1125,14 @@ class War3MapViewerMap {
+@@ -582,7 +1130,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -7154,7 +7265,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,19 +1149,40 @@ class War3MapViewerMap {
+@@ -599,19 +1154,40 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -7196,7 +7307,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1242,86 @@ class War3MapViewerMap {
+@@ -671,6 +1247,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -7283,7 +7394,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1343,108 @@ class War3MapViewerMap {
+@@ -692,6 +1348,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -7392,7 +7503,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -699,11 +1452,20 @@ class War3MapViewerMap {
+@@ -699,11 +1457,20 @@ class War3MapViewerMap {
          const corners = this.corners;
          const columns = this.columns;
          const rows = this.rows;
@@ -7416,7 +7527,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
                          if (texture === 15) {
                              texture = 1;
                          }
-@@ -712,7 +1474,6 @@ class War3MapViewerMap {
+@@ -712,7 +1479,6 @@ class War3MapViewerMap {
                  }
              }
          }
@@ -7424,7 +7535,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99
          // Is this corner blighted?
          if (corner.blight) {
              return this.blightTextureIndex;
-@@ -730,17 +1491,37 @@ class War3MapViewerMap {
+@@ -730,17 +1496,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;
@@ -8052,7 +8163,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..c5fce56724a37a77790128ed5784f3d7
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..53777c93c4b7df945c91da6d3c7f59c216f29397 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc19b244a19 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,9 @@ const gl_matrix_1 = require("gl-matrix");
@@ -8173,10 +8284,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..53777c93c4b7df945c91da6d3c7f59c2
 +        for (let c = 0; c < ow3Hidden.length; c++) {
 +            const cell = ow3Hidden[c];
 +            if (stride > 1 && (cell.ow3Index ?? (cell.ow3Index = this.grid.cells.indexOf(cell))) % stride !== turn) continue;
-+            for (const instance of cell.instances) {
-+                // Furniture keeps no clock off camera (Doodad's `ow3Static`).
-+                if (instance.ow3Static) continue;
-+                if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
++            // Furniture keeps no clock off camera (Doodad's `ow3Static`), so it is not on this list.
++            // An event fired by one of these may take another out of the scene mid-walk.
++            for (const instance of cell.ow3KeepsTime()) {
++                if (instance.scene === this && !instance.ow3Static && instance.rendered && instance.updateFrame < frame && !instance.parent) {
 +                    instance.updateFrame = frame;
 +                    const owed = ow3Owed(instance, frame, ow3Clock, dt, stride);
 +                    if (instance.ow3TickHidden) {
