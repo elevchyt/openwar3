@@ -360,6 +360,9 @@ export interface HudDriver {
   /** `selection()?.id` without building the selection — what the frame asks to see whether it
    *  CHANGED (issue #391). Optional: a driver without it is asked `selection()` instead. */
   selectionId?(): number | null;
+  /** A number that changes with who is selected and with what is in the queue of the building in
+   *  focus (RtsController.panelStamp), so the panel can follow a click on the next frame. */
+  panelStamp?(): number;
   /** Minimap dots: world positions + owning player (for colour), and the friend-or-foe
    *  `tone` that overrides that colour on the local player's own minimap — white for their
    *  own units in every mode, teal/red for allies and enemies once an Ally Color Mode is on
@@ -1738,6 +1741,7 @@ export class GameHud {
   private dotsT = 0;
   private textT = TEXT_PERIOD; // render immediately on first frame
   private lastSelId: number | null = null; // force a text refresh when selection changes
+  private lastPanelStamp = 0; // …and when the group or the production queue does
   // On-screen message area (the "Game - Display text" trigger action target) — the map's own
   // lines, oldest scrolling off the top. Chat is NOT in here; see chatLog.
   private msgLog!: HTMLDivElement;
@@ -2055,9 +2059,13 @@ export class GameHud {
     this.textT += dtMs;
     // Refresh the info panel immediately when the selection changes, so the
     // construction/training display never lingers from the previous selection.
+    // …and the moment the GROUP or the production queue does (`panelStamp`): the focused unit is the
+    // same one after another has been shift-clicked out, and after a Footman has been ordered.
     const selId = this.selectionId();
-    if (selId !== this.lastSelId) {
+    const stamp = this.driver.panelStamp?.() ?? 0;
+    if (selId !== this.lastSelId || stamp !== this.lastPanelStamp) {
       this.lastSelId = selId;
+      this.lastPanelStamp = stamp;
       this.textT = TEXT_PERIOD;
     }
     if (this.textT >= TEXT_PERIOD && !perfFlag("notexts")) {
@@ -2137,6 +2145,7 @@ export class GameHud {
   private refreshSelectionNow(): void {
     if (this.off) return;
     this.lastSelId = this.selectionId();
+    this.lastPanelStamp = this.driver.panelStamp?.() ?? 0;
     this.textT = 0;
     this.updateTexts();
     this.refreshCommandCard();
@@ -5318,6 +5327,7 @@ export class GameHud {
         }
         if (e.shiftKey) {
           this.driver.deselectUnit(ic.simId);
+          this.refreshSelectionNow();
           return;
         }
         if (e.ctrlKey || e.metaKey) {

@@ -2159,11 +2159,30 @@ export interface TeleportView {
   held: boolean;
 }
 
+/** A unit is ready: whose, what, and where it came out. `revived` is the name a hero brought back
+ *  from the dead goes by. */
+export interface TrainedNotice {
+  owner: number;
+  unitId: string;
+  x: number;
+  y: number;
+  revived?: string;
+}
+
+/** No notices: what every buffer of them starts as, and goes back to once it is handed on. */
+export function emptyNotices(): WireNotices {
+  return { alerts: [], built: [], researched: [], upgraded: [], trained: [], levelUps: [], possessed: [] };
+}
+
 /** What the host tells each recipient that only the sim's tick produces (SimWorld.noticeWire). */
 export interface WireNotices {
   alerts: Alert[];
   built: Array<{ buildingId: number; owner: number }>;
   researched: Array<{ buildingId: number; upgradeId: string; level: number; owner: number }>;
+  /** A structure became the next one up its line (Town Hall → Keep, Scout Tower → Arcane Tower). */
+  upgraded: Array<{ buildingId: number; to: string; owner: number }>;
+  /** A unit came out of a building, or was hired at one. */
+  trained: TrainedNotice[];
   /** A hero's level-up nova, with where it happened — it is anybody's to see who has eyes on
    *  the hero, so it is fog-gated rather than owner-gated. */
   levelUps: Array<{ unitId: number; level: number; x: number; y: number }>;
@@ -5855,6 +5874,10 @@ export class SimWorld {
   private trainCompletions: Array<RallyPoint & { buildingId: number; unitId: string; owner: number; x: number; y: number; reviveOf?: number; tavern?: boolean }> = [];
   // Finished research (renderer plays the "upgrade complete" sound + refreshes the card).
   private researchCompletions: Array<{ buildingId: number; upgradeId: string; level: number; owner: number }> = [];
+  // Structures that finished becoming the next one up (renderer plays the "upgrade complete" sound).
+  private upgradeCompletions: Array<{ buildingId: number; to: string; owner: number }> = [];
+  // Units that just came out (renderer plays the "unit ready" voice). See drainTrainedNotices.
+  private trainedNotices: TrainedNotice[] = [];
   // Head-of-queue jobs that just found no food to take (renderer shows the "Nofood" warning).
   private foodStalls: Array<{ buildingId: number; owner: number; need: number }> = [];
   // Buildings that finished being BUILT this tick (renderer plays the "job's done" sound).
@@ -7550,8 +7573,8 @@ export class SimWorld {
   }
 
   /** The engine's own announcements, teed for the wire (`drainNoticesForWire`): the alerts, the
-   *  "Job's done." of a finished building and the research-complete chime. All three are queued
-   *  by the sim's TICK for the renderer to drain, and a client's sim never ticks — so on every
+   *  "Job's done." of a finished building, the research and upgrade chimes, and a new unit's
+   *  "ready" voice. All are queued by the sim's TICK for the renderer to drain, and a client's sim never ticks — so on every
    *  machine but the host a town under attack said nothing, a hero died in silence and a
    *  Blacksmith finished without a word. Null until a host first asks. */
   private noticeWire: WireNotices | null = null;
@@ -7559,8 +7582,8 @@ export class SimWorld {
   /** Host side: the notices since the last ask (`MatchLink`'s notices lane). The first ask
    *  switches the tap on. */
   drainNoticesForWire(): WireNotices {
-    const out = this.noticeWire ?? { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
-    this.noticeWire = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+    const out = this.noticeWire ?? emptyNotices();
+    this.noticeWire = emptyNotices();
     return out;
   }
 
@@ -7570,6 +7593,8 @@ export class SimWorld {
     if (n.alerts) this.alerts.push(...n.alerts);
     if (n.built) this.buildCompletions.push(...n.built);
     if (n.researched) this.researchCompletions.push(...n.researched);
+    if (n.upgraded) this.upgradeCompletions.push(...n.upgraded);
+    if (n.trained) this.trainedNotices.push(...n.trained);
     if (n.possessed) this.possessed.push(...n.possessed);
     if (n.levelUps) for (const l of n.levelUps) this.levelUps.push({ unitId: l.unitId, level: l.level });
   }
@@ -7585,6 +7610,26 @@ export class SimWorld {
     const out = this.buildCompletions;
     this.buildCompletions = [];
     return out;
+  }
+
+  /** Structures that finished upgrading since the last drain (renderer plays the chime). */
+  drainUpgradeCompletions(): Array<{ buildingId: number; to: string; owner: number }> {
+    const out = this.upgradeCompletions;
+    this.upgradeCompletions = [];
+    return out;
+  }
+
+  /** Units that came out of a building since the last drain (renderer plays their "ready" voice).
+   *  Apart from `drainTrained`, which makes the unit and so runs only where the rules do. */
+  drainTrainedNotices(): TrainedNotice[] {
+    const out = this.trainedNotices;
+    this.trainedNotices = [];
+    return out;
+  }
+
+  private noteTrained(n: TrainedNotice): void {
+    this.trainedNotices.push(n);
+    this.noticeWire?.trained.push(n);
   }
 
   /** Buildings that morphed since the last drain (renderer swaps the model + food). */
@@ -7824,6 +7869,7 @@ export class SimWorld {
     const sold = buyer !== undefined && (u.neutralPassive || this.shopWaresOf(u.id).units.includes(unitId));
     const owner = sold ? buyer! : u.owner;
     this.trainCompletions.push({ buildingId: u.id, unitId, owner, x: u.x, y: u.y, rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId, rallyNext: b.rallyNext });
+    this.noteTrained({ owner, unitId, x: u.x, y: u.y });
   }
 
   /**
@@ -8028,6 +8074,7 @@ export class SimWorld {
       rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId, rallyNext: b.rallyNext,
       reviveOf: f.id, tavern: u.neutralPassive,
     });
+    this.noteTrained({ owner, unitId: f.typeId, x: u.x, y: u.y, revived: f.properName });
   }
 
   /**
@@ -10665,6 +10712,9 @@ export class SimWorld {
             this.noteResearch(u.id, job.unitId, "finish"); // EVENT_(PLAYER_)UNIT_RESEARCH_FINISH
           } else if (job.kind === "upgrade") {
             this.morphUnit(u, job.unitId);
+            const done = { buildingId: u.id, to: job.unitId, owner: u.owner };
+            this.upgradeCompletions.push(done);
+            this.noticeWire?.upgraded.push(done);
             this.stats.upgraded(u.owner, this.scoreValue(job.unitId)); // the score screen (matchStats.ts)
             // Raised AFTER the morph, so a handler's GetUnitTypeId already reads the new tier.
             this.noteUpgrade(u.id, job.unitId, "finish"); // EVENT_(PLAYER_)UNIT_UPGRADE_FINISH

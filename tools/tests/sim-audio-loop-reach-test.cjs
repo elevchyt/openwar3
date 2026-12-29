@@ -34,7 +34,7 @@ class Node {
 class Gain extends Node {
   constructor() {
     super();
-    const g = { value: 1, setValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime(v) { g.value = v; } }; // a ramp is taken as done
+    const g = { value: 1, setValueAtTime(v) { g.value = v; }, cancelScheduledValues() {}, linearRampToValueAtTime(v) { g.value = v; } }; // a ramp is taken as done
     this.gain = g;
   }
 }
@@ -174,6 +174,29 @@ const at = (x) => ({ x, y: 0 });
     b.setPathLoop("near", path, false);
     await settle();
     check("…only its own does", live().length, 0);
+  }
+  {
+    // Reported as "looping spells (like siphon mana and life drain) are too loud": the hum was
+    // played outside the volume groups, so the Sound slider did nothing to it.
+    const SPELLS = 3; // common.j SOUND_VOLUMEGROUP_SPELLS
+    const [b, path] = board();
+    const level = () => Math.round(live()[0].next.gain.value * 100) / 100;
+    b.setUserVolumes({ [SPELLS]: 0.5 }, 1, 1);
+    b.setPathLoop("near", path, true, at(300), 0.6);
+    await settle();
+    check("a loop starts at the player's sound volume", level(), 0.3);
+    b.setUserVolumes({ [SPELLS]: 0.25 }, 1, 1);
+    check("…and follows it while it plays", level(), 0.15);
+    look(b, 6000);
+    check("out of earshot it is silent", loud(), false);
+    b.setUserVolumes({ [SPELLS]: 0.5 }, 1, 1);
+    check("…and a slider does not bring it back", loud(), false);
+    look(b, 0);
+    check("…coming back does, at the volume set since", level(), 0.3);
+    b.setVolumeGroup(SPELLS, 0);
+    check("a script that turns the spells off turns it off too", loud(), false);
+    b.setPathLoop("near", path, false);
+    await settle();
   }
   console.log(failed ? `\n${failed} check(s) failed` : "\na loop carries as far as its row says");
   process.exit(failed ? 1 : 0);

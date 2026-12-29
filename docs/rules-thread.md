@@ -58,6 +58,10 @@ the selection, the camera and the size of the window. The traps, each of them me
   The rules' side drains every `sim.drain*` queue (`takeNoises`, `drainSimFx`) into `FxSnapshot`, and
   the page plays what arrives (`playNoises`, `drainFx*`). A new queue needs a lane there
   (`emptyFx`/`addFx`, and the fog filter in `matchLink.ts`), or nobody at the screen gets it.
+  What only its OWNER is told (an alert, "Job's done.", research, a structure's upgrade, a unit's
+  "ready" voice) goes in the other lane, `WireNotices` (`drainNoticesForWire` → `receiveNotices`).
+  A notice may not be read off a record that changed: "upgrade complete" was read off `drainMorphs`
+  and "ready" off `drainTrained`, both empty on the page, so neither was ever heard.
 - **What the page predicts, an older payload undoes.** The page runs a click on its own records at
   once, and a payload built before the thread heard it is still on its way: written as it came, it
   took the change back and the next one made it again (a rally flag jumped, a unit in training

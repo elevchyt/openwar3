@@ -1227,7 +1227,7 @@ export class SoundBoard {
   /** Start/stop a named looping sound from UISounds.slk (e.g. building construction).
    *  Idempotent. */
   setLoop(name: string, on: boolean): void {
-    this.namedLoop(name, on, "ui");
+    this.namedLoop(name, on, "ui", VG_UI);
   }
 
   /** Start/stop a named looping sound from AmbienceSounds.slk. The rows that carry the
@@ -1329,7 +1329,7 @@ export class SoundBoard {
       const now = this.ctx.currentTime;
       level.gain.cancelScheduledValues?.(now);
       level.gain.setValueAtTime(level.gain.value, now);
-      level.gain.linearRampToValueAtTime(hushed ? 0 : spot.gain, now + LOOP_FADE_S);
+      level.gain.linearRampToValueAtTime(hushed ? 0 : spot.gain * this.groupScale(VG_SPELLS), now + LOOP_FADE_S);
     }
   }
 
@@ -1376,7 +1376,9 @@ export class SoundBoard {
   /** Start/stop a looping WAV given straight by PATH, positioned in the world — the
    *  sustained bed under a channelled spell (Blizzard's BlizzardLoop1.wav). Distinct
    *  from `setLoop`, which resolves a named row out of UISounds.slk. How far it carries is its
-   *  AbilitySounds row's business (`reachLoops`). Idempotent, and keyed per caster.
+   *  AbilitySounds row's business (`reachLoops`), and it is a SPELL to the volume groups: played
+   *  outside them it ignored the Sound slider, and at half volume drowned everything else.
+   *  Idempotent, and keyed per caster.
    *
    *  The never-stack rule reaches a sustained bed too, and it is where WC3 states it
    *  outright: the looping construction/movement rows of AmbienceSounds.slk are exactly
@@ -1412,7 +1414,7 @@ export class SoundBoard {
         src.loop = true;
         const spot = this.loopSpots.get(key);
         at = spot?.at ?? at;
-        const level = this.gain(clip.gain);
+        const level = this.gain(clip.gain, VG_SPELLS);
         if (spot && !this.loopHeard(key, path)) {
           spot.hushed = true;
           level.gain.value = 0;
@@ -2216,8 +2218,25 @@ export class SoundBoard {
    *  for the one-shot pools (they're a second long); the music bus holds a live gain. */
   private gain(value: number, group?: number): GainNode {
     const g = this.ctx!.createGain();
-    g.gain.value = value * (group === undefined ? 1 : (this.groups[group] ?? 1) * (this.userGroups[group] ?? 1));
+    g.gain.value = value * (group === undefined ? 1 : this.groupScale(group));
     return g;
+  }
+
+  /** A volume group's level: what the script set times what the player set. */
+  private groupScale(group: number): number {
+    return (this.groups[group] ?? 1) * (this.userGroups[group] ?? 1);
+  }
+
+  /** The spell beds in the air follow a volume changed while they play (a one-shot is over before
+   *  it matters; a Siphon Mana goes on for as long as the channel). */
+  private levelLoops(): void {
+    if (!this.ctx) return;
+    for (const [key, level] of this.loopGains) {
+      const spot = this.loopSpots.get(key);
+      if (!spot || spot.hushed) continue;
+      level.gain.cancelScheduledValues?.(this.ctx.currentTime);
+      level.gain.setValueAtTime(spot.gain * this.groupScale(VG_SPELLS), this.ctx.currentTime);
+    }
   }
 
   /** VolumeGroupSetVolume(vgroup, scale) — 0–1, per SOUND_VOLUMEGROUP_* index. */
@@ -2225,6 +2244,7 @@ export class SoundBoard {
     if (group < 0 || group >= VOLUME_GROUPS) return;
     this.groups[group] = Math.max(0, Math.min(1, scale));
     if (group === VG_MUSIC) this.applyMusicGain();
+    if (group === VG_SPELLS) this.levelLoops();
   }
 
   /** The player's Options → Sound volumes, as GAINS (0–1, already through the slider's
@@ -2238,6 +2258,7 @@ export class SoundBoard {
     this.userScript = Math.max(0, Math.min(1, script));
     if (this.scriptBus) this.scriptBus.gain.value = this.userScript;
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** The mix the SCRIPT set (SetMusicVolume, VolumeGroupSetVolume), for a saved game. */
@@ -2249,12 +2270,14 @@ export class SoundBoard {
     this.musicVolume = mix.music;
     for (let g = 0; g < VOLUME_GROUPS; g++) this.groups[g] = mix.groups[g] ?? 1;
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** VolumeGroupReset — back to full on every group. */
   resetVolumeGroups(): void {
     this.groups.fill(1);
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** The match is over: silence everything it started.

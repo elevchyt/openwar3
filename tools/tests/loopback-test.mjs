@@ -1065,6 +1065,8 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     ],
     built: [{ buildingId: 5, owner: 1 }, { buildingId: 6, owner: 0 }],
     researched: [{ buildingId: 5, upgradeId: "Rhme", level: 1, owner: 0 }],
+    upgraded: [{ buildingId: 7, to: "hkee", owner: 1 }, { buildingId: 8, to: "hatw", owner: 0 }],
+    trained: [{ owner: 1, unitId: "hfoo", x: 9000, y: 0 }, { owner: 0, unitId: "hkni", x: 0, y: 0 }],
     // An enemy hero's nova is anybody's who can SEE it: one in view, one in the dark.
     levelUps: [{ unitId: 30, level: 2, x: 100, y: 0 }, { unitId: 31, level: 2, x: 9000, y: 0 }],
     possessed: [],
@@ -1073,7 +1075,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     ...sources,
     viewers: () => [{ player: 0, viewer: seer }, { player: 1, viewer: eyes }],
     drainFelledTrees: () => felledQ.shift() ?? [],
-    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], levelUps: [], possessed: [] },
+    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], upgraded: [], trained: [], levelUps: [], possessed: [] },
     coAllied: () => false,
   };
   hostLink.tickHost(1 / 20, worldAt(420), src, 1);
@@ -1082,6 +1084,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
   const n = peerLink.takeNotices();
   check("an enemy's alert is not its news", n.alerts.map((a) => a.player), [1]);
   check("…nor an enemy's finished building or research", [n.built.map((c) => c.buildingId), n.researched], [[5], []]);
+  check("its own Keep is, and its own Footman, wherever they are", [n.upgraded.map((c) => c.to), n.trained.map((t) => t.unitId)], [["hkee"], ["hfoo"]]);
   check("a level-up nova is seen where there are eyes on it", n.levelUps.map((l) => l.unitId), [30]);
   sightEdge = 10000; // it walks up to the stump
   hostLink.tickHost(1 / 20, worldAt(420), src, 2);

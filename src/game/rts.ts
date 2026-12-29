@@ -2117,6 +2117,11 @@ export class RtsController {
     return this.alliances.coAllied(owner, this.localPlayer);
   }
 
+  /** Is this machine only WATCHING (`observing`)? */
+  isObserving(): boolean {
+    return this.observing;
+  }
+
   /** Is this a MECHANICAL CRITTER that the local viewer must take for a neutral one — not on
    *  its owner's side (SimUnit.critterGuise, issue #194)? Asked by every picture the host draws
    *  of a unit for its own player: the ring, the bar, the hover slab, the cursor. A client is
@@ -2139,7 +2144,7 @@ export class RtsController {
   /** The colour slot a minimap DOT is painted in: the watched game's per-team colour while
    *  the filter is on and nobody is playing here, else the player's own (`SetPlayerColor`
    *  moves that, which is why it is asked rather than assumed). */
-  private dotColor(owner: number): number {
+  dotColor(owner: number): number {
     const observed = this.allyColorFilter > 0 ? this.observedColors.get(owner) : undefined;
     return observed ?? this.playerColor(owner);
   }
@@ -9987,6 +9992,22 @@ export class RtsController {
     return this.frameUnit(this.primary) ? this.primary : null;
   }
 
+  /**
+   * What the info panel shows of the selection, as a number that changes when it does: WHO is
+   * selected, and what the building in focus has in its queue. The panel is otherwise redrawn a few
+   * times a second, so a unit shift-clicked out of the group, or a Footman just ordered, stood
+   * there (or did not) for up to a quarter of a second after the click.
+   */
+  panelStamp(): number {
+    let h = this.selected.size;
+    const mix = (n: number): void => { h = (Math.imul(h, 31) + n) | 0; };
+    for (const id of this.selected) mix(id);
+    const queue = this.primary === null ? undefined : this.sim.units.get(this.primary)?.building?.queue;
+    for (const job of queue ?? []) for (let i = 0; i < job.unitId.length; i++) mix(job.unitId.charCodeAt(i));
+    mix(queue?.length ?? 0);
+    return h;
+  }
+
   /** Selection info for a ground item: its name + description + model (for the HUD
    *  portrait), with the combat/attribute stats blanked out. */
   private itemInfo(itemId: number): SelectionInfo | null {
@@ -12201,6 +12222,9 @@ export class RtsController {
       this.sentTotal++;
       told?.(this.commandsSent);
       this.sim.drainMorphs(); // a new shape is the host's to announce (predictions.ts)
+      // …and so is a unit hired on the spot: the host makes it, and says it is ready.
+      this.sim.drainTrained();
+      this.sim.drainTrainedNotices();
       // The bank as WE now believe it, held on the readout until the host has heard us.
       const stash = this.stashFor(player);
       this.sentStash = { gold: stash.gold, lumber: stash.lumber };

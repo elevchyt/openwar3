@@ -5,7 +5,7 @@ import { withDirectLinks } from "../net/directLink";
 import { divergence, describeDivergence, type Divergence } from "./divergence";
 import { commandMessage, isCommandMessage, type CommandMessage } from "../net/commandLink";
 import type { Command } from "./commands";
-import type { WireNotices, AttackReveal, DeathReveal, SpellFieldView, TeleportView } from "../sim/world";
+import { emptyNotices, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
 import { isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
@@ -1105,6 +1105,8 @@ export class MatchLink {
       this.noticeBuf.alerts.push(...notices.alerts);
       this.noticeBuf.built.push(...notices.built);
       this.noticeBuf.researched.push(...notices.researched);
+      this.noticeBuf.upgraded.push(...notices.upgraded);
+      this.noticeBuf.trained.push(...notices.trained);
       this.noticeBuf.levelUps.push(...notices.levelUps);
       this.noticeBuf.possessed.push(...notices.possessed);
     }
@@ -1169,13 +1171,16 @@ export class MatchLink {
         // allies' — no fog test, since being told your ally's base is under attack is the point
         // — and a completion is only ever the owner's.
         const b = this.noticeBuf;
-        if (b.alerts.length || b.built.length || b.researched.length || b.levelUps.length || b.possessed.length) {
+        if (Object.values(b).some((lane) => lane.length)) {
           const alerts = b.alerts.filter((a) => a.player === player || (sources.coAllied?.(a.player, player) ?? false));
           const built = b.built.filter((c) => c.owner === player);
           const researched = b.researched.filter((c) => c.owner === player);
+          const upgraded = b.upgraded.filter((c) => c.owner === player);
+          const trained = b.trained.filter((c) => c.owner === player);
           const levelUps = b.levelUps.filter((l) => !viewer.fogBlocksAt(l));
           const possessed = b.possessed.filter((c) => c.player === player);
-          if (alerts.length || built.length || researched.length || levelUps.length || possessed.length) snap.notices = { alerts, built, researched, levelUps, possessed };
+          const mine: WireNotices = { alerts, built, researched, upgraded, trained, levelUps, possessed };
+          if (Object.values(mine).some((lane) => lane.length)) snap.notices = mine;
         }
       }
       // Deaths ride EVERY send — the record's absence does too, and the death must never
@@ -1213,7 +1218,7 @@ export class MatchLink {
     if (due) {
       this.fxBuf = emptyFx();
       this.deathBuf = [];
-      this.noticeBuf = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+      this.noticeBuf = emptyNotices();
     }
     // Cleared whether or not a seat was found for them: an unseated peer is a routing bug to
     // notice elsewhere, not a debt to keep re-paying every tick for the rest of the match.
@@ -1223,7 +1228,7 @@ export class MatchLink {
 
   private fxBuf: FxSnapshot = emptyFx();
   private deathBuf: WireDeath[] = [];
-  private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+  private noticeBuf: WireNotices = emptyNotices();
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
    *  (`onPeerRejoin`) — a repeat is a no-op on a client, a miss is a tree that stands for ever. */
@@ -1280,17 +1285,19 @@ export class MatchLink {
       this.pendingNotices.alerts.push(...(n.alerts ?? []));
       this.pendingNotices.built.push(...(n.built ?? []));
       this.pendingNotices.researched.push(...(n.researched ?? []));
+      this.pendingNotices.upgraded.push(...(n.upgraded ?? []));
+      this.pendingNotices.trained.push(...(n.trained ?? []));
       this.pendingNotices.levelUps.push(...(n.levelUps ?? []));
       this.pendingNotices.possessed.push(...(n.possessed ?? []));
     }
   }
 
-  private pendingNotices: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+  private pendingNotices: WireNotices = emptyNotices();
 
   /** Client side: every notice received since the last take, across all payloads. */
   takeNotices(): WireNotices {
     const out = this.pendingNotices;
-    this.pendingNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+    this.pendingNotices = emptyNotices();
     return out;
   }
 

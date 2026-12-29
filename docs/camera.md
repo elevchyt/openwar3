@@ -310,6 +310,13 @@ the leader is also what makes the hotkey follow agree with the portrait follow, 
 the primary all along; anchoring the jump and the follow differently would slide the view off the
 unit the jump had just put under it as soon as the key was held.
 
+### Nothing pans it while the button is down
+
+For as long as the key (or the portrait) is held, the screen edges, a middle-button drag, the arrow
+keys and the gamepad's stick do not move the camera (`cameraHeld`): the follow puts it back every
+frame, and the two pulling against each other shook the view. Ctrl+C's lock is the other way round:
+nothing is held down, so the first pan ends it.
+
 ### Follow the sim's clock, not the frame's
 
 The focus is **eased** toward that leader rather than written from it, but the easing is not

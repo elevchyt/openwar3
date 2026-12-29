@@ -326,7 +326,7 @@ const SIM_RENDER_QUEUES = new Set([
   "hits", "chops", "treeHits", "attackSwings", "spawnedProjectiles", "removedProjectiles", "projectileImpacts",
   "spellEffects", "spellSplats", "spellLightnings", "spellLightningStops", "castStarts", "castFires", "combatTexts",
   "refusals", "levelUps", "alerts", "powerupPickups", "itemSpawns", "itemRemovals", "deaths", "removals", "felled",
-  "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions",
+  "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions", "upgradeCompletions", "trainedNotices",
   "foodStalls", "mirrorMissiles", "addedMines", "deadStructures", "possessed",
 ]);
 const EVENT_GAME_SAVE = 259;
@@ -694,6 +694,14 @@ const MAP_CONTROL_FOR: Record<Controller, number> = {
 /** Fill a commandstrings row's printf slots left to right ("%s the %s (level %d) has
  *  fallen."). The engine's own strings are C format strings; a missing argument leaves the
  *  slot empty rather than printing "%s" at the player. */
+/** What blizzard.j says of a player whose game is over: the GlobalStrings.fdf rows it hands to
+ *  DisplayTimedTextFromPlayer, which fills the `%s` with the player's name. */
+const FATE_LINES: ReadonlyArray<readonly [string, string]> = [
+  ["PLAYER_VICTORIOUS", "%s was victorious."],
+  ["PLAYER_LEFT_GAME", "%s has left the game."],
+  ["PLAYER_DEFEATED", "%s was defeated."],
+];
+
 function fillSlots(text: string, args: Array<string | number>): string {
   let i = 0;
   return text.replace(/%[sd]/g, () => String(args[i++] ?? ""));
@@ -6502,11 +6510,29 @@ export class MapViewerScene {
 
   /** A line the map's script has for the player sitting here. */
   private showScriptLine(msg: string, duration: number): void {
+    msg = this.colouredFate(msg);
     this.logMessage(msg);
     // A line printed during main() is read once the match is on screen: its time on the
     // screen is not spent behind the loading screen (W3Champions' "type -commands" hint).
     if (this.loadingScreenUp) this.loadingMessages.push([msg, duration]);
     else this.hud?.showMessage(msg, duration);
+  }
+
+  /**
+   * blizzard.j's own word on how a player's game ended (MeleeVictoryDialogBJ, MeleeDefeatDialogBJ,
+   * CustomVictoryDialogBJ…), with that player named in their colour as every other line of ours
+   * names one (`colouredName`). The script writes the bare name, and it is coloured HERE because
+   * the colour is this machine's Ally Color Mode: a host that printed it in could only have used
+   * its own.
+   */
+  private colouredFate(msg: string): string {
+    for (const [key, fallback] of FATE_LINES) {
+      const format = this.globalStrings?.strings.get(key) ?? fallback;
+      for (const seat of this.playerNames.keys()) {
+        if (msg === fillSlots(format, [this.playerLabel(seat)])) return fillSlots(format, [this.colouredName(seat, true)]);
+      }
+    }
+    return msg;
   }
 
   /** A ping IS a notification, and Space is "Center on last notification(s)"
@@ -14835,6 +14861,7 @@ export class MapViewerScene {
       },
       selection: () => this.rts?.selectedInfo() ?? null,
       selectionId: () => this.rts?.selectionKey() ?? null,
+      panelStamp: () => this.rts?.panelStamp() ?? 0,
       dots: () => this.rts?.dots() ?? [],
       allyColorMode: () => this.rts?.allyColorMode() ?? 0,
       cycleAllyColorMode: () => this.rts?.cycleAllyColorMode() ?? 0,
@@ -15755,16 +15782,18 @@ export class MapViewerScene {
    * The colour a signal is drawn in on THIS machine, read off this machine's Ally Color Mode —
    * the viewer's setting, not the signaller's. In mode 1 (player colours) it is the signaller's
    * own colour, so two allies marking two places are told apart. From mode 2 up the minimap is
-   * filtered, and a signal takes the tone a dot of the same player would: `FogColorPlayer` for
-   * your own and `FogColorAlly` for an ally's (`UI\MiscData.txt` [FogOfWar], A-R-G-B).
+   * filtered, and an ally's takes the tone their dots do: `FogColorAlly` (`UI\MiscData.txt`
+   * [FogOfWar], A-R-G-B). YOUR OWN is the colour your units wear in the world, which is your player
+   * colour until mode 3 makes it blue — not the white your dots have on the minimap in every mode,
+   * which says nothing of whose ping it is (the developer's ruling). A watcher has no allies, and
+   * sees the per-team colours its dots have.
    */
   private signalColor(from: number): [number, number, number] {
-    const mode = this.rts?.allyColorMode() ?? 0;
-    if (mode === 0) {
-      const [r, g, b] = teamColorRgb(this.vfs, this.rts?.playerColor(from) ?? from);
-      return [r, g, b];
-    }
-    const [, r, g, b] = from === this.localPlayer ? MINIMAP.FogColorPlayer : MINIMAP.FogColorAlly;
+    const rts = this.rts;
+    if (!rts) return teamColorRgb(this.vfs, from);
+    if (from === this.localPlayer) return teamColorRgb(this.vfs, rts.unitColor(from));
+    if (rts.allyColorMode() === 0 || rts.isObserving()) return teamColorRgb(this.vfs, rts.dotColor(from));
+    const [, r, g, b] = MINIMAP.FogColorAlly;
     return [r, g, b];
   }
 
@@ -16244,7 +16273,7 @@ export class MapViewerScene {
     } else {
       // MeleeVictoryDialogBJ: "%s was victorious." from the winner, then the screen, to
       // bj_victoryDialogSound ("QuestCompleted", blizzard.j InitBlizzardGlobals).
-      this.announce(fillSlots(s("PLAYER_VICTORIOUS", "%s was victorious."), [this.playerLabel(this.localPlayer)]));
+      this.announce(fillSlots(s("PLAYER_VICTORIOUS", "%s was victorious."), [this.colouredName(this.localPlayer, true)]));
       this.remoteDialog = {
         handleId: -1, message: s("GAMEOVER_VICTORY_MSG", "Victory!"),
         buttons: [
@@ -20423,8 +20452,8 @@ export class MapViewerScene {
     // A vanished missile's impact burst is NOT drained here: it must beat updateProjectiles'
     // record-gone sweep to the instance, so it is consumed there, before that sweep.
     // A record the payload MORPHED in place (Scout Tower → Arcane Tower) is owed the other
-    // model — the same swap the host's own drainMorphs runs, minus the upgrade chime (that
-    // is the owner's, and remodelUnit's own localPlayer check keeps it so).
+    // model — the same swap the host's own drainMorphs runs. Its chime is a notice of its own
+    // (drainUpgradeCompletions).
     for (const m of this.rts?.drainSnapshotMorphs() ?? []) void this.remodelUnit(m.id, m.to);
     // Mines a script raised (host) or the authority listed that we had no record of (client).
     for (const m of world.drainAddedMines()) void this.raiseScriptMine(m);
@@ -20452,12 +20481,6 @@ export class MapViewerScene {
       if (!d) continue;
       const [aimX, aimY] = world.rallyAim(t, t.buildingId); // of its FIRST flag, whatever comes after
       const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, aimX, aimY, d.collision || 16, claimed, moveDomain(d.moveType));
-      // "unit ready" voice on completion — YOUR unit, like the research chime below: on a
-      // LAN host this drain completes other players' trainings too (Phase G item 5).
-      if (t.owner === this.localPlayer) {
-        this.sounds?.play(d.soundSet, "Ready");
-        this.noteSpacebarPoint(t.x, t.y); // "unit trained" is a notification (see noteCompletion)
-      }
       const buildingId = t.buildingId;
       // The unit belongs to whoever owned the TRAINER, never to this machine's player —
       // `localPlayer` here was playtest bug 4: every peon a client trained came out
@@ -20484,20 +20507,8 @@ export class MapViewerScene {
       // learned ranks, inventory, proper name — and sets the hit points and mana the altar
       // (full / 100) or the tavern (half / none) hands back. Done here, on the tick the unit
       // exists, so nothing ever sees the blank version of it.
-      if (t.reviveOf) {
-        world.reviveFallenHero(simId, t.reviveOf, t.tavern ? "tavern" : "altar");
-        // …and the same one-line "Completed: " the finished building, research and structure
-        // upgrade print (see the completion cues in the frame drain). A revival is the one
-        // job in a queue whose subject already has a NAME the player knows it by, so it is
-        // announced the way the info panel titles it — the given name if it has one, the
-        // class otherwise ("Completed: Uther the Lightbringer"). Read back off the unit
-        // rather than off the job, because the name only landed on it a line ago.
-        // A hero hired at a TAVERN is not a revival: `reviveOf` is only set for one that fell.
-        if (t.owner === this.localPlayer) {
-          const revived = world.units.get(simId);
-          this.announceCompleted(revived?.properName || d.name);
-        }
-      }
+      // How the player hears of either is the frame drain's (`drainTrainedNotices`).
+      if (t.reviveOf) world.reviveFallenHero(simId, t.reviveOf, t.tavern ? "tavern" : "altar");
       // …and walk it to the rally point, but ONLY if this building has one. A `Sellunits`
       // shop does not (see BuildingState.producesUnits): a hired mercenary appears beside the
       // camp and stands there. Sending it to the default point 200 south instead is not just
@@ -21575,6 +21586,30 @@ export class MapViewerScene {
           this.announceCompleted(name === r.upgradeId ? "" : name);
           this.noteCompletion(world.units.get(r.buildingId));
         }
+        // A structure became the next one up its line (Town Hall → Keep, Scout Tower → Arcane
+        // Tower, Ziggurat → Spirit Tower): the chime, and the line naming what it BECAME
+        // ("Completed: Keep"). A lane of its own rather than a reading of `drainMorphs` below,
+        // which a client's sim never fills (its new shapes come in the payload), so with the rules
+        // on their own thread every upgrade finished without a word.
+        for (const c of world.drainUpgradeCompletions()) {
+          if (c.owner !== this.localPlayer) continue;
+          this.sounds?.playUi(`UpgradeComplete${UI_SOUND_RACE[this.localRace]}`);
+          this.announceCompleted(this.registry.get(c.to)?.name);
+          this.noteCompletion(world.units.get(c.buildingId));
+        }
+        // A unit of yours came out: its own "ready" voice. The unit itself is made in
+        // drainWorldSpawns, which on a client makes nothing, hence the lane of its own.
+        for (const t of world.drainTrainedNotices()) {
+          if (t.owner !== this.localPlayer) continue;
+          const d = this.registry.get(t.unitId);
+          if (!d) continue;
+          this.sounds?.play(d.soundSet, "Ready");
+          this.noteSpacebarPoint(t.x, t.y); // "unit trained" is a notification (see noteCompletion)
+          // …and a REVIVAL prints the same one-line "Completed: ", since its subject is the one job
+          // in a queue with a NAME the player knows it by: the given name, or the class without one
+          // ("Completed: Uther the Lightbringer"). A hero hired at a Tavern is not a revival.
+          if (t.revived !== undefined) this.announceCompleted(t.revived || d.name);
+        }
         // A building became something else: swap its model in place. The sim kept the SAME
         // entity — rally point, queue, selection and damage all carried over — so this only
         // has to re-skin it and re-read the food it supplies.
@@ -21585,21 +21620,6 @@ export class MapViewerScene {
         // (playerColor): a slot's colour is not its index.
         for (const c of world.drainOwnerChanges()) this.rts!.setUnitTeamColor(c.unitId, this.rts!.playerColor(c.owner));
         for (const m of world.drainMorphs()) {
-          const u = world.units.get(m.unitId);
-          // …and the chime, which belongs to the BUILDING half of this event only. `morphs`
-          // carries every type swap there is, and the two kinds sound nothing alike in WC3: a
-          // Town Hall finishing its Keep announces itself, an Alchemist entering Chemical Rage
-          // (or a Crypt Fiend burrowing, or a Peasant taking up arms) does not — it played the
-          // "upgrade complete" fanfare over every hero morph.
-          if (u?.owner === this.localPlayer && u.building) {
-            this.sounds?.playUi(`UpgradeComplete${UI_SOUND_RACE[this.localRace]}`);
-            // …and the line, naming what the building BECAME ("Completed: Keep"), which is
-            // what the card's button said ("Upgrade to Keep") and the only half of the swap
-            // that is news. Gated on the same `building` test as the chime, so a hero leaving
-            // Metamorphosis announces nothing here either.
-            this.announceCompleted(this.registry.get(m.to)?.name);
-            this.noteCompletion(u);
-          }
           void this.remodelUnit(m.unitId, m.to);
         }
         // --- spells / abilities ---
@@ -23319,7 +23339,8 @@ export class MapViewerScene {
     // panned that hidden camera, so the match opened somewhere other than the start location.
     // What was pressed while it was up is thrown away as it lifts (`forgetLoadingInput`).
     const loading = this.loadingScreenUp || this.startHeld;
-    if (this.userControl && !this.hardPaused && !this.midPanning && !loading) {
+    // …and nothing pans it while a key or the portrait HOLDS it on somebody (`cameraHeld`).
+    if (this.userControl && !this.hardPaused && !this.midPanning && !loading && !this.cameraHeld()) {
       // …and a DIALOG on screen owns the keyboard: the game-over box, the F10 menu, Allies, a
       // script's own dialog. The world underneath a modal takes no commands and its camera
       // does not move (ui/modal.ts) — the arrows that slid the map behind "Victory!" were the
@@ -23619,6 +23640,14 @@ export class MapViewerScene {
       this.releaseCameraRide();
     }
     this.showScrollArrow(dx, dy);
+  }
+
+  /** Is the camera riding somebody because a button is HELD DOWN — a hero key or a control-group
+   *  digit after its double-tap, or the portrait? For as long as it is, no hand on the camera may
+   *  pan it: the follow puts it back every frame, and the two pulling against each other shook the
+   *  view. (Ctrl+C's lock is the other way round: nothing is held, so the first pan ends it.) */
+  private cameraHeld(): boolean {
+    return this.groupFollow || this.cameraLock;
   }
 
   /**
@@ -24486,7 +24515,7 @@ export class MapViewerScene {
         // Self-heal: if the middle button isn't actually held any more, the ending
         // pointerup was lost — drop the pan so it can't stick to the cursor.
         if (!(e.buttons & 4)) this.midPanning = false;
-        else this.midPan(e.movementX, e.movementY);
+        else if (!this.cameraHeld()) this.midPan(e.movementX, e.movementY);
       }
       if (this.placement) this.updateGhost(e.offsetX, e.offsetY);
       // WC3 keeps a fixed camera angle — no free rotation. A left-drag draws a

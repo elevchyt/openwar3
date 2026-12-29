@@ -414,6 +414,27 @@ console.log("\n-- research raises EVENT_(PLAYER_)UNIT_RESEARCH_START / CANCEL / 
   check("with captureResearch off nothing is recorded", world.drainResearchEvents().length, 0);
 }
 
+console.log("\n-- a finished upgrade and a finished unit are news, here and on the wire -------------");
+
+{
+  // With the rules on their own thread, or a host's, the player's own sim never steps: "upgrade
+  // complete" and a unit's "ready" voice reach that screen only as notices (WireNotices).
+  newWorld();
+  world.drainNoticesForWire(); // a host asks: the tap is on
+  const tower = building("hwtw", 0);
+  const bar = building("hbar", 0);
+  world.enqueueUpgrade(tower.id, "hatw", 1);
+  world.enqueueTrain(bar.id, "hfoo", 0); // on the spot, as a shop hires: this fixture has no food to train with
+  for (let i = 0; i < 5 && tower.building.queue.length; i++) tickQueues(1);
+  const wire = world.drainNoticesForWire();
+  check("the wire carries the tower's upgrade", wire.upgraded, [{ buildingId: tower.id, to: "hatw", owner: 0 }]);
+  check("…and the Footman", wire.trained.map((t) => [t.owner, t.unitId, t.revived]), [[0, "hfoo", undefined]]);
+  check("the host's own screen hears both", [world.drainUpgradeCompletions().length, world.drainTrainedNotices().length], [1, 1]);
+  check("…once", [world.drainUpgradeCompletions().length, world.drainTrainedNotices().length], [0, 0]);
+  world.receiveNotices(wire);
+  check("a client is handed the same two", [world.drainUpgradeCompletions().map((c) => c.to), world.drainTrainedNotices().map((t) => t.unitId)], [["hatw"], ["hfoo"]]);
+}
+
 console.log("\n-- a tier upgrade raises EVENT_(PLAYER_)UNIT_UPGRADE_START / CANCEL / FINISH ---------");
 
 {
