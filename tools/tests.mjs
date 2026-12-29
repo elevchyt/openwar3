@@ -304,6 +304,7 @@ export const SUITES = {
     "sim-snapshot-test.cjs",
     "sim-apply-test.cjs",
     "pose-interp-test.cjs",
+    "rts-drawn-place-test.cjs",
     "rules-relay-test.cjs",
     "direct-link-test.cjs",
     "auto-camera-test.cjs",

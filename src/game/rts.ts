@@ -362,7 +362,9 @@ interface Entry {
   simId: number;
   /** Drawn between steps (`lerpOn`): the body's last THREE step poses — base position and
    *  facing, oldest first — that `interpolate` draws it between, and where it drew it last
-   *  (`lerpX`/`lerpY`, which the bars and rings follow). */
+   *  (`lerpX`/`lerpY`). Ask `drawnX`/`bodyX`, never these: a match whose rules move to their
+   *  thread, or a LAN client's, stops drawing between steps once it is loaded, and what these
+   *  last held is where every unit STARTED. */
   lerpPoses?: [Float32Array, Float32Array, Float32Array];
   lerpX?: number;
   lerpY?: number;
@@ -6519,6 +6521,13 @@ export class RtsController {
   drawnY(u: { id: number; y: number }): number {
     return (this.lerpOn ? this.byId.get(u.id)?.lerpY : undefined) ?? u.y;
   }
+  /** …the same, for whoever has its entry in hand: a bar, a ring, a tag. */
+  private bodyX(e: Entry, u: { x: number }): number {
+    return (this.lerpOn ? e.lerpX : undefined) ?? u.x;
+  }
+  private bodyY(e: Entry, u: { y: number }): number {
+    return (this.lerpOn ? e.lerpY : undefined) ?? u.y;
+  }
 
   /** Where along their last three poses the bodies are drawn this frame (0…2; `interpolate`). */
   private lerpU = 2;
@@ -10634,7 +10643,7 @@ export class RtsController {
       // entities ring yellow.
       // Air units' ring floats at their flight altitude (e.moveHeight matches the
       // model's drawn base), so it hugs the unit instead of sitting on the ground.
-      if (u && e) out.push({ x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
+      if (u && e) out.push({ x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
     }
     if (this.selectedMine !== null) {
       const m = this.sim.mines.get(this.selectedMine);
@@ -10656,7 +10665,7 @@ export class RtsController {
     const u = this.frameUnit(id);
     const e = this.byId.get(id);
     if (!u || !e || isOffField(u)) return null;
-    return { x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+    return { x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
   }
 
   /** Ground-circles for the units currently inside the live drag-box, so the player previews
@@ -10667,7 +10676,7 @@ export class RtsController {
     for (const id of this.previewIds) {
       const u = this.frameUnit(id);
       const e = this.byId.get(id);
-      if (u && e) out.push({ x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
+      if (u && e) out.push({ x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
     }
     return out;
   }
@@ -10679,7 +10688,7 @@ export class RtsController {
     if (this.hovered !== null && !this.selected.has(this.hovered)) {
       const u = this.frameUnit(this.hovered);
       const e = this.byId.get(this.hovered);
-      if (u && e) return { x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+      if (u && e) return { x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
     }
     if (this.hoveredMine !== null && this.hoveredMine !== this.selectedMine) {
       const m = this.sim.mines.get(this.hoveredMine);
@@ -13675,8 +13684,8 @@ export class RtsController {
         const name = this.registry.get(e.typeId)?.name;
         if (!name) continue;
         specs.push({
-          x: u.x,
-          y: u.y,
+          x: this.bodyX(e, u),
+          y: this.bodyY(e, u),
           z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
           top: this.barTopOf(e),
           selRadius: e.selRadius,
@@ -13823,8 +13832,8 @@ export class RtsController {
       const filtered = onlyMissing && !panel;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
-        x: e.lerpX ?? u.x,
-        y: e.lerpY ?? u.y,
+        x: this.bodyX(e, u),
+        y: this.bodyY(e, u),
         // The unit's drawn base — for air units, their altitude, and for a body riding a
         // carrier (Cyclone) the height it has been carried up to…
         z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
