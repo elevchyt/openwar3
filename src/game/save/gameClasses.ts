@@ -41,7 +41,7 @@ export function registerGameSaveClasses(): void {
     "poses", "poseLive", "poseGliding", "snapshotSpawns", "snapshotItemSpawns", "snapshotItemRemovals",
     "snapshotProjSpawns", "snapshotProjImpacts", "projAim", "fxEffects", "fxSplats", "fxLightnings", "fxLightningStops",
     "fxCastStarts", "fxCastFires", "fxCombatTexts", "fxTreeHits", "fxPickups", "fxMirrors", "wireFx", "saidComparisonStopped", "hbAccum", "commandsSent",
-    "commandsAcked", "ackWaitSince", "alone", "askRules", "sentStash", "sentTotal",
+    "commandsAcked", "rallyHeld", "ackWaitSince", "alone", "askRules", "sentStash", "sentTotal",
     // the load gate's own hold
     "worldHeld",
     // a look or a clip waiting for a body that is still loading — the looks are carried by the

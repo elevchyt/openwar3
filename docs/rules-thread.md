@@ -58,6 +58,10 @@ the selection, the camera and the size of the window. The traps, each of them me
   The rules' side drains every `sim.drain*` queue (`takeNoises`, `drainSimFx`) into `FxSnapshot`, and
   the page plays what arrives (`playNoises`, `drainFx*`). A new queue needs a lane there
   (`emptyFx`/`addFx`, and the fog filter in `matchLink.ts`), or nobody at the screen gets it.
+- **What the page predicts, an older payload undoes.** One built before the thread heard the click
+  is still on its way when the page has already acted on it, so a rally flag jumped back and forward
+  again. Whatever is shown at once is held until its command is counted (`WorldSnapshot.ack`:
+  `keepRallies`, `shownStash`).
 - **A script waits on sounds.** The thread's board is deaf but keeps time, off the files' own
   headers (`src/audio/soundLength.ts`).
 - **The thread decodes no picture nobody sees.** Legion TD's load was 26 s longer for one minimap image.

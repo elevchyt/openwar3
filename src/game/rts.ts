@@ -11280,6 +11280,7 @@ export class RtsController {
       this.addSimUnit(def, s.x, s.y, s.facing, s.owner, s.team, 0, s.id);
       return this.sim.units.get(s.id) ?? null;
     });
+    this.keepRallies();
     // Every LIVE pose in the payload goes into the pose buffer under the host time it was built
     // at: the applier has just written where each unit IS, and `tickPoses` rewrites the records
     // every step with where the frame should DRAW it. A unit the payload no longer carries live —
@@ -12159,6 +12160,7 @@ export class RtsController {
       // The bank as WE now believe it, held on the readout until the host has heard us.
       const stash = this.stashFor(player);
       this.sentStash = { gold: stash.gold, lumber: stash.lumber };
+      if (cmd.c === "rally") this.rallyHeld.set(cmd.unitId, { at: this.commandsSent, x: cmd.x, y: cmd.y, kind: cmd.kind, targetId: cmd.targetId });
       this.matchLink.sendCommand(cmd);
     }
     return applied;
@@ -12171,6 +12173,23 @@ export class RtsController {
   private ackWaitSince = 0;
   private sentStash: { gold: number; lumber: number } | null = null;
   private sentTotal = 0;
+
+  /** Rally points set here that the host has not answered yet, by building: `at` is the count of
+   *  commands sent when it went (`commandsSent`). */
+  private rallyHeld = new Map<number, { at: number; x: number; y: number; kind: RallyKind; targetId: number }>();
+
+  /** The flag stands where it was just put. A payload built before the host heard the click still
+   *  carries the OLD rally point, and written over ours it sent the flag back and then forward
+   *  again: a nudge on every click. So ours is put back on top until the host has counted it, and
+   *  from then on the host's word is the one that stands, a refusal included. */
+  private keepRallies(): void {
+    if (!this.rallyHeld.size) return;
+    const waiting = this.awaitingAck;
+    for (const [id, r] of this.rallyHeld) {
+      if (waiting && r.at > this.commandsAcked) this.sim.setRally(id, r.x, r.y, r.kind, r.targetId);
+      else this.rallyHeld.delete(id);
+    }
+  }
 
   /** Bumped by every command sent to the host and never rebased — so a caller can tell
    *  whether something it just did went down the wire. */
@@ -13108,11 +13127,9 @@ export class RtsController {
   /** Feedback for a rally point: a tree/mine rally flashes the same yellow ring
    *  (and, for a tree, the yellow colorize pulse) as sending a worker to gather it.
    *
-   *  A plain point/unit rally shows NOTHING here — no green confirmation arrow. Setting a
-   *  rally point is not a move order: nobody walks anywhere when you place it, and what
-   *  marks the spot is the race's own rally FLAG (`RallyIndicatorDst`, mapViewer) planted
-   *  there for as long as the building is selected, plus the `RallyPointPlace` UI sound.
-   *  Confirmation.mdx is the feedback for an order a unit is obeying right now. */
+   *  One on open GROUND plays the green arrows of a move order once, under the flag
+   *  (maintainer's request). One on a unit or a building shows only the race's own rally FLAG
+   *  (`RallyIndicatorDst`, mapViewer), which stands there while the building is selected. */
   private rallyFeedback(r: { x: number; y: number; kind: RallyKind; targetId: number }): void {
     if (r.kind === "tree") {
       this.flashTarget(r.x, r.y, 76);
@@ -13120,6 +13137,8 @@ export class RtsController {
     } else if (r.kind === "mine") {
       const mine = this.sim.mines.get(r.targetId);
       this.flashTarget(r.x, r.y, mine ? mine.radius * MINE_RING_SCALE : 76);
+    } else if (r.kind === "point") {
+      this.queueArrow(r.x, r.y, MOVE_ARROW);
     }
   }
 
