@@ -56,7 +56,7 @@ const ERR_ABORTED = -3;
 /** `WebContentsView` (Electron 30+), or the legacy shell's `BrowserView` (Electron 18 —
  *  docs/linux.md), behind the four calls this file makes. */
 function makeView() {
-  const webPreferences = { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true };
+  const webPreferences = { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false };
   if (electron.WebContentsView) {
     const view = new electron.WebContentsView({ webPreferences });
     view.setBackgroundColor?.("#000000");

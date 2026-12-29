@@ -321,6 +321,7 @@ async function watchInVersion(mainWin, request) {
       show: false,
       webPreferences: {
         partition,
+        spellcheck: false,
         preload: join(here, "replayPreload.cjs"),
         nodeIntegration: false,
         contextIsolation: true,
@@ -383,7 +384,7 @@ function openLocalReplay(pageUrl, bytes, parent) {
     title: "OpenWar3 — Replay",
     ...(existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
     show: false,
-    webPreferences: { partition, preload: join(here, "replayPreload.cjs"), nodeIntegration: false, contextIsolation: true },
+    webPreferences: { partition, spellcheck: false, preload: join(here, "replayPreload.cjs"), nodeIntegration: false, contextIsolation: true },
   });
   win.setMenu(null);
   const id = win.webContents.id;
@@ -474,6 +475,9 @@ function createWindow(url) {
       // general "read this file", which would make the protocol handler's path checks pointless.
       nodeIntegration: false,
       contextIsolation: true,
+      // No red underline under a game's name or a chat line. index.html says the same for every
+      // platform; here the checker is not started at all, and fetches no dictionary.
+      spellcheck: false,
     },
   });
   win.once("ready-to-show", () => win.show());
