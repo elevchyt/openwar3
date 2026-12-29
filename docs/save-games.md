@@ -121,6 +121,8 @@ and no warning (the developer's call): most releases change nothing a save holds
 did simply loads a match that is not quite right — the header still says which build wrote it.
 A save also names its map by path and hash, its campaign chapter (so a
 victory after the load is still credited, and Continue still leads on), and its balance patch.
+A field the game has gained since such a save is not in the file; a class's keeps the value a new
+match gives it (`decodeGraph`), and only a plain record's missing field is taken as absent.
 
 ## Not saveable
 

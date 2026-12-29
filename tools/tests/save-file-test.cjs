@@ -13,7 +13,7 @@ const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { encodeSave, decodeSave, readSaveHeader, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION } = B("game", "save", "saveFile.js");
-const { encodeGraph } = B("game", "save", "graph.js");
+const { encodeGraph, decodeGraph, registerSaveClass } = B("game", "save", "graph.js");
 
 let failures = 0;
 const check = (label, cond, detail) => {
@@ -42,6 +42,16 @@ const HEADER = {
   check("the header alone can be read", (await readSaveHeader(bytes)).name === "My Game");
   const newer = bytes.slice();
   newer[4] = (SAVE_FORMAT + 1) & 0xff;
+  // A field added to the game since the save: a class's keeps what a new match gives it (deleted,
+  // it stopped the world on its first step), and a plain record's optional field stays absent.
+  class Probe { hp = 1; heard = new Set(); unit = { id: 1, asleep: true }; }
+  registerSaveClass("test.Probe", Probe);
+  const old = new Probe();
+  old.hp = 7; old.unit = { id: 1 }; delete old.heard;
+  const fresh = new Probe();
+  decodeGraph(JSON.parse(JSON.stringify(encodeGraph(old))), fresh);
+  check("a field younger than the save starts as a new match has it", fresh.hp === 7 && fresh.heard instanceof Set);
+  check("…while a record's absent field is absent", !("asleep" in fresh.unit));
   check("a newer format is refused", await decodeSave(newer).then(() => false, () => true));
   check("a replay is not a saved game", await decodeSave(new Uint8Array([0x4f, 0x57, 0x33, 0x52, 1, 0])).then(() => false, () => true));
 

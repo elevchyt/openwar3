@@ -457,8 +457,12 @@ export function decodeGraph(doc: GraphDoc, target: unknown, opts: DecodeOptions 
           o[k] = value(n.p[k], prev, sub, () => prev, owner);
         }
         // A field the fresh object has and the saved one did not was absent in the match that
-        // was saved — unless it is the target's own wiring, which the save never had a say on.
-        for (const k of Object.keys(o)) if (!(k in n.p) && typeof o[k] !== "function") delete o[k];
+        // was saved — unless it is the target's own wiring, which the save never had a say on, or
+        // the object is a CLASS's: those carry every field they declare from the constructor on, so
+        // one the save does not name was added to the game since, and starts as a new match has
+        // it. Deleting those stopped the world on its first step under any save older than the
+        // last field added (`creepProvoked`, `deathCries`).
+        if (!n.c) for (const k of Object.keys(o)) if (!(k in n.p) && typeof o[k] !== "function") delete o[k];
         return;
       }
     }
