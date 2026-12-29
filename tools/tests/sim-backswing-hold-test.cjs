@@ -17,7 +17,7 @@ const check = (label, cond) => {
   if (!cond) failures++;
 };
 
-const SIM_DT = 1 / 60; // must match render/mapViewer.ts SIM_DT
+const SIM_DT = 1 / 60; // a finer step than a match takes (src/game/simRate.ts); the rule under test must hold at any
 
 // A footman's melee slot (SimWeapon: the live values are re-derived from the base* ones by
 // recomputeStats every tick, so BOTH have to be set — a slot with only the live half reads

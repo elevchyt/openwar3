@@ -3,7 +3,7 @@
 // A Warcraft III replay stores no video: it stores how the match began and every input the
 // players gave it, and WATCHING one is re-simulating the match from those inputs. Ours is the
 // same, and the engine was built for it long before this file existed (docs/multiplayer.md
-// Phase A): the sim advances in whole 1/60 s steps counted in `simTick`, every roll comes off
+// Phase A): the sim advances in whole steps (game/simRate.ts) counted in `simTick`, every roll comes off
 // one seeded stream (`SimWorld.reseed`), entity ids come from the map rather than from load
 // order, and every action any seat takes — a person's click, a LAN peer's command, a computer's
 // decision — passes through ONE door, `Authority.execute`.
@@ -217,8 +217,8 @@ export interface Replay {
   dumps?: Record<number, unknown>;
 }
 
-/** How often a state hash is taken: every ten game seconds (600 steps at 60 Hz). Ours. */
-export const CHECK_EVERY = 600;
+/** How often a state hash is taken, in game seconds. Ours. */
+export const CHECK_SECONDS = 10;
 
 // --- the file -----------------------------------------------------------------------------
 

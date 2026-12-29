@@ -41,7 +41,7 @@ const check = (label, cond, detail) => {
   }
 };
 
-const SIM_DT = 1 / 60;
+const SIM_DT = 1 / 20; // game/simRate.ts MATCH_HZ
 const PRE = 1; // game/replay.ts Phase.Pre — a const enum, so its value is restated here
 const STEPS = 3600;
 const CHECK_EVERY = 30;

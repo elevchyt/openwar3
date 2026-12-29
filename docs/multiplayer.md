@@ -189,6 +189,12 @@ both. Measured through a stand-in server, an Echo Isles opening averaged ~1.9 KB
 0.9 Mbit/s per player at 60 Hz, a third of that now. The gate needed an epsilon on the way: three
 sim steps of 1/60 sum to a whisker under 1/20 in floating point, which silently made it 15 Hz.
 
+The HOST's rules step 20 times a second as well since `src/game/simRate.ts`, one snapshot a step. A
+CLIENT steps 60 (`CLIENT_HZ`): its step runs no rules, it only ages clocks and glides records.
+Measured with two real clients on Echo Isles, a walking unit's drawn speed varies as much as it did
+with the host at 60 (standard deviation 22 against 17–26 units/s on the host, 14–17 against 16–20 on
+the client) and an order shows on screen in the same 13–97 ms.
+
 What keeps 20 Hz from LOOKING like 20 Hz is `PoseInterpolator` (`src/game/poseInterp.ts`) on the
 client. The glide it replaced restarted a segment from the drawn pose on every arrival and ran it
 over the host-time gap — but arrivals are not even (the host sends from inside its own uneven frame
@@ -689,7 +695,7 @@ state.
 
 | Phase | State | Notes |
 |---|---|---|
-| A — timestep & identity | **done** | fixed 60 Hz step, `.doo`-order ids, seed from the lobby |
+| A — timestep & identity | **done** | fixed step (60 Hz then, 20 now), `.doo`-order ids, seed from the lobby |
 | Relay + transport + LAN lobby | **done** | rooms, discovery, join, roster |
 | Map selection + Start | **done** | create screen, map summary, `start` handshake, both clients enter |
 | B — bisect `rts.ts` | **done** | authority split into `authority`/`formations`/`placement`/`simView`, all compiling standalone; `rts.ts` 5 382 → 4 227 |
@@ -846,10 +852,6 @@ install lacks the map is told so on the LAN screen and cannot join.
 
 **Deliberately deferred**, with reasons, so nobody re-derives them:
 
-- **Render interpolation.** `rts.ts` pushes sim positions straight onto model instances, so the sim
-  rate IS the animation rate — hence 60 Hz rather than a lower net rate. Interpolating the sync loop
-  would allow 20–30 Hz and cut CPU per hosted match, but it is a real refactor of a 4 900-line file
-  and nothing is blocked on it.
 - **Transcendental determinism.** The ~146 `Math.hypot`/`atan2`/`sin`/`cos` calls in
   [`src/sim/`](../src/sim/) are not bit-exact across JS engines. Irrelevant here — only one machine
   simulates. It would resurface only if cross-machine replay verification is ever wanted.
@@ -864,7 +866,7 @@ Sequenced. Phase B is the tentpole; everything downstream depends on it.
 Needed regardless of topology, and it also buys replays. What landed, and the traps found:
 
 1. **Fixed timestep.** [`src/render/mapViewer.ts`](../src/render/mapViewer.ts) now accumulates and
-   retires whole `SIM_DT` (1/60) steps, counting them in `simTick` — the number a command attaches
+   retires whole steps (1/60 s then, 1/20 s now), counting them in `simTick` — the number a command attaches
    to. This subsumed the old `Math.min(dt, 50)` clamp (issue #24). `MAX_STEPS_PER_FRAME` caps
    catch-up so a stall cannot spiral. [`src/sim/world.ts`](../src/sim/world.ts):28 had *claimed*
    fixed-timestep since it was written; it was aspirational until this.

@@ -23,7 +23,7 @@ const check = (label, cond) => {
   if (!cond) failures++;
 };
 
-const SIM_DT = 1 / 60; // must match render/mapViewer.ts SIM_DT
+const SIM_DT = 1 / 60; // a finer step than a match takes (src/game/simRate.ts); the rule under test must hold at any
 // 96 cells = 3072 world units a side, origin at (0,0); the cart gets a wider field to race in.
 function grid(walls = [], W = 96, H = 96) {
   const flags = new Uint8Array(W * H);

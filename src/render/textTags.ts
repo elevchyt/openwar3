@@ -47,6 +47,9 @@ export interface TextTagContext {
    *  tag's height and drift are expressed in (see the header). Not the FDF panels' 0.8×0.6
    *  scale; a tag is not a frame. */
   uiScale: number;
+  /** Seconds (zero or less) between the sim's last step, which aged the tags, and the moment
+   *  this frame draws: the bodies are drawn behind that step, and their text drifts with them. */
+  stepLag: number;
 }
 
 /** One rendered tag: the element plus the last text we wrote into it (setting innerHTML
@@ -91,7 +94,8 @@ export class TextTagOverlay {
       const p = ctx.project(x, y, ctx.groundHeight(x, y) + base + tt.z);
       if (!p) continue; // behind the camera
 
-      const alpha = fadeAlpha(tt) * (((tt.color >>> 24) & 0xff) / 255);
+      const back = Math.max(-tt.age, ctx.stepLag); // no further back than its birth
+      const alpha = fadeAlpha(tt, tt.age + back) * (((tt.color >>> 24) & 0xff) / 255);
       if (alpha <= 0.01) continue;
 
       seen.add(tt.handleId);
@@ -109,8 +113,8 @@ export class TextTagOverlay {
 
       // The drift is screen-relative and y is UP in that space, so it subtracts from a
       // y-down CSS offset — which is what makes a positive velocity float the text upward.
-      const dx = tt.offsetX * ctx.uiScale;
-      const dy = tt.offsetY * ctx.uiScale;
+      const dx = (tt.offsetX + tt.velX * back) * ctx.uiScale;
+      const dy = (tt.offsetY + tt.velY * back) * ctx.uiScale;
       const el = cell.el;
       // WC3 anchors a text tag at its BOTTOM-LEFT — the text grows right and up from the
       // point it was given. Every "centre my damage number" snippet in the wild subtracts
@@ -330,10 +334,10 @@ const MAX_COMBAT_TAGS = 64;
  *  classic SetTextTagLifespan(1.0)/SetTextTagFadepoint(0.5) pair gives half a second of
  *  solid text and half a second of fade. A fadepoint of 0 (the default) means no fade at
  *  all: the tag simply pops out when it expires. */
-function fadeAlpha(tt: TextTagObj): number {
+function fadeAlpha(tt: TextTagObj, age: number): number {
   if (tt.permanent || tt.fadepoint <= 0 || tt.lifespan <= tt.fadepoint) return 1;
-  if (tt.age <= tt.fadepoint) return 1;
-  return Math.max(0, 1 - (tt.age - tt.fadepoint) / (tt.lifespan - tt.fadepoint));
+  if (age <= tt.fadepoint) return 1;
+  return Math.max(0, 1 - (age - tt.fadepoint) / (tt.lifespan - tt.fadepoint));
 }
 
 /** 0xAARRGGBB → an opaque CSS colour. Alpha is applied to the ELEMENT (so it also fades

@@ -30,7 +30,7 @@ function check(what, ok, detail = "") {
   console.log(`${ok ? "ok  " : "FAIL"}  ${what}${detail ? `  (${detail})` : ""}`);
 }
 
-const SIM_DT = 1 / 60; // must match render/mapViewer.ts SIM_DT
+const SIM_DT = 1 / 60; // a finer step than a match takes (src/game/simRate.ts); the rule under test must hold at any
 
 // The rows as the real game has them, trimmed to what the search reads.
 const LV = (cost, cooldown, castRange, buffs, data = [0]) =>

@@ -155,6 +155,14 @@ and mines stand again, the GRID is never stamped — it is the save's); a seek F
 already played jumps to a keyframe the same way, and only one seek runs at a time. In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
   direct link DRAINS before it tears down (`DirectLinks.close`).
+- **Step rate:** read [`src/game/simRate.ts`](src/game/simRate.ts) before touching `advanceSim`, a
+  clock the sim counts down or anything drawn at a unit's position. The rules run 20 times a second
+  (`MATCH_HZ`; a LAN client, which runs none, steps 60) and bodies are drawn BETWEEN steps, so three
+  rules hold: never write a step's length as a literal, only as `dt`; a repeating clock CARRIES what
+  it overran by into its next round (`overrun`), or a 0.65 s weapon loses 7 % of its blows; and
+  whatever is drawn on or beside a body (shadow, effect, bar, camera) asks `rts.drawnX/drawnY`, never
+  `u.x`. A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
+  `tools/tests/sim-step-rate-test.cjs` holds fights, chops and walks equal at both.
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching
   [`src/game/save/`](src/game/save/), the interpreter's `Trace`/`captureThreads`, a class that holds
   match state, or `MapViewerScene.captureSave`/`applySave`. A save (`.o3s`, `saves/` beside

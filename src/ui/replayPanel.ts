@@ -39,6 +39,7 @@ export interface ReplayControls {
   version: string;
   /** Where the replay is: steps played, steps in all, paused, the speed multiplier, a seek under
    *  way (its target step), and the first step that failed its state check. */
+  readonly hz: number; // steps a second the replay was recorded at (ReplayHeader.simHz)
   state(): { tick: number; total: number; paused: boolean; speed: number; seeking: number | null; diverged: number | null };
   setPaused(on: boolean): void;
   setSpeed(mult: number): void;
@@ -50,9 +51,6 @@ export interface ReplayControls {
 
 /** Replay speeds, slowest first. WC3's own panel reads "at 1x Speed"; the rungs are ours. */
 export const REPLAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
-
-/** Steps per second of game time (render/mapViewer.ts SIM_HZ). */
-const HZ = 60;
 
 /** How far the skip buttons jump, in game seconds. Ours. */
 const SKIP_SECONDS = 15;
@@ -115,7 +113,7 @@ export class ReplayPanel {
     const state = (): ReturnType<ReplayControls["state"]> => controls.state();
     const skip = (secs: number): void => {
       const s = state();
-      controls.seek(Math.max(0, Math.min(s.total, (s.seeking ?? s.tick) + secs * HZ)));
+      controls.seek(Math.max(0, Math.min(s.total, (s.seeking ?? s.tick) + secs * controls.hz)));
     };
     const stepSpeed = (dir: 1 | -1): void => {
       const i = REPLAY_SPEEDS.indexOf(state().speed as (typeof REPLAY_SPEEDS)[number]);
@@ -156,7 +154,7 @@ export class ReplayPanel {
     });
     this.track.addEventListener("pointermove", (e) => {
       const t = at(e);
-      setGameTip(this.track, clock(t / HZ));
+      setGameTip(this.track, clock(t / controls.hz));
       const left = `${(t / Math.max(1, state().total)) * 100}%`;
       this.hoverMark.style.left = left;
       this.hoverMark.hidden = false;
@@ -226,7 +224,7 @@ export class ReplayPanel {
       this.seekMark.hidden = s.seeking === null;
       if (s.seeking !== null) this.seekMark.style.left = `${(s.seeking / total) * 100}%`;
     }
-    const time = `${clock(shown / HZ)} / ${clock(total / HZ)}`;
+    const time = `${clock(shown / this.controls.hz)} / ${clock(total / this.controls.hz)}`;
     const speed = speedLabel(s.speed);
     const seeking = s.seeking !== null ? (s.seeking < s.tick ? "Rewinding…" : "Skipping…") : null;
     this.root.classList.toggle("paused", s.paused);
@@ -246,7 +244,7 @@ export class ReplayPanel {
     this.fogBox.check.hidden = !this.controls.fog();
     this.trackText.textContent = seeking ?? time;
     this.speedText.textContent = `${this.driver.uiString("REPLAY_SPEED_AT", "at ").trim()} ${speed}`;
-    if (s.diverged !== null) setGameTip(this.root, `This replay stopped matching the recording at ${clock(s.diverged / HZ)}.`);
+    if (s.diverged !== null) setGameTip(this.root, `This replay stopped matching the recording at ${clock(s.diverged / this.controls.hz)}.`);
   }
 
   dispose(): void {

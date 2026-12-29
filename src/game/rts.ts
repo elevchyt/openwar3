@@ -38,6 +38,7 @@ import { groupTargets, ringTargets } from "./formations";
 import { VisionMap, FogState, fogStateOf } from "../sim/vision";
 import { Viewpoint, VisionSet } from "./viewpoint";
 import { GhostMemory } from "./ghosts";
+import { CLIENT_HZ, MATCH_HZ } from "./simRate";
 import { MatchLink, SNAPSHOT_INTERVAL, type DialogMessage, type MatchLinkSetup, type SuspendMessage } from "./matchLink";
 import type { MapScreenMessage } from "./mapScreen";
 import { PoseInterpolator, type PoseOut } from "./poseInterp";
@@ -345,7 +346,7 @@ export interface RingInfo {
 
 interface Entry {
   simId: number;
-  /** A phone's slower sim (`lerpOn`): the body's last THREE step poses — base position and
+  /** Drawn between steps (`lerpOn`): the body's last THREE step poses — base position and
    *  facing, oldest first — that `interpolate` draws it between, and where it drew it last
    *  (`lerpX`/`lerpY`, which the bars and rings follow). */
   lerpPoses?: [Float32Array, Float32Array, Float32Array];
@@ -627,7 +628,7 @@ export type { FogArea, FogModifier } from "./fog";
 // smoothed to avoid flicker), fall back to the stand pose instead.
 const MOVE_ANIM_MIN_RATIO = 0.2;
 const MOVE_EMA_ALPHA = 0.25; // per-tick blend toward the current ratio
-/** A phone's slower sim (RtsController.lerpTo): a move further than this in one step is a jump
+/** Bodies drawn between steps (RtsController.lerpTo): a move further than this in one step is a jump
  *  (a blink, a teleport, a script placing the unit), drawn at once rather than glided. */
 const LERP_JUMP = 160;
 
@@ -4656,7 +4657,7 @@ export class RtsController {
     const order = this.primary !== null ? [this.primary, ...this.orderedSelection()] : this.orderedSelection();
     for (const id of order) {
       const u = this.sim.units.get(id);
-      if (u) return [u.x, u.y];
+      if (u) return [this.drawnX(u), this.drawnY(u)];
     }
     return this.selectedPosition(); // nothing selected, or what is selected is a gold mine
   }
@@ -6385,7 +6386,7 @@ export class RtsController {
     this.tickAfterStep(dt);
   }
 
-  /** A phone's slower sim: the pose a body was just synced to joins its last three (`lerpPoses`),
+  /** Drawn between steps: the pose a body was just synced to joins its last three (`lerpPoses`),
    *  the oldest dropping off; `interpolate` draws it on the scene's render clock between them. A
    *  jump further than any walk in one step (a blink, a teleport, a script's SetUnitPosition) is
    *  not glided: all three become the new pose. */
@@ -6438,10 +6439,19 @@ export class RtsController {
     }
   }
 
+  /** Where unit `u`'s body is DRAWN this frame, which is between the sim's steps (`interpolate`) —
+   *  what everything riding it is placed by: its shadow, art laid on it, a camera following it. */
+  drawnX(u: { id: number; x: number }): number {
+    return (this.lerpOn ? this.byId.get(u.id)?.lerpX : undefined) ?? u.x;
+  }
+  drawnY(u: { id: number; y: number }): number {
+    return (this.lerpOn ? this.byId.get(u.id)?.lerpY : undefined) ?? u.y;
+  }
+
   /** Where along their last three poses the bodies are drawn this frame (0…2; `interpolate`). */
   private lerpU = 2;
 
-  /** A phone's slower sim, every frame: draw every gliding body at `u` along its last three step
+  /** Drawn between steps, every frame: draw every gliding body at `u` along its last three step
    *  poses (0 the oldest, 2 the newest) — the scene's render clock (MapViewerScene.lerpAlpha). */
   interpolate(u: number): void {
     this.lerpU = Math.max(0, Math.min(2, u));
@@ -7264,9 +7274,8 @@ export class RtsController {
    *  retired after it. Deferred because `dropEntry` splices `this.entries`, and splicing the
    *  array a `for…of` is walking silently skips the next element. */
   private readonly forgotten: Entry[] = [];
-  /** A phone's 20 Hz sim (MapViewerScene.simHz): bodies are drawn BETWEEN their last two step
-   *  poses at the frame's fraction of the next step (`interpolate`), so units walk at 60 fps on
-   *  a sim that steps at 30. `lerping` holds the bodies whose two poses differ. */
+  /** The sim steps less often than the screen draws (game/simRate.ts): bodies are drawn BETWEEN
+   *  their last two step poses at the frame's fraction of the next step (`interpolate`). `lerping` holds the bodies whose two poses differ. */
   lerpOn = false;
   private readonly lerping = new Set<Entry>();
   private readonly lerpQuat = new Float32Array(4);
@@ -11646,7 +11655,7 @@ export class RtsController {
   private matchLinkHeartbeat(link: MatchLink, drift: number): void {
     if (!import.meta.env.DEV) return;
     this.hbAccum += 1;
-    if (this.hbAccum < 60) return; // ~1 s at 60 Hz
+    if (this.hbAccum < (this.matchLinkIsHost ? MATCH_HZ : CLIENT_HZ)) return; // ~1 s
     this.hbAccum = 0;
     const role = this.matchLinkIsHost ? "host" : "client";
     console.info(`[sync] ${role}: sent ${link.sent}, received ${link.received}, stale ${link.stale}, drift ${drift}`);

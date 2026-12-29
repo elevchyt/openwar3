@@ -20,9 +20,10 @@ const { join, resolve } = require("node:path");
 const { requireInstallScripts } = require("./jass-install-scripts.cjs");
 
 const REPO = resolve(__dirname, "..");
+/** `stepSeconds(MATCH_HZ)` of src/game/simRate.ts: the rate a match runs at. */
+const SIM_DT = 1 / 20 + 1e-9;
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const MAP = join(REPO, "Warcraft III", "Maps", "FrozenThrone", "Scenario", "(8)AzerothGrandPrix.w3x");
-const SIM_DT = 1 / 60; // render/mapViewer.ts SIM_DT
 
 /** Is the map there to be read? A contributor without the install skips the live half. */
 const available = () => existsSync(MAP) && existsSync(join(REPO, "Warcraft III", "ExtractedData", "merged", "Scripts", "common.j"));

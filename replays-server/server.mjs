@@ -87,8 +87,9 @@ const DOWNLOADS_PER_HOUR = 300;
 const LISTS_PER_HOUR = 3000;
 /** The most rows one page may ask for. Ours. */
 const MAX_PAGE = 50;
-/** The sim's step (src/render/mapViewer.ts SIM_HZ): ENDS counts the match in these. */
-const SIM_HZ = 60;
+/** ENDS counts the match in the sim's steps, `simHz` of the header a second; a replay without one
+ *  is from when every match stepped at 60 (src/game/simRate.ts CLIENT_HZ). */
+const OLD_SIM_HZ = 60;
 /** The test upload made when the service was set up — not a match anybody played. */
 const TEST_INSTALL = "00000000-0000-4000-8000-000000000000";
 const INDEX_KEY = "index/v1.json";
@@ -228,7 +229,7 @@ export function describe(key, bytes) {
       version: text(head.version, 32),
       edition: head.edition === "roc" ? "roc" : "tft",
       recordedAt: text(head.recordedAt, 32),
-      lengthSec: Math.round(ticks / SIM_HZ),
+      lengthSec: Math.round(ticks / (Number(head.simHz) > 0 ? Number(head.simHz) : OLD_SIM_HZ)),
       seats,
     };
   } catch {

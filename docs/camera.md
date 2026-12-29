@@ -315,9 +315,13 @@ unit the jump had just put under it as soon as the key was held.
 The focus is **eased** toward that leader rather than written from it, but the easing is not
 what keeps it from juddering — the CLOCK is.
 
-Units are drawn straight from sim positions; there is no interpolation between steps (see
-`SIM_HZ`). On screen they therefore advance in whole `SIM_DT` jumps at 60 Hz no matter how fast
-the display runs. A focus eased on the frame's `dtMs` covers a different distance than the unit
+This was written when units were drawn straight from sim positions. Since the rules step 20 times a
+second (`src/game/simRate.ts`) a body is drawn BETWEEN the last two steps, so the focus follows the
+DRAWN position (`rts.drawnX/drawnY`) on the drawn clock, never the sim's own; the rule is the same
+one. Measured at 20 and at 60 steps a second on a ridden worker, the focus slips against it by a
+median of 0.00 units a frame, 1.31 against 1.21 at the 95th percentile. What it was then:
+
+Units advanced in whole steps at 60 Hz no matter how fast the display ran. A focus eased on the frame's `dtMs` covers a different distance than the unit
 did that frame, every frame, so the unit slides back and forth against the middle of the screen.
 At exactly 60 Hz vsync one step lands per frame and it hides; on a 144 Hz panel — or with vsync
 off — frames outnumber steps and it is *all* of the jitter. Measured on a held hero on Echo

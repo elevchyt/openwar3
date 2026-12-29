@@ -50,6 +50,7 @@ Read [`docs/video-options.md`](video-options.md) for what the mode IS and
 | 26 | **Steady clips** — corpses past their fall at 15 Hz, looping effect models at 30 Hz, frame snapped to the step (`steadyPose`) | **trade** (a rotting body and an aura's loop step) | scene update −17 to −30 % late in the same replay | landed |
 | 27 | **Cross-fades on the shared path**, billboards and object nodes off the walk (`ow3FadeSkeleton`, `ow3RedoNodes`) | exact (≤0.0002 world units) | 500-unit fight, GTX 1650, 1080p: **36.7 → 54.6 fps** | landed |
 | 28 | **Bodies drawn as a crowd** (`mdx/ow3crowd.js`): one bone texture, one instanced draw per part of a model | exact, but for where glows of different bodies cross | the same fight: 1,750 → 49 draws, **58 → 74 fps** | landed |
+| 29 | **The rules 20 times a second**, bodies drawn between steps (`src/game/simRate.ts`) | **trade** (what is drawn is up to one step, 50 ms, behind) | the same fight, interleaved with row 28: 78 / 84 → **110 / 104 fps**, median frame 13.0 / 12.0 → 7.4 / 7.9 ms, p99 31 → 21–25 ms | landed |
 
 **Rows 6, 7, 8 and 12 are the point of this file.** All three are exact, all three were found while
 chasing the low-performance frame, and all three help full quality as much as they help the mode —

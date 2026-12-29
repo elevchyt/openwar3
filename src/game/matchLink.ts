@@ -1063,8 +1063,8 @@ export class MatchLink {
       }
     }
     this.accum += dt;
-    // A hair of slack: three sim steps of 1/60 sum to 0.049999…, a whisker short of 1/20 in
-    // floating point, and without it the cadence silently slips to every FOURTH step — 15 Hz.
+    // The host steps at this very rate (game/simRate.ts), so every step is due. The hair of slack
+    // is for steps whose floating-point sum falls a whisker short of the interval.
     const due = this.accum >= SNAPSHOT_INTERVAL - 1e-6;
     if (due) this.accum = 0;
     if (!due && this.owed.size === 0) return 0;

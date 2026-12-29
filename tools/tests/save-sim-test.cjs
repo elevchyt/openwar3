@@ -34,7 +34,7 @@ const check = (label, cond, detail) => {
   }
 };
 
-const SIM_DT = 1 / 60;
+const SIM_DT = 1 / 20; // game/simRate.ts MATCH_HZ
 const STEPS = 3600;
 const SAVES = [300, 900, 1500, 2400];
 

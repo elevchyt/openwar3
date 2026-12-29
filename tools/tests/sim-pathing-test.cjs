@@ -27,7 +27,7 @@ const check = (label, cond) => {
   if (!cond) failures++;
 };
 
-const SIM_DT = 1 / 60; // must match render/mapViewer.ts SIM_DT
+const SIM_DT = 1 / 60; // a finer step than a match takes (src/game/simRate.ts); the rule under test must hold at any
 
 const WEAPON = () => ({
   enabled: true, targets: ["ground", "air", "structure"], ranged: false,

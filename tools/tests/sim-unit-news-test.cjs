@@ -163,10 +163,10 @@ console.log("\nthe propulsion window (SetUnitPropWindow)");
   w.setPropWindow(b.id, Math.PI);
   w.issueMove(a.id, 2000, 3000); // straight BEHIND it
   w.issueMove(b.id, 2000, 3400);
-  for (let i = 0; i < 4; i++) w.tick(0.05);
+  for (let i = 0; i < 2; i++) w.tick(0.05); // 135 degrees to come round before it may walk: 0.12 s
   // (≤ 8 units either way is the sub-cell settle onto the path's first waypoint, not a step.)
-  check("for its first 0.2 s the windowed unit turns on the spot", a.x >= 2992, true);
-  check("…while one with a window of 180° sets off as soon as it is told", b.x < 2970, true);
+  check("for its first 0.1 s the windowed unit turns on the spot", a.x >= 2992, true);
+  check("…while one with a window of 180° sets off as soon as it is told", b.x < 2992, true);
   run(w, 3);
   check("once it faces within the window it walks", a.x < 2900, true);
   const c = spawn(w, "hfoo", 5000, 5000, 0, 0);

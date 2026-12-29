@@ -23,8 +23,8 @@ import type { SimWorld, SimUnit } from "../sim/world";
 import type { AiReading } from "./matchLog";
 import { playerSeats } from "../data/enums";
 
-/** Steps between two samples: one game second (60 steps at 60 Hz). Ours. */
-export const STATE_EVERY = 60;
+/** Game seconds between two samples. Ours. */
+export const STATE_SECONDS = 1;
 
 /**
  * One unit: `[id, typeId, owner, x, y, facing°, hp, mana, order, targetId, heroLevel, seenBy, items]`.

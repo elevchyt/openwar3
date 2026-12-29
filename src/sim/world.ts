@@ -3811,7 +3811,13 @@ const ACQUIRE_PERIOD = 0.5; // seconds between idle auto-acquire scans
  *  laid down stops at once (tools/items-lab F). */
 const DETECT_WAKE = 0.5;
 const DETECT_SWEEP = 0.25; // seconds between detection sweeps (tickDetections) — ours
-/** How many sim steps a crowd's auto-acquire scans are spread over — see `acquireRearm`. ACQUIRE_PERIOD is 30 steps at SIM_DT, so 30 phases puts a thirtieth of the world's
+/** The part of a step a weapon's cooldown ran PAST zero, zero or less: the next one is that much
+ *  shorter, so a blow a step can only land late does not make every blow after it later as well.
+ *  Without it a 0.65 s weapon lost 7 % of its blows at 20 steps a second (and 1.35 s, 27 steps
+ *  exactly, none). At most one step's worth: the clock stands still once it is out. */
+const overrun = (u: { cooldownLeft: number }): number => Math.min(0, u.cooldownLeft);
+
+/** How many sim steps a crowd's auto-acquire scans are spread over — see `acquireRearm`. ACQUIRE_PERIOD is 30 steps at 60 Hz, so 30 phases puts a thirtieth of the world's
  *  idle scans on each step instead of all of them on one (issue #386). */
 const ACQUIRE_PHASES = 30;
 // How often an attack-moving unit whose target has stepped OUT OF REACH asks whether a nearer
@@ -4010,7 +4016,7 @@ const UNSTICK_ORDERS: ReadonlySet<SimOrder> = new Set<SimOrder>(["idle", "hold",
 // distant block that may clear before arrival doesn't trigger a needless reroute.
 const REPATH_POLL = 0.25;
 /** How many sim steps a crowd's reroute polls are spread over — see `repollT`'s stagger.
- *  REPATH_POLL is 15 steps at SIM_DT, so 15 phases puts at most one unit's poll on any one
+ *  REPATH_POLL is 15 steps at 60 Hz, so 15 phases puts at most one unit's poll on any one
  *  step and no unit ever waits longer for its first poll than it would have anyway. */
 const REPATH_POLL_PHASES = 15;
 const REPATH_LOOKAHEAD = PATHING_CELL * 5; // ~5 cells (160 world units) ahead
@@ -5127,8 +5133,10 @@ const WORN_BUFF_CODES: Record<string, string | undefined> = { BUts: "AUts", BNeg
 const UNARMED_WILL_DO: ReadonlySet<string> = new Set(["Aweb", "ANpa"]);
 /** How long, in seconds, a creep's victim must have been out of its reach before the creep takes
  *  whoever is in it instead (tickAttack). OURS, inside what the original's Creep Lab log allows: it
- *  is long enough that the tank's step back and in again (issue #171) loses nobody the camp. */
-const CREEP_LETS_GO = 0.3;
+ *  (which turned "within about a second") is long enough that the tank's step back and in again
+ *  (issue #171) loses nobody the camp, unless a creep is walled off from it by its own camp-mates.
+ *  That step has a creep out of reach for 0.2 s as a rule and 0.6 in one scene of ten. */
+const CREEP_LETS_GO = 0.5;
 /** A creep breaks off a TOWER it is chewing on below this fraction of its own bar — see tickCreep. */
 const CREEP_TOWER_FLEE_HP = 0.6;
 /** The poison-on-hit codes whose carriers spread themselves around — see `spreadsPoison`. */
@@ -14522,7 +14530,7 @@ export class SimWorld {
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x);
     if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
-    u.cooldownLeft = w.cooldown;
+    u.cooldownLeft = w.cooldown + overrun(u);
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
     u.swingFollowThrough = false;
@@ -14653,7 +14661,7 @@ export class SimWorld {
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(it.y - u.y, it.x - u.x);
     if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
-    u.cooldownLeft = w.cooldown;
+    u.cooldownLeft = w.cooldown + overrun(u);
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
     u.swingFollowThrough = false;
@@ -14862,7 +14870,7 @@ export class SimWorld {
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(g.y - u.y, g.x - u.x);
     if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
-    u.cooldownLeft = w.cooldown;
+    u.cooldownLeft = w.cooldown + overrun(u);
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
     u.swingFollowThrough = false;
@@ -29377,8 +29385,8 @@ export class SimWorld {
     this.tech?.invalidate();
     // Sub-phases of `sim.world`, for the log (src/sim/profile.ts). Six spans a step, on a
     // profiler that is a no-op unless a match plugged one in.
-    // How many 60 Hz steps this one stands for: 1 on every machine but a phone's, whose sim steps
-    // at 20 Hz (MapViewerScene.simHz). The per-STEP allowances below are rates per 60th of a
+    // How many 60 Hz steps this one stands for: 3 at the 20 a second a match runs at
+    // (game/simRate.ts), 1 in a test or an old replay that steps at 60. The per-STEP allowances below are rates per 60th of a
     // second, so a longer step owes that many of them — the same budget per second of game.
     this.stepMul = Math.max(1, Math.round(dt * 60));
     this.longSearchIn -= this.stepMul; // the escalation allowance ages one step — see pathTo
@@ -29473,7 +29481,7 @@ export class SimWorld {
       // anything else has named a heading.
       if (u.scriptTurn && (u.scriptTurn.to !== u.desiredFacing || u.facing === u.desiredFacing)) u.scriptTurn = undefined;
       if (u.facing !== u.desiredFacing && !u.paused && turnRateOf(u) > 0) {
-        u.facing = turnToward(u.facing, u.desiredFacing, (u.scriptTurn?.rate ?? turnSpeed(turnRateOf(u))) * dt);
+        u.facing = turnToward(u.facing, u.desiredFacing, turnSpeedOf(u) * dt);
       }
       if (bodyFrames > 0 && (u.bodyFacing !== u.facing || u.bodyTurn !== 0)) {
         const mode = this.unitReg?.get(u.typeId)?.orientInterp ?? 0;
@@ -29705,6 +29713,9 @@ export class SimWorld {
     if (u.jam.t < JAM_TIME) return false;
     u.jam.t -= 0.25; // …asked four times a second from here on
     const o = this.metHeadOn(u);
+    // Nobody coming the other way, and still on one spot: two bound for NEIGHBOURING trees whose
+    // routes cross dodge each other as evenly as two that meet do.
+    if (o === undefined) this.passThrough(u);
     if (!o) return false;
     const [first, second] = o.id < u.id ? [o, u] : [u, o];
     this.startGiveWay(second, first);
@@ -29798,12 +29809,12 @@ export class SimWorld {
   }
 
   /** The friendly walker coming the other way that `u` is stuck on, the nearest if there are several
-   *  (the first in the unit table of two as near) — or null, with an enemy near enough to be the one
-   *  blocking too. One already giving way is not it: that is a body to walk round. See tickJam. */
-  private metHeadOn(u: SimUnit): SimUnit | null {
+   *  (the first in the unit table of two as near); undefined if there is none, null with an enemy
+   *  near enough to be the one blocking. One already giving way is not it: that is a body to walk round. See tickJam. */
+  private metHeadOn(u: SimUnit): SimUnit | null | undefined {
     if (!this.claimsCells(u)) return null;
     const [ux, uy] = u.path[u.waypoint] ?? [u.chaseX, u.chaseY];
-    let met: SimUnit | null = null;
+    let met: SimUnit | undefined;
     let near = Infinity;
     for (const o of this.units.values()) {
       if (o === u || o.hp <= 0 || o.building || Math.abs(o.x - u.x) > JAM_REACH || Math.abs(o.y - u.y) > JAM_REACH) continue;
@@ -30705,7 +30716,7 @@ export class SimWorld {
     // Begin the attack: the cooldown starts now, but the strike/projectile only
     // lands at the weapon's damage point (a fraction into the swing animation) —
     // matching WC3 so e.g. the Archmage's fireball leaves at the right moment.
-    u.cooldownLeft = w.cooldown;
+    u.cooldownLeft = w.cooldown + overrun(u);
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false; // a genuine new swing always animates (clears any prior break)
     u.swingFollowThrough = false; // …and is its own swing, not the last kill's backswing
@@ -33463,7 +33474,7 @@ export class SimWorld {
     u.workT -= dt;
     const landed = before >= landAt && u.workT < landAt;
     if (u.workT <= 0) {
-      u.workT = w.chopPeriod;
+      u.workT += w.chopPeriod; // …less what this step ran past it (overrun)
       if (!w.deliversInPlace) {
         u.chopSeq++; // the cycle rolled over — the next axe goes up
         u.cooldownLeft = w.chopPeriod;
@@ -41665,7 +41676,7 @@ export class SimWorld {
    *  than in step() because tickMovement is the only pass that spends it, and a counter reset
    *  next to what spends it cannot drift away from it. */
   private repathsThisStep = 0;
-  /** 60 Hz steps per step (tick): 1, or 3 on a phone's 20 Hz sim. Read by the AI's order budget too. */
+  /** 60 Hz steps per step (tick): 3 at the 20 a second a match runs at. Read by the AI's order budget too. */
   stepMul = 1;
 
   private tickMovement(dt: number): void {
@@ -41711,6 +41722,7 @@ export class SimWorld {
       const propWindow = turnRateOf(u) > 0 ? this.propWindowOf(u) : Infinity;
       let dirX = 0;
       let dirY = 0;
+      let facing = u.facing; // where its turns in this step have brought it so far
       let blocked = false;
       // The stepping itself: gliding along the polyline, taking the ground cell by cell. No
       // early exit leaves the loop, so the span needs no `finally` — `break` ends the while,
@@ -41761,11 +41773,22 @@ export class SimWorld {
         }
         const from = u.waypoint > 0 ? u.path[u.waypoint - 1] : null;
         const leg = from ? Math.hypot(wx - from[0], wy - from[1]) : dist;
-        if (leg >= PATHING_CELL && Math.abs(angleDiff(u.facing, Math.atan2(uy, ux))) > propWindow) {
-          dirX = ux; // …so the turning pass brings it round
-          dirY = uy;
-          u.turnHeld = true;
-          break;
+        if (leg >= PATHING_CELL) {
+          const over = Math.abs(angleDiff(facing, Math.atan2(uy, ux))) - propWindow;
+          // It turns on the spot for as long as that takes and walks what is left of the step: held
+          // for the whole of it, every corner cost up to a step, and a step is a twentieth of a
+          // second (game/simRate.ts).
+          const turning = over > 0 ? (over / turnSpeedOf(u)) * u.speed : 0;
+          if (turning >= budget) {
+            dirX = ux; // …so the turning pass brings it round
+            dirY = uy;
+            u.turnHeld = true;
+            break;
+          }
+          if (over > 0) {
+            budget -= turning;
+            facing = turnToward(facing, Math.atan2(uy, ux), over);
+          }
         }
         const step = Math.min(budget, dist);
         // The tile has to be OURS before we glide onto it (issue #108). claimStep takes the
@@ -42446,6 +42469,10 @@ function targetKeyOf(t: SimUnit): string {
 function turnRateOf(u: SimUnit): number {
   if (u.turnRate > 0) return u.turnRate;
   return u.baseSpeed > 0 && !u.building ? TURN_RATE_ZERO : 0;
+}
+/** How fast it is turning now (a trigger's own turn has its own speed), radians a second. */
+function turnSpeedOf(u: SimUnit): number {
+  return u.scriptTurn?.rate ?? turnSpeed(turnRateOf(u));
 }
 
 /** Radians a second. The editor's value is radians per 0.03 s frame (Dr Super Good, hiveworkshop

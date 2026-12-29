@@ -7,7 +7,8 @@
 //
 // The bases below are laid out by a seeded roll: a hall, some Farms round it, a wood, and a crew.
 // These seeds are five of the many (of 520) where a worker used to dance on one spot for 70 to 87
-// of the 90 seconds. Over all 520 the longest is now under six.
+// of the 90 seconds; at 103 and 490 two bound for NEIGHBOURING trees did, at 20 steps a second.
+// Over all 520 the longest is now under seven at either rate.
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
@@ -25,7 +26,6 @@ function check(what, ok, detail) {
 const CELL = 32;
 const SIZE = 120; // cells
 const HALL = 60 * CELL;
-const DT = 1 / 60;
 const CLEAR = 96; // a worker this far from where it was is getting somewhere
 
 const unit = (o) => ({
@@ -47,7 +47,7 @@ function roller(a) {
 }
 
 /** The longest any worker spent under CLEAR of one spot without being at its tree. */
-function base(seed, seconds) {
+function base(seed, seconds, DT) {
   const r = roller(seed);
   const grid = new PathingGrid({ width: SIZE, height: SIZE, flags: new Uint8Array(SIZE * SIZE) }, [0, 0]);
   const block = (x, y, n) => {
@@ -102,9 +102,9 @@ function base(seed, seconds) {
 }
 
 console.log("Peasants bound opposite ways get past each other");
-for (const seed of [103, 115, 208, 311, 465]) {
-  const { longest, lumber, crew } = base(seed, 90);
-  check(`base ${seed}: nobody dances on one spot`, longest < 7, `${longest.toFixed(1)} s at most, ${crew} workers, ${lumber} lumber`);
+for (const hz of [20, 60]) for (const seed of [103, 115, 208, 311, 465, 490]) {
+  const { longest, lumber, crew } = base(seed, 90, 1 / hz); // a match's rate (game/simRate.ts), and an old replay's
+  check(`base ${seed} at ${hz} Hz: nobody dances on one spot`, longest < 7, `${longest.toFixed(1)} s at most, ${crew} workers, ${lumber} lumber`);
 }
 
 if (failed) {

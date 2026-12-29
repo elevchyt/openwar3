@@ -105,7 +105,7 @@ for multithreading.
 ### 1.4 Determinism
 Only one machine simulates a match, so cross-machine determinism is not needed for sync. It **is**
 needed for replays, which re-simulate a match from its inputs and check a state hash as they go: a
-fixed 60 Hz step, seeded random streams held as fields, and nothing in the sim that waits on the
+fixed 20 Hz step, seeded random streams held as fields, and nothing in the sim that waits on the
 renderer ([`docs/replays.md`](docs/replays.md)).
 
 ---

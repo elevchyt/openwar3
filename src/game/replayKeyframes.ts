@@ -15,7 +15,7 @@
 // (`SimWorld.settleForSave`), which would change the match being watched, so a keyframe due on
 // a busy step waits for the next quiet one.
 //
-// HOW OFTEN, and how much memory: every `KEYFRAME_EVERY` steps of game time (ours — thirty game
+// HOW OFTEN, and how much memory: every `KEYFRAME_SECONDS` of game time (ours — thirty game
 // seconds, so the race after a load is at most that), each kept as the JSON string it encodes to
 // (a string cannot be aliased by the live match the way a captured array could, and a one-byte
 // string is the most compact form the graph has). When the total passes `KEYFRAME_BUDGET` the
@@ -26,10 +26,10 @@
 // rewinds, which rebuild the scene) and go with it.
 
 import type { Replay } from "./replay";
+import { CLIENT_HZ } from "./simRate";
 
-/** How far apart keyframes are taken, in steps (60 a game second, MapViewerScene's SIM_HZ):
- *  thirty game seconds. Ours. */
-export const KEYFRAME_EVERY = 30 * 60;
+/** How far apart keyframes are taken, in game seconds. Ours. */
+export const KEYFRAME_SECONDS = 30;
 
 /** What the keyframes of one replay may hold, in characters of their JSON (≈ bytes). Ours. */
 export const KEYFRAME_BUDGET = 256 * 1024 * 1024;
@@ -45,14 +45,14 @@ export class ReplayKeyframes {
   /** Sorted by step. */
   private frames: ReplayKeyframe[] = [];
   private bytes = 0;
-  /** The spacing, in steps — `KEYFRAME_EVERY`, doubled each time the budget is passed. */
+  /** The spacing, in steps — `KEYFRAME_SECONDS` at the replay's own rate, doubled each time the budget is passed. */
   private every: number;
 
   constructor(
     /** The replay these are of: a store is never handed to another replay (main.ts). */
     readonly replay: Replay,
     private readonly budget = KEYFRAME_BUDGET,
-    every = KEYFRAME_EVERY,
+    every = KEYFRAME_SECONDS * (replay.header?.simHz ?? CLIENT_HZ),
   ) {
     this.every = every;
   }

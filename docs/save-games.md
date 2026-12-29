@@ -161,6 +161,12 @@ match loaded from it):
   whether or not it was saved — `TriggerWaitForSound` waits on the real audio decode — which is
   why the gameplay run above is the comparison.
 
+- Echo Isles, two Insane Computer+, at 20 steps a second, saved at 3:00: identical at load and at
+  ten checks over the next 45 s but for `mapFlags`, whose `MAP_RELOADED` bit says it was loaded.
+
+A save carries no step rate: its clocks are in game SECONDS, so one made when the rules ran at 60 Hz
+loads and plays on at 20.
+
 What the comparison leaves out, because it moves with the FRAMES rather than the steps: the sim's
 render queues (hits, bursts, swings — drained once a frame), a viewpoint's `visible` layer (the fog
 pass resamples it on a real-time throttle), the observer APM window, and installed hooks.

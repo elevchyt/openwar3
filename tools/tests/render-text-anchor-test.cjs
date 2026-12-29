@@ -25,7 +25,7 @@ global.document = {
   },
 };
 const unit = { x: 100, y: 100, flyHeight: 0 };
-const ctx = { uiScale: 0, groundHeight: () => 0, unitAt: () => unit, visible: () => true, project: (x, y, z) => ({ x, y: y - z }) };
+const ctx = { uiScale: 0, stepLag: 0, groundHeight: () => 0, unitAt: () => unit, visible: () => true, project: (x, y, z) => ({ x, y: y - z }) };
 
 /** Where the text is drawn when it goes up, and after its unit has walked 500 away. */
 function drawn(kind, flyHeight = 0) {

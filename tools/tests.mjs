@@ -321,6 +321,7 @@ export const SUITES = {
     "save-file-test.cjs",
     "save-sim-test.cjs",
     "sim-sliced-step-test.cjs",
+    "sim-step-rate-test.cjs",
     { file: "save-jass-test.cjs", data: true },
     { file: "save-frames-test.cjs", data: true },
     { file: "save-ai-script-test.cjs", data: true },

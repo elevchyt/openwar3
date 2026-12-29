@@ -34,13 +34,6 @@ export const GRID_CELL = 1024;
  *  sway sampled at 15 Hz looks the same. Drawn every frame. */
 export const STATIC_STRIDE = 4;
 
-/** A phone's sim step rate in a game of its own (MapViewerScene.simHz). The sim is ~45% of a
- *  phone's frame budget at 60 steps a second with a hundred-odd units, and grows with the
- *  armies; at 20 it is a third of that, and the drawing interpolates between the steps
- *  (RtsController.interpolate) so motion stays 60 fps smooth. Every sim rule runs on the step's
- *  `dt`, and its per-step budgets scale with it (SimWorld.stepMul). */
-export const SIM_HZ_MOBILE = 20;
-
 /** A profiling build's experiment switch (PerfProfiler `--es key <name>`): true when set. Read
  *  only at a few measuring points; nothing in a release sets one. */
 export function perfFlag(name: string): boolean {

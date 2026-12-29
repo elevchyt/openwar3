@@ -24,7 +24,7 @@ const { PathingGrid } = B("sim", "pathing.js");
 const { Authority } = B("game", "authority.js");
 const { ReplayRecorder, ReplayPlayer, encodeReplay, decodeReplay, REPLAY_FORMAT } = B("game", "replay.js");
 const { stateHash, stateDump, diffDumps } = B("game", "replayHash.js");
-const { StateTracker, expandStates, STATE_EVERY } = B("game", "replayState.js");
+const { StateTracker, expandStates, STATE_SECONDS } = B("game", "replayState.js");
 const { InputTracker, isInputSample } = B("game", "inputTrack.js");
 
 let failures = 0;
@@ -36,9 +36,11 @@ const check = (label, cond, detail) => {
   }
 };
 
-const SIM_DT = 1 / 60; // render/mapViewer.ts SIM_DT
+const HZ = 20; // game/simRate.ts MATCH_HZ
+const SIM_DT = 1 / HZ;
+const STATE_EVERY = STATE_SECONDS * HZ;
 const PRE = 1; // game/replay.ts Phase.Pre — a const enum, so its value is restated here
-const STEPS = 3600; // one game minute
+const STEPS = 3600; // three game minutes
 const CHECK_EVERY = 60;
 
 // A footman's melee slot and body, as tools/tests/sim-attack-order-test.cjs builds them: the live

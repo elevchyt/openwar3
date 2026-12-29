@@ -36,7 +36,7 @@ both AIs and replay recorder. Only work that is no input to the sim is skipped:
   (see "Determinism" below).
 - **Frames come from a timer** (`src/headless/pump.ts`): a hidden window's
   `requestAnimationFrame` is throttled or stopped.
-- **The speed is the Sim Speed cheat's** (`setSpeedBoost`): more fixed 1/60 s steps per frame,
+- **The speed is the Sim Speed cheat's** (`setSpeedBoost`): more fixed 1/20 s steps per frame,
   never a longer step. The match played is the same at any speed.
 - **The start hold lifts itself**, and this machine watches (`MeleeConfig.observer`): every seat is
   a computer or an **idle** person who never acts. Many custom maps only start, or only count,

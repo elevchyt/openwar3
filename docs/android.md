@@ -308,9 +308,8 @@ at `http://127.0.0.1:9444/json` (or `chrome://inspect`).
 (`mobilePerf()` is the Android bridge, or `?mobileperf` to measure them on a desktop). Measured on
 a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59 after.
 
-- **The sim steps at 20 Hz** (`SIM_HZ_MOBILE`) in a game of its own (a networked match and a
-  replay keep their rate; a replay records `simHz`), its per-step budgets scaled by
-  `SimWorld.stepMul`; each step is **sliced** over the frames before the next one is due
+- **The sim steps at 20 Hz**, as every match's does (`src/game/simRate.ts`), its per-step budgets
+  scaled by `SimWorld.stepMul`; here alone each step is **sliced** over the frames before the next one is due
   (`advanceSliced`), and bodies and missiles are drawn between the last three finished steps on a
   render clock (`RtsController.interpolate`). **Real time comes first**: a frame takes the share
   of the step's work (`sliceStepMs`, measured) that finishes it by the time the next one is due,

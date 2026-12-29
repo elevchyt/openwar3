@@ -26,7 +26,7 @@ const check = (label, cond, detail) => {
   }
 };
 
-const SIM_DT = 1 / 20; // a phone's (SIM_HZ_MOBILE)
+const SIM_DT = 1 / 20; // a phone's (game/simRate.ts MATCH_HZ)
 const STEPS = 900;
 
 const WEAPON = () => ({

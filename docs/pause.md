@@ -160,7 +160,7 @@ and `PLAYER_SLOT_STATE_PLAYING` — so a skirmish against three computers is sin
 keeps counting while the game is paused with `PauseGame` — unlike a timer, which holds — and does
 NOT count while a PLAYER has paused. So while `scriptPaused` is the ONLY thing holding the world
 (no panel or dialog up, no player timeout, no dropped link, not a paused replay), `advanceSim`
-feeds `Interpreter.advanceWaitsOnly` in whole `SIM_DT` quanta: parked threads come nearer their
+feeds `Interpreter.advanceWaitsOnly` in whole-step quanta: parked threads come nearer their
 wake time, `rt.gameTime` and every timer stay put. Before it, "pause, wait 5 s, unpause" — World
 of Angel Arena's whole `-ar` — was a pause nothing could ever lift. Quanta rather than the frame's
 `dt`, so a thread wakes after the same count on every machine and in a replay.

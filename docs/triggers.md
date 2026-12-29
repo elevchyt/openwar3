@@ -2011,7 +2011,7 @@ Everything the panel counts down was written by the map in the same seconds its
 subtitle comes off; the script's own sleep decides when the next one arrives. Those two clocks
 have to be the same clock — and the render clock is not it.
 
-`advanceSim` steps at most `MAX_STEPS_PER_FRAME` (5 × 1/60 s) per frame and **drops the
+`advanceSim` steps at most `MAX_STEPS_PER_FRAME` (a twelfth of a second) per frame and **drops the
 remainder**, so on any frame that runs long game time falls behind wall time and never catches up.
 Aged on wall time, every subtitle expired early: on the swiftshader harness (3 fps, where game
 time runs ~4× slow) a nine-second line of Maiev's was gone in two, and even a brief dip mid-scene

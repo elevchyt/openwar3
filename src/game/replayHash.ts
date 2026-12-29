@@ -1,6 +1,6 @@
 // The STATE CHECK a replay is verified by (issue #158, game/replay.ts).
 //
-// Taken every `CHECK_EVERY` steps while recording and again at the same steps on playback: a
+// Taken every `CHECK_SECONDS` of game time while recording and again at the same steps on playback: a
 // mismatch says the two worlds have parted. The hash is deliberately COARSE about position and
 // health (sixteenths of a world unit and of a hit point) — the point is not to fingerprint the
 // float bits but to notice the match going somewhere else, and a world that drew a different

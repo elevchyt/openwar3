@@ -19,7 +19,7 @@ const check = (label, cond, detail = "") => {
   console.log(`${cond ? "  ok  " : "  FAIL"} ${label}${detail ? ` — ${detail}` : ""}`);
   if (!cond) failures++;
 };
-const DT = 1 / 60; // must match render/mapViewer.ts SIM_DT
+const DT = 1 / 60; // a finer step than a match takes (src/game/simRate.ts); the rule under test must hold at any
 const DEG = Math.PI / 180;
 const perSecond = (turnRate) => turnRate / 0.03; // radians per 0.03 s frame, no ceiling
 const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -51,9 +51,8 @@ function setOff(over, deg, before) {
   w.issueMove(1, u.x + Math.cos(to) * 1200, u.y + Math.sin(to) * 1200);
   const [x0, y0] = [u.x, u.y];
   for (let i = 1; i <= 600; i++) {
-    const was = u.facing;
-    w.tick(DT);
-    if (Math.hypot(u.x - x0, u.y - y0) > 1) return { t: i * DT, angle: off(was, Math.atan2(u.y - y0, u.x - x0)) / DEG, u, w };
+    w.tick(DT); // …and what is left of the step it comes inside the window in is walked
+    if (Math.hypot(u.x - x0, u.y - y0) > 1) return { t: i * DT, angle: off(u.facing, Math.atan2(u.y - y0, u.x - x0)) / DEG, u, w };
   }
   return { t: Infinity, angle: NaN, u, w };
 }
