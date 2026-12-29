@@ -5234,8 +5234,8 @@ export class MapViewerScene {
   }
 
   /**
-   * The desktop window is closing — Exit Program, Alt+F4, Ctrl+F4, the title bar's X — and the
-   * page goes with it, so nothing after this runs: no `stop()`, no score screen. A match that
+   * The desktop window is closing — Exit Program, or Alt+F4 and the title bar's X once their
+   * question is answered (`askExitProgram`) — and the page goes with it, so nothing after this runs: no `stop()`, no score screen. A match that
    * leaves by the menu closes its recording in `stop()`; one that leaves by the WINDOW has to
    * close it here, and WAIT for the file, or the player who has "Autosave Replays" ticked
    * (options.ts `autosaveReplay`) finds no replay of the game they just quit — nor a
@@ -16802,6 +16802,23 @@ export class MapViewerScene {
     return dead;
   }
 
+  /**
+   * The desktop window is being closed and nobody has said they are sure (Alt+F4, the title bar's
+   * X): F10's own Exit Program box, without the walk through F10 → End Game to reach it. True when
+   * it is up and the window should stay; false when there is no match to leave, and the window may go.
+   *
+   * It outranks the rules `togglePanel` keeps. A letterboxed cinematic refuses every other panel,
+   * but a window that is closing is asking now, whatever is playing (`syncHudVisible` leaves this
+   * one box up, and `cine-on` gives the cursor back while it is). A loading screen is not a match yet.
+   */
+  askExitProgram(): boolean {
+    if (!this.gameMenu || !this.rts || this.startHeld || this.loadingScreenUp) return false;
+    if (!this.gameMenu.visible) this.closePanels(); // the Quest Log, Allies, Chat: one modal at a time
+    const up = this.gameMenu.askExit();
+    this.syncPanelPause();
+    return up;
+  }
+
   /** Shut every console panel. Idempotent — each panel's own `hide` is. */
   private closePanels(): void {
     this.gameMenu?.hide();
@@ -17137,7 +17154,9 @@ export class MapViewerScene {
     // A panel that was already open when the bars came down goes with the console. Leaving
     // it up would float the Quest Log over the film — and the Game Menu holds the sim
     // PAUSED, which would stop the cinematic the player is watching dead.
-    if (!this.interfaceShown) this.closePanels();
+    // The one that stays is the Exit Program box the WINDOW asked for (`askExitProgram`): this
+    // runs on every change to the interface, and a question about closing the game is not the film's.
+    if (!this.interfaceShown && !this.gameMenu?.askingExit) this.closePanels();
   }
 
   /** Put a dialog on screen — or take it down — and with it the MOUSE (issue #104).
@@ -19937,10 +19956,11 @@ export class MapViewerScene {
     //    and it is the whole screen's rule — the console is gone, and the mouse with it.
     //    …UNLESS a dialog is up (`dialog-on`, issue #104). A dialog is buttons, and a
     //    cinematic that raises one has just asked the player to click something — so the
-    //    cursor comes back for as long as it is on screen, and goes again with it.
+    //    cursor comes back for as long as it is on screen, and goes again with it. The same for
+    //    the Exit Program box Alt+F4 raises (`game-menu-open`), the one panel a cinematic allows.
     this.cursorStyleEl.textContent =
       `body.in-game, body.in-game * { cursor: ${rule} !important; }\n` +
-      `body.in-game.cine-on:not(.dialog-on), body.in-game.cine-on:not(.dialog-on) * { cursor: none !important; }`;
+      `body.in-game.cine-on:not(.dialog-on, .game-menu-open), body.in-game.cine-on:not(.dialog-on, .game-menu-open) * { cursor: none !important; }`;
   }
 
   /** `count` consecutive cells of the sheet's `row`, starting at `col`, laid side by side in
@@ -20111,7 +20131,7 @@ export class MapViewerScene {
   private syncPointerCursor(): void {
     const el = this.pointerElement();
     const rule = pointerCursorFor({
-      cinematic: !this.interfaceShown && !this.dialogUp,
+      cinematic: !this.interfaceShown && !this.dialogUp && !this.gameMenu?.visible,
       replaced: this.carryPx > 0 || (!!this.scrollArrow && !this.scrollArrow.hidden),
       armed: this.armedCursor,
       map: this.mapCursor,

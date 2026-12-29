@@ -5047,6 +5047,9 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
   pointer-events: auto;
 }
 .fdf-screen.fdf-dialog { z-index: 7; }
+/* The Exit Program box, which Alt+F4 raises over anything: a glue modal (25) included, or the
+   question would be asked underneath the box it interrupted. */
+.fdf-dialog-scrim.esc-exit { z-index: 26; }
 
 /* --- cinematics (Phase 7.24 — issue #33) ----------------------------------------- */
 

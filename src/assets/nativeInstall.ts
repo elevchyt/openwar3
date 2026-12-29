@@ -49,8 +49,9 @@ interface NativeBridge {
     set(rung: Renderer): Promise<void>;
     ok(): Promise<void>;
   };
-  /** The window is closing; the shell waits for `fn` before it does. Absent on an older shell. */
-  onClosing?(fn: () => Promise<void> | void): void;
+  /** The window is closing; the shell waits for `fn` before it does. `ask` is true while nobody has
+   *  confirmed the close, and `false` back keeps the window open. Absent on an older shell. */
+  onClosing?(fn: (ask: boolean) => Promise<boolean | void> | boolean | void): void;
   /** Write the install's CustomKeys.txt (issue #156). Absent on a shell older than the editor. */
   saveCustomKeys?(bytes: Uint8Array): Promise<void>;
   /** Keep a map a LAN game handed us in `Maps\Download\`. Absent on a shell older than it. */
@@ -191,9 +192,10 @@ export function exitApp(): void {
   else window.close();
 }
 
-/** Say goodbye before the desktop window closes (`ow3native.onClosing`). A no-op in a browser,
+/** Answer the desktop window's close (`ow3native.onClosing`): `false` to one that is only being
+ *  asked about keeps it open, anything else says goodbye first and lets it go. A no-op in a browser,
  *  where `pagehide` is all there is (LanLobby's constructor). */
-export function onShellClosing(fn: () => Promise<void> | void): void {
+export function onShellClosing(fn: (ask: boolean) => Promise<boolean | void> | boolean | void): void {
   bridge()?.onClosing?.(fn);
 }
 

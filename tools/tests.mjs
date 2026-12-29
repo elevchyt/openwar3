@@ -420,6 +420,11 @@ export const SUITES = {
     tests: ["single-instance-test.mjs"],
   },
 
+  // Alt+F4 in a match is a question, and Exit Program is the answer (electron/windowClose.mjs).
+  windowclose: {
+    tests: ["window-close-test.mjs"],
+  },
+
   // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.
   macupdates: {
     tests: ["mac-updates-test.mjs"],

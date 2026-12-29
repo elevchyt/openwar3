@@ -203,6 +203,9 @@ export class EscMenu {
   private builtPaused = false;
   /** `performance.now()` until which that button is dead (PAUSE_SWAP_GUARD_MS), 0 for live. */
   private pauseGuardUntil = 0;
+  /** Where the Exit Program box goes back to on Cancel: the panel it was opened over, or null for
+   *  the GAME when the window's own close raised it with no menu up (`askExit`). */
+  private quitBack: PanelId | null = "endgame";
   /** The Save/Load panels' state: the saves on disk, the name in the box, a write under way. */
   private saveFiles: string[] = [];
   private saveName = "";
@@ -237,6 +240,7 @@ export class EscMenu {
       // Previous Menu / Cancel on a sub-panel — it makes that button's sound.
       playFdfClick();
       if (this.panel === "main") this.actions.onReturn();
+      else if (this.panel === "confirmquit") this.cancelQuit();
       else this.go(this.stepBack());
     };
   }
@@ -244,7 +248,6 @@ export class EscMenu {
   /** Which panel a Previous Menu / Cancel — or the Escape key standing in for one — goes back
    *  to from here. One level up the stack, every time. */
   private stepBack(): PanelId {
-    if (this.panel === "confirmquit") return "endgame";
     if (this.panel === "overwrite" || this.panel === "delete") return "save";
     if (this.panel in OPTIONS_PANELS) {
       // Escape on a settings panel is its CANCEL button, so it undoes the visit exactly as the
@@ -290,6 +293,36 @@ export class EscMenu {
     else this.show("load");
     void this.listSaves();
     return true;
+  }
+
+  /**
+   * The window is being closed (Alt+F4, the title bar's X): the Exit Program box, straight away and
+   * over whatever is up — the menu's other panels, a script's dialog, one of the glue's own boxes.
+   * Cancel puts back what it covered. Asking again while it is up changes nothing.
+   *
+   * False when the box cannot be shown (its FDF did not mount), so that the window is let go: a
+   * question nobody can see must not be what keeps the game open.
+   */
+  askExit(): boolean {
+    if (this.shown && this.panel === "confirmquit") return this.mounting || this.screen !== null;
+    if (this.shown) {
+      this.quitBack = this.panel;
+      this.go("confirmquit");
+    } else {
+      this.quitBack = null;
+      this.show("confirmquit");
+    }
+    return true;
+  }
+
+  /** Is the box that is up the one the WINDOW asked for, over a game with no menu open? */
+  get askingExit(): boolean {
+    return this.shown && this.panel === "confirmquit" && this.quitBack === null;
+  }
+
+  private cancelQuit(): void {
+    if (this.quitBack === null) this.actions.onReturn();
+    else this.go(this.quitBack);
   }
 
   hide(): void {
@@ -350,6 +383,8 @@ export class EscMenu {
   private async build(): Promise<void> {
     if (this.mounting) return;
     this.mounting = true;
+    const panel = this.panel;
+    let stale = false;
     try {
       // The prose pages are read once, on the first panel that needs them.
       if (this.panel === "help" && !this.help.length) this.help = await loadHelpText(this.vfs);
@@ -368,9 +403,11 @@ export class EscMenu {
         this.scrim.className = "fdf-dialog-scrim";
         this.container.appendChild(this.scrim);
       }
+      const scrim = this.scrim;
+      scrim.classList.toggle("esc-exit", panel === "confirmquit");
       const prev = this.screen;
       const screen = await mountFdfScreen({
-        container: this.scrim,
+        container: scrim,
         vfs: this.vfs,
         fdfPath: ESC_MENU_FDF,
         // The Options panels are four more faces of this same screen, and they are in the
@@ -394,7 +431,9 @@ export class EscMenu {
       // the window is real: a cinematic that starts on the frame after the player hit F10
       // hides the menu, and the mount lands afterwards. (Same guard in the other three
       // panels — see mapViewer.closePanels.)
-      if (!this.shown) {
+      // Closed and opened AGAIN meanwhile is the same thing: this one is in the old scrim.
+      if (!this.shown || this.scrim !== scrim) {
+        stale = this.shown;
         screen.dispose();
         return;
       }
@@ -405,6 +444,9 @@ export class EscMenu {
       this.screen = null;
     } finally {
       this.mounting = false;
+      // Another panel was asked for while this one was being read: the window's close comes whenever
+      // it likes, and the box it asks for must not be the request that is dropped.
+      if (this.shown && (stale || this.panel !== panel)) void this.build();
     }
   }
 
@@ -665,11 +707,11 @@ export class EscMenu {
       // close a tab it did not open, the nearest honest thing is leaving the match).
       QuitButton: () => this.actions.onEndGame(),
       RestartButton: () => { if (this.actions.canRestart?.()) this.actions.onRestart?.(); },
-      ExitButton: () => this.go("confirmquit"),
+      ExitButton: () => { this.quitBack = "endgame"; this.go("confirmquit"); },
       PreviousButton: () => this.go("main"),
       // --- ConfirmQuitPanel
       ConfirmQuitQuitButton: () => (this.actions.onExitProgram ?? this.actions.onEndGame)(),
-      ConfirmQuitCancelButton: () => this.go("endgame"),
+      ConfirmQuitCancelButton: () => this.cancelQuit(),
       // --- OptionsPanel, and the three settings panels behind it (ui/escOptions.ts). Every
       // one of these buttons steps the same stack the panels above it do.
       OptionsButton: () => this.go("options"),

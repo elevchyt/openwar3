@@ -532,7 +532,7 @@ left alone; a `*` entry that catches an ordinary word is fixed in `allowedwords.
 ### A player who drops
 
 Two ways out of a match, and they are told apart on purpose. A player who CHOSE to go — Quit,
-End Game, Exit Program, the window or the tab closed, Alt+F4 — says `leave` on the way out and is
+End Game, Exit Program, the tab closed — says `leave` on the way out and is
 gone at once: `peer-leave`, the map's own `EVENT_PLAYER_LEAVE`, and in a 1v1 the other player's
 victory. The window close is held by the desktop shell until the page has said it
 (`ow3native.onClosing`, `CLOSE_GRACE_MS`) — which on a direct link is only after the replay has gone
@@ -541,7 +541,13 @@ host's relay dies with its window, and a goodbye lost there told the player who 
 they were disconnected; Exit Program asks the shell for that close (`ow3native.exit`), since a page's
 own `window.close()` destroys it with no `close` event — and a browser tab says it in `pagehide` with a whole
 `LanLobby.close()` — a bare `leave` sent from there was lost with the page, and the room heard a
-drop. A player whose CONNECTION went (a crash, a power cut, the wifi) says nothing, and the relay
+drop. Alt+F4 and the title bar's X are not a choice yet: in a match the desktop app raises the
+game's own Exit Program box and the window stays until its Exit Program button is pressed
+(`electron/windowClose.mjs`, `MapViewerScene.askExitProgram`). The two cannot be told apart, because a
+window manager keeps Alt+F4 for itself and hands the app only a `close`. Outside a match the window
+just closes, and so it does when the app itself is quitting (an update, a relaunch, a newer copy).
+
+A player whose CONNECTION went (a crash, a power cut, the wifi) says nothing, and the relay
 holds the seat (`peer-drop`).
 
 **Everybody waits ten seconds.** The host stops the match behind WC3's own
