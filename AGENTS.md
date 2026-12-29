@@ -164,7 +164,7 @@ with no loading screen (`loadKeyframeInPlace`: the picture of the later match is
 and mines stand again, the GRID is never stamped — it is the save's); a seek FORWARD over ground
 already played jumps to a keyframe the same way, and only one seek runs at a time. In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
-  direct link DRAINS before it tears down (`DirectLinks.close`).
+  direct link DRAINS before it tears down (`DirectChannel.close`).
 - **Step rate:** read [`src/game/simRate.ts`](src/game/simRate.ts) before touching `advanceSim`, a
   clock the sim counts down or anything drawn at a unit's position. The rules run 20 times a second
   (`MATCH_HZ`; a LAN client, which runs none, steps 60) and bodies are drawn BETWEEN steps, so three

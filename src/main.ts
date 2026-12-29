@@ -506,9 +506,15 @@ onShellClosing(async () => {
   await mapScene?.closeForShutdown().catch((err) => console.warn("[replay] not saved on exit:", err));
   const wire = matchLink?.channel ?? lan?.lobby;
   if (!wire) return;
-  wire.close?.();
+  // WAITED for: with a direct link up, the goodbye follows the replay down the wire. Closing on a
+  // fixed beat instead lost it, and a LAN host takes the relay with it: the player who stayed read
+  // "Waiting for host..." and "You were disconnected." where they had won.
+  await wire.close?.(CLOSING_DRAIN_MS);
   await new Promise((resolve) => setTimeout(resolve, 150));
 });
+/** How long a closing window waits for the replay to reach the other players (ours): well inside the
+ *  shell's own patience (electron/main.mjs `CLOSE_GRACE_MS`), so the `leave` after it always goes. */
+const CLOSING_DRAIN_MS = 2500;
 
 /** This client as the server's event log knows it: the version and the anonymous install id the
  *  replay collection files by (game/replayUpload.ts) — never a name or an address. */
@@ -1818,7 +1824,7 @@ function endMatch(): void {
   matchBegan = null;
   rulesThread?.stop();
   rulesThread = null;
-  matchLink?.channel.close?.();
+  void matchLink?.channel.close?.();
   matchLink = null;
   lan = null; // the wire the match owned is closed; a fresh LAN session opens a fresh one
   // …and the map's bytes go with it. `restartMatch` reads them BEFORE calling this, so the

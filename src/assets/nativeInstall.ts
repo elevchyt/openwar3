@@ -63,7 +63,7 @@ interface NativeBridge {
   installBase?: string;
   /** "android" in the Android app (src/platform/android.ts); absent on the desktop. */
   platform?: string;
-  /** Quit the app — Exit Program. Absent on the desktop, whose `window.close()` does it. */
+  /** Quit the app — Exit Program. Every shell has one but a desktop app from before it did. */
   exit?(): void;
   update: {
     state(): Promise<UpdateState>;

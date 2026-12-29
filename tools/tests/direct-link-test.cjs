@@ -37,6 +37,8 @@ function fakeRelay(ids) {
       onPeerRejoin: () => {},
       onPeerLeave: () => {},
       onRoomClosed: () => {},
+      left: false,
+      close() { end.left = true; },
       send(data, to) {
         end.sent++;
         const copy = JSON.parse(JSON.stringify(data));
@@ -249,6 +251,30 @@ async function room(peersOf = { 1: [2, 3], 2: [1, 3], 3: [1, 2] }) {
     relay.get(2).onRoomClosed("gone");
     check("the room closing tears every link down and is still reported", closedSeen && !ch[2].isDirect(1));
     for (const c of Object.values(ch)) c.close();
+  }
+
+  // ---- 6. a window closing waits for the goodbye --------------------------------------------
+  // The relay's `leave` goes last, after what the lanes still hold: whoever closes the window must
+  // be told when it has gone, or a LAN host's opponent is "disconnected" instead of victorious.
+  {
+    const { relay, ch } = await room();
+    await sleep(100);
+    const pc = ch[1].links.get(2);
+    pc.dc.bufferedAmount = 1000; // the replay, on its way
+    setTimeout(() => (pc.dc.bufferedAmount = 0), 200);
+    const at = Date.now();
+    const closing = ch[1].close(2500);
+    await sleep(100);
+    check("the goodbye waits for the replay to leave", !relay.get(1).left);
+    await closing;
+    check("…and close() settles once it has been said", relay.get(1).left && Date.now() - at >= 200);
+
+    const stuck = ch[3].links.get(1);
+    if (stuck?.dc) stuck.dc.bufferedAmount = 1000;
+    const from = Date.now();
+    await ch[2].close(100);
+    await ch[3].close(100);
+    check("a lane that never drains holds it no longer than it is given", relay.get(3).left && Date.now() - from < 2000);
   }
 
   console.log(failed === 0 ? "\ndirect-link: all checks passed" : `\ndirect-link: ${failed} FAILED`);

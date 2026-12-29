@@ -535,9 +535,17 @@ function createWindow(url) {
     const timer = setTimeout(close, CLOSE_GRACE_MS);
     win.webContents.send("ow3:closing");
   });
+  // Exit Program asks for that same close. The page's own `window.close()` cannot stand in for it:
+  // Electron destroys the page at once, with no `close` event, so a LAN player who left that way
+  // never said so and the match's replay was never written.
+  const exit = (ev) => {
+    if (ev.sender === win.webContents) win.close();
+  };
+  ipcMain.on("ow3:exit", exit);
   // Holding a close cancels a QUIT that was closing it (Electron aborts `app.quit()` when a
   // window refuses to close), so a quit that met the hold is asked for again once it is through.
   win.on("closed", () => {
+    ipcMain.off("ow3:exit", exit);
     if (quitting) app.quit();
   });
   void win.loadURL(url);

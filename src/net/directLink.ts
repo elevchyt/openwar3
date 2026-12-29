@@ -197,28 +197,33 @@ export class DirectChannel implements MatchChannel {
    * (`bufferedAmount` back to 0), for at most `DRAIN_MS`, and then stay up `CLOSE_GRACE_MS`
    * longer — an empty buffer means the bytes LEFT, not that they arrived, and a lost packet is
    * resent by the connection being closed — and the relay goes with them.
+   *
+   * The relay's `leave` is therefore the LAST thing said, and the promise settles once it has been:
+   * a window that shuts before then leaves the room to find a dead connection instead of a player
+   * who left (main.ts `onShellClosing`). `drainMs` is for that caller, whose own time is short.
    */
-  close(): void {
+  close(drainMs = DRAIN_MS): Promise<void> {
     const open = [...this.links.values()].filter((l) => l.dc?.readyState === "open");
     if (this.closed || !open.length) {
       this.shutDown();
-      this.inner.close?.();
-      return;
+      return Promise.resolve(this.inner.close?.());
     }
     this.closed = true; // no new offers or retries while it drains
-    const until = Date.now() + DRAIN_MS;
+    const until = Date.now() + drainMs;
     const draining = (): boolean => open.some((l) => l.dc?.readyState === "open" && l.dc.bufferedAmount > 0);
-    const poll = (): void => {
-      if (draining() && Date.now() < until) {
-        setTimeout(poll, 50);
-        return;
-      }
-      setTimeout(() => {
-        this.shutDown();
-        this.inner.close?.();
-      }, CLOSE_GRACE_MS);
-    };
-    poll();
+    return new Promise((resolve) => {
+      const poll = (): void => {
+        if (draining() && Date.now() < until) {
+          setTimeout(poll, 50);
+          return;
+        }
+        setTimeout(() => {
+          this.shutDown();
+          resolve(this.inner.close?.());
+        }, CLOSE_GRACE_MS);
+      };
+      poll();
+    });
   }
 
   dropPeer(peer: number): void {

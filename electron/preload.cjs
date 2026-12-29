@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld("ow3native", {
       }
     });
   },
+  /** Exit Program: the shell closes the window, so the close is held for `onClosing` as the X's is.
+   *  A page that closes ITSELF (`window.close()`) is destroyed on the spot, with no `close` event. */
+  exit: () => ipcRenderer.send("ow3:exit"),
   /** Quit and start the game again — how a saved vsync choice is applied without the player
    *  having to do it by hand. */
   relaunch: () => ipcRenderer.invoke("ow3:relaunch"),

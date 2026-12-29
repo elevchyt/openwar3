@@ -531,7 +531,11 @@ Two ways out of a match, and they are told apart on purpose. A player who CHOSE 
 End Game, Exit Program, the window or the tab closed, Alt+F4 — says `leave` on the way out and is
 gone at once: `peer-leave`, the map's own `EVENT_PLAYER_LEAVE`, and in a 1v1 the other player's
 victory. The window close is held by the desktop shell until the page has said it
-(`ow3native.onClosing`, `CLOSE_GRACE_MS`), and a browser tab says it in `pagehide` with a whole
+(`ow3native.onClosing`, `CLOSE_GRACE_MS`) — which on a direct link is only after the replay has gone
+down it, so `DirectChannel.close` answers with a promise and the closing window waits for that: a LAN
+host's relay dies with its window, and a goodbye lost there told the player who had won a 1v1 that
+they were disconnected; Exit Program asks the shell for that close (`ow3native.exit`), since a page's
+own `window.close()` destroys it with no `close` event — and a browser tab says it in `pagehide` with a whole
 `LanLobby.close()` — a bare `leave` sent from there was lost with the page, and the room heard a
 drop. A player whose CONNECTION went (a crash, a power cut, the wifi) says nothing, and the relay
 holds the seat (`peer-drop`).

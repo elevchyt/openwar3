@@ -222,7 +222,7 @@ that quits mid-match gets none. Only the host's copy is offered to the uploader.
 
 Getting it there found a bug in the direct links: `RTCPeerConnection.close()` throws away what
 its data channels still have queued, so the last messages before a hang-up were lost whenever the
-lane was direct. `DirectLinks.close` now waits for the lanes to drain (`DRAIN_MS`, then
+lane was direct. `DirectChannel.close` now waits for the lanes to drain (`DRAIN_MS`, then
 `CLOSE_GRACE_MS`) before it tears them down.
 
 Verified live with two headless clients on Echo Isles: three decided matches out of three handed

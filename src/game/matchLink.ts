@@ -91,8 +91,11 @@ export interface MatchChannel {
    * assembled: the LAN screen is disposed the moment `startGame` runs, and a screen tearing
    * down its own socket used to take the game's wire with it (item F4). `LanLobby.close()`
    * matches this member already, so the hand-off still costs an assignment and no new API.
+   *
+   * A channel with something still to deliver says goodbye only after it (`DirectChannel.close`),
+   * and the promise is for whoever must not go before that; `drainMs` caps the delivering.
    */
-  close?(): void;
+  close?(drainMs?: number): void | Promise<void>;
 }
 
 /**
@@ -1374,7 +1377,7 @@ export class MatchLink {
    * nobody is playing, and the room frees up instead of lingering until somebody clicks away.
    */
   endMatch(): void {
-    this.channel.close?.();
+    void this.channel.close?.();
   }
 
   /** The last comparison's findings, already formatted. For a console line or an overlay. */
