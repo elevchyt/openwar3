@@ -1,5 +1,5 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
-import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
+import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
 import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
@@ -41045,15 +41045,18 @@ export class SimWorld {
     tx: number,
     ty: number,
     approach: { hx: number; hy: number } | undefined,
-  ): ((cx: number, cy: number) => number) | undefined {
+  ): RingMeasure | undefined {
     if (!approach) return undefined;
     const half = (u.footprint || 1) * PATHING_CELL * 0.5;
-    return (cx, cy) => {
+    const ring: RingMeasure = (cx, cy) => {
       const [wx, wy] = this.grid.footprintCenter(cx, cy, u.footprint);
       const dx = Math.max(0, Math.abs(wx - tx) - approach.hx);
       const dy = Math.max(0, Math.abs(wy - ty) - approach.hy);
       return Math.max(0, Math.round((Math.hypot(dx, dy) - half) / PATHING_CELL));
     };
+    // The same measure as data, for the sim kernel (crates/sim-kernel `Ring`).
+    ring.box = { tx, ty, hx: approach.hx, hy: approach.hy, n: u.footprint };
+    return ring;
   }
 
   /** Turn a cell path into the unit's route: string-pull it, put each waypoint where the
@@ -41331,7 +41334,7 @@ export class SimWorld {
   /** The one escalated search in flight, if any — see `pumpPathJob`. One at a time: the
    *  throttle above already spaces them, and one private working set is 25 bytes a cell. */
   private pathJob: {
-    search: PathSearch;
+    search: SearchHandle;
     unitId: number;
     /** Sim seconds at which the unit first asked for this detour — see pathDetourWaitMs. */
     askedAt: number;
@@ -41955,7 +41958,7 @@ export class SimWorld {
     self: SimUnit,
     start: [number, number],
     avoidMovers = false,
-  ): ((cx: number, cy: number) => boolean) | undefined {
+  ): Blocked | undefined {
     const n = self.footprint;
     if (n <= 0) return undefined;
     const [sx, sy] = start;
@@ -41977,7 +41980,10 @@ export class SimWorld {
     // search has no first step, the order is refused, and the boat just turns on the spot.
     // Only blocks within a footprint of the start can overlap it, so the exact walk below
     // runs for a handful of cells and never on the open search.
-    const wall = (cx: number, cy: number): boolean => {
+    // Both closures below are ALSO handed over as data (`spec`), for the sim kernel: it runs the
+    // same rule over its own copy of the layers (crates/sim-kernel `Blocker`). Change one, change
+    // the other — tools/tests/sim-kernel-path-test.cjs compares them.
+    const wall: Blocked = (cx: number, cy: number): boolean => {
       if (this.grid.footprintClear(cx, cy, n, domain)) return false;
       if (Math.abs(cx - sx) >= n || Math.abs(cy - sy) >= n) return true;
       for (let y = cy - half; y < cy - half + n; y++)
@@ -41990,14 +41996,19 @@ export class SimWorld {
     // the pathfinder instead of by the separation pass. Terrain and building stamps still
     // stop it, exactly as they stop a WC3 miner. (repathPoll already declines to reroute it
     // for the same reason; without this the FIRST route was drawn around the queue anyway.)
-    if (ghosting(self)) return wall;
-    return (cx, cy) => {
+    if (ghosting(self)) {
+      wall.spec = { mode: 1, n, sx, sy, domain };
+      return wall;
+    }
+    const bodies: Blocked = (cx, cy) => {
       if (wall(cx, cy)) return true;
       // …then BODIES: any held cell of the block that is not one of the unit's own. Normally only
       // STOPPED units are walls (see pathTo's `avoidMovers`); a blocked unit's reroute widens it
       // to everyone currently holding ground, walkers included.
       return this.grid.footprintHeldOutside(cx - half, cy - half, n, ownX0, ownY0, avoidMovers);
     };
+    bodies.spec = { mode: avoidMovers ? 3 : 2, n, sx, sy, domain };
+    return bodies;
   }
 
   /** Reroutes already spent this sim step — see REPATH_BUDGET_PER_STEP. Reset here rather

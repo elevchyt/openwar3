@@ -173,6 +173,16 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   whatever is drawn on or beside a body (shadow, effect, bar, camera) asks `rts.drawnX/drawnY`, never
   `u.x`. A building's RISE is drawn between steps too (`glideRise`). A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
   `tools/tests/sim-step-rate-test.cjs` holds fights, chops and walks equal at both.
+- **Sim kernel:** read [`docs/sim-kernel.md`](docs/sim-kernel.md) before touching
+  [`src/sim/kernel.ts`](src/sim/kernel.ts), `crates/sim-kernel/`, `src/sim/pathfind.ts`, a write to
+  one of `PathingGrid`'s layers or `SimWorld.clearanceBlocker`/`approachRing`. The pathfinder's
+  inner loop runs in WebAssembly compiled from Rust (issue #499): a search is about twice as fast
+  and a 400-unit fight costs a third less sim time. It is a PORT and `pathfind.ts` is the
+  reference, so a change to anything a route depends on is made in BOTH and
+  `tools/tests/sim-kernel-path-test.cjs` compares them cell for cell. The kernel reads COPIES of
+  the grid's layers that every writer in `PathingGrid` mirrors (`OW3_KERNEL=verify` throws on a
+  writer that forgot), its bytes are checked in (`pnpm kernel:build`; CI rebuilds and compares),
+  and a machine without it runs the TypeScript and plays the same match.
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching
   [`src/game/save/`](src/game/save/), the interpreter's `Trace`/`captureThreads`, a class that holds
   match state, or `MapViewerScene.captureSave`/`applySave`. A save (`.o3s`, `saves/` beside

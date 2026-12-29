@@ -76,6 +76,7 @@ export const SUITES = {
     "sim-unstick-test.cjs",
     "sim-detour-test.cjs",
     "sim-path-floor-test.cjs",
+    "sim-kernel-path-test.cjs",
     "sim-follow-detour-test.cjs",
     "sim-waygate-route-test.cjs",
     "sim-reach-building-test.cjs",
