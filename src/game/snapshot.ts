@@ -536,9 +536,51 @@ export interface FxSnapshot {
    *  eyes: a gold credit names the player it paid and reaches no other payload (see
    *  `CombatText.forPlayer`). */
   texts: CombatText[];
+  /** The noise of the fighting and the felling (`RtsController.takeNoises`). The three queues
+   *  behind it — hits, swings, chops — are filled by the sim's TICK, which a client never runs:
+   *  without a lane of their own every blow in a LAN game, and in a match whose rules run on their
+   *  own thread, landed in silence. */
+  noises: Noise[];
+  /** Trees an axe has just shaken (`drainTreeHits`) — the "stand hit" wobble. */
+  treeHits: Array<{ x: number; y: number }>;
+  /** Powerups just picked up (`drainPowerupPickups`): the glow on the taker and the chime. */
+  pickups: Array<{ unitId: number; art: string; soundLabel: string; x: number; y: number }>;
+  /** Mirror Image's missiles, flying out to where the images will stand (`drainMirrorMissiles`). */
+  mirrors: Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number; casterId: number }>;
 }
 
-export const EMPTY_FX: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+/** One noise of a fight, at the place it is heard from. The authority says WHAT sounded — it holds
+ *  both ends of a blow, and either may be dead or out of a listener's sight by the time it arrives
+ *  — and each machine decides how loud (its own camera) and whether (its own voices). */
+export type Noise = { x: number; y: number } & (
+  /** A swing: the attacker's own fire sound, an event of its MODEL (a rifle, a mortar). */
+  | { k: "swing"; id: number }
+  /** Weapon against armour, UnitCombatSounds' pair — an axe on a tree is one too ("Wood"). */
+  | { k: "hit"; weapon: string; armor: string }
+  /** A missile that landed, by its art. */
+  | { k: "missile"; art: string }
+);
+
+/** No events: what every buffer of them starts as, and goes back to once it is handed on. */
+export function emptyFx(): FxSnapshot {
+  return { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [], noises: [], treeHits: [], pickups: [], mirrors: [] };
+}
+
+/** Put `from`'s events behind `into`'s. A lane the sender's build did not have is no events. */
+export function addFx(into: FxSnapshot, from: Partial<FxSnapshot>): void {
+  for (const lane of Object.keys(into) as Array<keyof FxSnapshot>) {
+    const more = from[lane] as unknown[] | undefined;
+    if (more?.length) (into[lane] as unknown[]).push(...more);
+  }
+}
+
+/** Is there nothing in any lane? */
+export function fxIsEmpty(fx: FxSnapshot): boolean {
+  for (const lane of Object.keys(fx) as Array<keyof FxSnapshot>) if (fx[lane].length) return false;
+  return true;
+}
+
+export const EMPTY_FX: FxSnapshot = emptyFx();
 
 /** A corpse, whole — `SimCorpse` is already the client-safe subset (identity, pose, the
  *  decay clock, the raised latch a render corpse hides on). Crossing it as STATE is what
@@ -1230,7 +1272,7 @@ export function snapshotFor(
     if (f.owner !== recipient) continue;
     fallen.push({ id: f.id, typeId: f.typeId, properName: f.properName, level: f.level, revivingAt: f.revivingAt, bodyLeft: f.bodyLeft });
   }
-  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, items, projectiles, corpses, fx: { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] }, deaths: [], commands };
+  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, items, projectiles, corpses, fx: emptyFx(), deaths: [], commands };
 }
 
 /** A shelf as it crosses the wire (see StockSnapshot). */

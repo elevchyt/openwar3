@@ -590,6 +590,30 @@ export class AiPlayer {
     return false;
   }
 
+  /**
+   * Is there anything of ours at this town? `towns` also holds the mine we only MEAN to take
+   * (`nextExpansion` registers it the moment it is chosen), and a raid on that is a raid on
+   * nobody. Our start always counts, and a hall going up does. Asked once per world step: the
+   * callers ask it of every unit on the map.
+   */
+  townHeld(town: number): boolean {
+    if (town === 0) return this.towns.length > 0;
+    const now = this.host.world.elapsed;
+    if (this.heldAt !== now || this.heldTowns.length !== this.towns.length) {
+      this.heldAt = now;
+      this.heldTowns = this.towns.map(() => false);
+      for (const u of this.host.world.units.values()) {
+        if (u.owner !== this.player || u.hp <= 0 || !u.building) continue;
+        this.towns.forEach((t, i) => {
+          if (Math.hypot(u.x - t.x, u.y - t.y) <= TOWN_RADIUS) this.heldTowns[i] = true;
+        });
+      }
+    }
+    return this.heldTowns[town] ?? false;
+  }
+  private heldAt = -1;
+  private heldTowns: boolean[] = [];
+
   /** `TownWithMine()` — the first town still worth mining. */
   townWithMine(): number {
     for (let t = 0; t < this.towns.length; t++) if (this.townHasMine(t)) return t;

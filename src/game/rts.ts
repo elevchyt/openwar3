@@ -45,7 +45,7 @@ import { PoseInterpolator, type PoseOut } from "./poseInterp";
 import type { ChatLine } from "./chat";
 import { applyWorldSnapshot } from "./snapshotApply";
 import { perfLog } from "../dev/perfLog";
-import type { WorldSnapshot, UnitSnapshot, GroundItemSnapshot, ProjectileSnapshot, FxSnapshot, WatchedPlayer, WireDeath } from "./snapshot";
+import { emptyFx, fxIsEmpty, type WorldSnapshot, type UnitSnapshot, type GroundItemSnapshot, type ProjectileSnapshot, type FxSnapshot, type Noise, type WatchedPlayer, type WireDeath } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
 import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot, type MinimapGlyph } from "./minimapView";
 import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode, worldFilterColor, type AllyColorMode, type ColorSide } from "./allyColor";
@@ -439,6 +439,8 @@ interface Entry {
   birthSeq: number; // "Birth" sequence index (-1 = none → scale-up fallback)
   birthStart: number; // Birth animation frame interval, for scrubbing
   birthEnd: number;
+  /** How far up a rising building is DRAWN, between the steps its progress comes in (`glideRise`). */
+  rise?: Rise;
   hidden: boolean; // instance currently hidden (worker in a gold mine, OR fog of war)
   /** This building's clock is STOPPED because it is drawn from fog memory — a picture of the
    *  last thing you saw, and a picture does not move (see applyFogFreeze). */
@@ -3371,35 +3373,20 @@ export class RtsController {
     return this.registry.get(this.byId.get(simId)?.typeId ?? "") ?? this.destructibleDefs.get(simId);
   }
 
-  /** Play weapon-impact SFX for every hit landed this tick (attacker's weapon
-   *  material vs target's armour material) plus lumber-chop SFX (worker's 2nd-weapon
-   *  material vs Wood) — all sourced from the game's combat sounds. */
-  private playImpacts(): void {
-    if (!this.sounds) return;
-    // A unit's own attack/fire sound (rifleman gunshot, mortar boom, dragon breath,
-    // tower fire) lives on its MODEL as an SND "K" event — play it when the swing
-    // fires. Melee units without such an event are silent here; their audible attack
-    // is the weapon-impact clang below. Resolved authentically (AnimLookups→AnimSounds).
-    for (const attackerId of this.sim.drainAttackSwings()) {
-      const def = this.defOf(attackerId);
-      const au = this.sim.units.get(attackerId);
-      // YOU DO NOT HEAR A RIFLE YOU CANNOT SEE — the same rule as the axe below, applied to
-      // the shooter rather than to the worker. A gunshot, a mortar's boom or a dragon's
-      // breath fired from unscouted fog is a bearing on the enemy's army for anyone wearing
-      // headphones, which is precisely what the fog exists to withhold.
-      if (!au || this.local.fogBlocksAt(au)) continue;
-      // The gunshot is an event of the SWING's clip, and a body in a Bladestorm is not playing it:
-      // the spin holds through every blow, and is what is heard (tickSpinSound).
-      if (this.byId.get(attackerId)?.spin) continue;
-      if (def?.model) this.sounds.playModelAttack(def.model, { x: au.x, y: au.y, z: this.heightAt(au.x, au.y) });
+  /**
+   * What the step's fighting and felling SOUNDS like: weapon on armour (the attacker's weapon
+   * material against the target's), a missile landing, a gun going off, an axe on wood — all
+   * sourced from the game's combat sounds. Taken off the sim whoever is listening: this machine
+   * (`playNoises`), and every player whose world is written from our payloads (`FxSnapshot.noises`).
+   */
+  private takeNoises(): Noise[] {
+    const out: Noise[] = [];
+    for (const id of this.sim.drainAttackSwings()) {
+      const au = this.sim.units.get(id);
+      if (au) out.push({ k: "swing", id, x: au.x, y: au.y });
     }
     for (const h of this.sim.drainHits()) {
-      // …and the clang is placed and gated by WHERE THE BLOW LANDED, which the hit carries
-      // itself (SimWorld.hits): the struck unit may already have been reaped by the time this
-      // drain runs, and a killing blow struck in the fog is the one that must not be heard.
-      if (this.local.fogBlocksAt(h)) continue;
       const tgt = this.defOf(h.targetId);
-      const at = { x: h.x, y: h.y, z: this.heightAt(h.x, h.y) }; // impact rings out at the struck unit
       // The clang is the WEAPON THAT LANDED THE BLOW against the target's MATERIAL — taken
       // from the hit, not from the attacker's def, so nothing here has to know which of a
       // unit's two slots was swinging (an orb-woken air attack, a Flying Machine's bombs).
@@ -3409,28 +3396,53 @@ export class RtsController {
       // is falsy rather than the SLK's literal "_".
       // …the struck UNIT's own material where a script set one (UNIT_IF_ARMOR_TYPE), else its type's.
       const armorCode = this.sim.units.get(h.targetId)?.fieldOverrides?.armorSound;
-      const armorSound = armorCode !== undefined ? armorSoundFrom(armorCode) : tgt?.armorSound;
-      if (h.weaponSound && armorSound) {
-        this.sounds.playImpact(h.weaponSound, armorSound, at); // melee: material clang
+      const armor = armorCode !== undefined ? armorSoundFrom(armorCode) : tgt?.armorSound;
+      if (h.weaponSound && armor) {
+        out.push({ k: "hit", weapon: h.weaponSound, armor, x: h.x, y: h.y }); // melee: material clang
         continue;
       }
       // No weapon sound: a missile's own impact noise instead — the missile that LANDED it,
       // which the hit carries (SimWorld.hits), and only failing that the def's one art: a
       // two-slot unit throws two different missiles (the Chimaera's acid and lightning).
       const art = h.missileArt || this.defOf(h.attackerId)?.missileArt;
-      if (art && this.swarmSoundDue(art, "impact")) this.sounds.playMissile(art, "impact", at); // ranged
+      if (art) out.push({ k: "missile", art, x: h.x, y: h.y }); // ranged
     }
     for (const workerId of this.sim.drainChops()) {
-      const def = this.defOf(workerId);
       const w = this.sim.units.get(workerId);
-      // YOU DO NOT HEAR AN AXE YOU CANNOT SEE. Live sight of the worker, not a memory of the
-      // ground it stands on: without this the whole map's lumber was audible from the first
-      // minute — an opponent's Peons hacking away in unscouted fog, one clang per chop, which
-      // is both a count of his lumber workers and a bearing on his base. The renderer's half
-      // of the same rule is the wobble the tree gives (mapViewer.updateTreeActors).
-      if (!w || this.local.fogBlocksAt(w)) continue;
-      const at = { x: w.x, y: w.y, z: this.heightAt(w.x, w.y) };
-      if (def?.lumberSound) this.sounds.playImpact(def.lumberSound, "Wood", at); // trees are "Wood" armour
+      const weapon = this.defOf(workerId)?.lumberSound;
+      if (w && weapon) out.push({ k: "hit", weapon, armor: "Wood", x: w.x, y: w.y }); // trees are "Wood" armour
+    }
+    return out;
+  }
+
+  /** Sound them here. */
+  private playNoises(noises: readonly Noise[]): void {
+    if (!this.sounds) return;
+    for (const n of noises) {
+      // YOU DO NOT HEAR AN AXE, A RIFLE OR A BLOW YOU CANNOT SEE. Live sight of the place it
+      // happened, not a memory of the ground: without this the whole map's lumber was audible
+      // from the first minute — an opponent's Peons hacking away in unscouted fog, one clang per
+      // chop, which is both a count of his lumber workers and a bearing on his base — and a
+      // gunshot out of the fog is a bearing on his army for anyone wearing headphones. A hit
+      // carries where the blow LANDED (SimWorld.hits), since the struck unit may already have
+      // been reaped. The renderer's half of the same rule is the wobble a tree gives
+      // (mapViewer.updateTreeActors); a client's payload has been through it once already.
+      if (this.local.fogBlocksAt(n)) continue;
+      const at = { x: n.x, y: n.y, z: this.heightAt(n.x, n.y) };
+      if (n.k === "hit") this.sounds.playImpact(n.weapon, n.armor, at);
+      else if (n.k === "missile") {
+        if (this.swarmSoundDue(n.art, "impact")) this.sounds.playMissile(n.art, "impact", at);
+      } else {
+        // A unit's own attack/fire sound (rifleman gunshot, mortar boom, dragon breath,
+        // tower fire) lives on its MODEL as an SND "K" event — play it when the swing
+        // fires. Melee units without such an event are silent here; their audible attack
+        // is the weapon-impact clang. Resolved authentically (AnimLookups→AnimSounds).
+        //
+        // The gunshot is an event of the SWING's clip, and a body in a Bladestorm is not playing
+        // it: the spin holds through every blow, and is what is heard (tickSpinSound).
+        const model = this.byId.get(n.id)?.spin ? undefined : this.defOf(n.id)?.model;
+        if (model) this.sounds.playModelAttack(model, at);
+      }
     }
   }
 
@@ -6366,7 +6378,13 @@ export class RtsController {
     }
     if (fxCf.length) this.fxCastFires.push(...fxCf);
     if (fxT.length) this.fxCombatTexts.push(...fxT);
-    if (this.matchLinkIsHost && this.matchLink && (fxE.length || fxS.length || fxL.length || fxLs.length || fxCs.length || fxCf.length || fxT.length)) {
+    const fxTh = this.sim.drainTreeHits();
+    const fxP = this.sim.drainPowerupPickups();
+    const fxM = this.sim.drainMirrorMissiles();
+    if (fxTh.length) this.fxTreeHits.push(...fxTh);
+    if (fxP.length) this.fxPickups.push(...fxP);
+    if (fxM.length) this.fxMirrors.push(...fxM);
+    if (this.matchLinkIsHost && this.matchLink && (fxE.length || fxS.length || fxL.length || fxLs.length || fxCs.length || fxCf.length || fxT.length || fxTh.length || fxP.length || fxM.length)) {
       this.wireFx.effects.push(...fxE);
       this.wireFx.splats.push(...fxS);
       this.wireFx.lightnings.push(...fxL);
@@ -6374,6 +6392,12 @@ export class RtsController {
       // Combat text needs no enrichment on the way out: the sim already stamped each one
       // with where it happened, which is both the anchor and the recipients' AoI test.
       this.wireFx.texts.push(...fxT);
+      this.wireFx.treeHits.push(...fxTh);
+      this.wireFx.mirrors.push(...fxM);
+      for (const p of fxP) {
+        const u = this.sim.units.get(p.unitId);
+        if (u) this.wireFx.pickups.push({ ...p, x: u.x, y: u.y });
+      }
       // The wire copy of a cast carries the CASTER's position — the AoI test each
       // recipient's filter runs; the sim's event names only the caster.
       for (const c of fxCs) {
@@ -6391,11 +6415,21 @@ export class RtsController {
   /** Everything after the world's step but the drawing half: deaths, fog, the link (`tick`). */
   private tickAfterStep(dt: number): void {
     perfLog.begin("sim.deaths");
-    this.playImpacts(); // BEFORE deaths — a killed target's entry is still around to read its armour
+    // BEFORE deaths — a killed target's entry is still around to read its armour. A client's sim
+    // makes none: its noises come in the payload (`applySnapshot`).
+    const noises = this.takeNoises();
+    this.playNoises(noises);
+    if (this.matchLinkIsHost && this.matchLink) this.wireFx.noises.push(...noises);
     // An order the sim accepted and then had to give up on — a transport's Unload All that
     // found only water at the point — is refused LATE, and to its owner alone: the same gold
     // line and error sound an order refused at the click gets (docs/transports.md).
-    for (const r of this.sim.drainRefusals()) if (r.owner === this.localPlayer) this.onRefuse?.(r.key);
+    for (const r of this.sim.drainRefusals()) this.refuseLate(r.owner, r.key);
+    // …and so is a queued unit that reached the head of its queue with no food to take: its bar
+    // stands at 0 and the player hears why, once per stall (SimWorld.foodStalls).
+    for (const st of this.sim.drainFoodStalls()) {
+      const err = this.foodRefusal(st.owner, st.need);
+      if (err) this.refuseLate(st.owner, err);
+    }
     this.retireDrained();
     this.tickCorpses(dt);
     perfLog.end("sim.deaths");
@@ -6754,7 +6788,7 @@ export class RtsController {
           }
         }
         setAnimRate(e, u.building.stalled ? 0 : 1);
-        const prog = 1 - u.building.constructionLeft / u.building.buildTimeTotal;
+        const prog = this.risen(e, "", 1 - u.building.constructionLeft / u.building.buildTimeTotal);
         if (e.birthSeq >= 0) {
           if (e.curSeq !== e.birthSeq) {
             e.curSeq = e.birthSeq;
@@ -7080,7 +7114,7 @@ export class RtsController {
    * where the model says it does rather than at the top of the loop.
    *
    * YOU DO NOT HEAR A HAMMER YOU CANNOT SEE — `e.hidden` is the same gate the axe takes
-   * (playImpacts' chop loop), and here it also covers the Peon that has vanished INSIDE its
+   * (playNoises), and here it also covers the Peon that has vanished INSIDE its
    * building: WC3 does not animate a hidden unit, so it fires no event either, and what carries
    * an orc site is the building's own construction bed instead.
    *
@@ -7208,7 +7242,7 @@ export class RtsController {
     const loc = e.unit.instance.localLocation;
     // …and only if the player has eyes on that spot. A scream out of unscouted fog is a
     // report that a fight is happening and roughly where — the same intelligence the axe
-    // and the gunshot are withheld for (playImpacts). Your OWN dying units are never
+    // and the gunshot are withheld for (playNoises). Your OWN dying units are never
     // silenced by this: a viewpoint always has live sight of what it owns.
     // Held until the map's own death trigger has run (playDeathCries): it may take the body.
     //
@@ -8381,6 +8415,12 @@ export class RtsController {
    *  (render/mapViewer.ts) turns it into the gold line above the console and the error
    *  sound. Set by the host; the sim itself has no UI. */
   onRefuse?: (errorKey: string) => void;
+  /** A refusal the SIM came to after the click, said to the player it is about: here if that is
+   *  who sits here, over the wire if they sit elsewhere. */
+  private refuseLate(owner: number, errorKey: string): void {
+    if (owner === this.localPlayer) this.onRefuse?.(errorKey);
+    else if (this.matchLinkIsHost) this.matchLink?.refusePlayer(owner, errorKey);
+  }
   /** The player's own string table (`GlobalStrings.fdf` + `InfoPanelStrings.fdf`), the lookup
    *  the HUD's driver answers `uiString` with — the world hover slab words its "Level N" and
    *  "Gold: N" lines from it, so a localized install hovers in its own language (issue #300). */
@@ -10763,28 +10803,43 @@ export class RtsController {
     return e.upgradeBirth;
   }
 
+  /** How far up `e` is drawn while `key` rises on it, which has got to `to`. */
+  private risen(e: Entry, key: string, to: number): number {
+    return e.rise?.key === key ? e.rise.shown : to;
+  }
+
   /** Re-pin under-construction buildings' Birth frame to construction progress
    *  AFTER the renderer's animation update — otherwise mdx-m3-viewer's per-frame
    *  frame advance creeps the birth forward, so a HALTED construction still
    *  looked like it was building. Called each frame post-update; this makes the
    *  birth freeze when paused and resume exactly with progress. A tier upgrade is
-   *  scrubbed the same way, and creeps the same way if it isn't re-pinned here. */
-  repinConstructionFrames(): void {
+   *  scrubbed the same way, and creeps the same way if it isn't re-pinned here.
+   *
+   *  This is also where a rise is moved on between the steps its progress comes in (`glideRise`),
+   *  being the one place that runs every drawn frame; `dt` is the frame's own seconds of game. */
+  repinConstructionFrames(dt: number): void {
     for (const e of this.entries) {
       // The SAME record the entry sync scrubbed this frame (item 10c-2c-4). Reading the sim
       // here while the sync read the snapshot would set the birth frame twice per frame from
       // two different progresses — a building that visibly stutters between two states of
       // construction on a client, and only on a client.
       const u = this.frameUnit(e.simId);
-      if (!u?.building || e.frozen) continue; // a fogged building is a still picture (applyFogFreeze)
+      if (!u?.building || e.frozen) {
+        e.rise = undefined; // a fogged building is a still picture (applyFogFreeze)
+        continue;
+      }
       if (u.building.constructionLeft > 0) {
         if (e.birthSeq < 0) continue;
-        const prog = 1 - u.building.constructionLeft / u.building.buildTimeTotal;
-        e.unit.instance.frame = e.birthStart + prog * (e.birthEnd - e.birthStart);
+        e.rise = glideRise(e.rise, "", 1 - u.building.constructionLeft / u.building.buildTimeTotal, dt);
+        e.unit.instance.frame = e.birthStart + e.rise.shown * (e.birthEnd - e.birthStart);
         continue;
       }
       const job = u.building.queue[0];
-      if (job?.kind !== "upgrade") continue;
+      if (job?.kind !== "upgrade") {
+        e.rise = undefined;
+        continue;
+      }
+      e.rise = glideRise(e.rise, job.unitId, upgradeProgress(job), dt);
       const pose = this.upgradePose(e, job);
       if (pose && e.curSeq === pose.seq) e.unit.instance.frame = pose.frame;
     }
@@ -10808,7 +10863,7 @@ export class RtsController {
    */
   private upgradePose(e: Entry, job: RenderBuildJob): { seq: number; frame: number } | null {
     const b = this.upgradeBirthFor(e, job.unitId);
-    if (b.seq >= 0) return { seq: b.seq, frame: b.start + upgradeProgress(job) * (b.end - b.start) };
+    if (b.seq >= 0) return { seq: b.seq, frame: b.start + this.risen(e, job.unitId, upgradeProgress(job)) * (b.end - b.start) };
     const work = e.anims.standWork;
     // The TYPE's list, not the unit's: `Atol` is presentation only, so the sim never seats it.
     const own = this.registry.get(e.typeId)?.abilities ?? [];
@@ -11276,6 +11331,10 @@ export class RtsController {
       this.disarmOnCast(fx.castStarts);
       this.fxCastFires.push(...fx.castFires);
       this.fxCombatTexts.push(...(fx.texts ?? []));
+      this.fxTreeHits.push(...fx.treeHits);
+      this.fxPickups.push(...fx.pickups);
+      this.fxMirrors.push(...fx.mirrors);
+      this.playNoises(fx.noises);
     }
     // Which absences are DEATHS: consumed by the removal drain this same tick (`tick`),
     // which routes them through `onDeath` — collapse animation, death cry, corpse —
@@ -11443,7 +11502,10 @@ export class RtsController {
   private fxCastStarts: Array<{ casterId: number; code: string; abilityId: string; hold: number; loop: boolean; tx: number; ty: number; targetId: number; warnArt: string }> = [];
   private fxCastFires: Array<{ casterId: number; code: string; abilityId: string }> = [];
   private fxCombatTexts: CombatText[] = [];
-  private wireFx: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+  private fxTreeHits: FxSnapshot["treeHits"] = [];
+  private fxPickups: Array<{ unitId: number; art: string; soundLabel: string }> = [];
+  private fxMirrors: FxSnapshot["mirrors"] = [];
+  private wireFx: FxSnapshot = emptyFx();
   /**
    * **Nothing that HAPPENS in the fog may be shown or heard.** The eyes-on-the-spot test every
    * presentation drain below runs before it hands the renderer an event.
@@ -11536,12 +11598,31 @@ export class RtsController {
     this.fxCombatTexts = [];
     return out;
   }
+  /** The three the renderer judges for itself, at the tree, the taker and the caster. */
+  drainFxTreeHits(): typeof this.fxTreeHits {
+    if (!this.fxTreeHits.length) return this.fxTreeHits;
+    const out = this.fxTreeHits.slice(-400);
+    this.fxTreeHits = [];
+    return out;
+  }
+  drainFxPickups(): typeof this.fxPickups {
+    if (!this.fxPickups.length) return this.fxPickups;
+    const out = this.fxPickups.slice(-400);
+    this.fxPickups = [];
+    return out;
+  }
+  drainFxMirrors(): typeof this.fxMirrors {
+    if (!this.fxMirrors.length) return this.fxMirrors;
+    const out = this.fxMirrors.slice(-400);
+    this.fxMirrors = [];
+    return out;
+  }
   /** Hand the wire its buffered presentation events (`HostSources.drainFx`). Swap-and-return
    *  so the ~60 Hz caller allocates only when something actually happened. */
   private takeWireFx(): FxSnapshot {
     const out = this.wireFx;
-    if (!out.effects.length && !out.splats.length && !out.lightnings.length && !out.lightningStops.length && !out.castStarts.length && !out.castFires.length && !out.texts.length) return out;
-    this.wireFx = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+    if (fxIsEmpty(out)) return out;
+    this.wireFx = emptyFx();
     return out;
   }
 
@@ -14107,6 +14188,36 @@ function tintColor(def: UnitDef): Float32Array | undefined {
 function upgradeProgress(job: RenderBuildJob): number {
   if (!(job.buildTime > 0)) return 1;
   return Math.min(1, Math.max(0, 1 - job.timeLeft / job.buildTime));
+}
+
+/** A rising building's drawn progress: from where it was to the newest it was told, over the time
+ *  the last two tellings were apart. `key` is what is rising: "" the building itself, else the tier it becomes. */
+interface Rise {
+  key: string;
+  from: number;
+  to: number;
+  shown: number;
+  t: number;
+  span: number;
+}
+/** The longest a rise is glided over (seconds): past it the clock had stopped — a builder who walked
+ *  off, a connection that stalled — and the building carries on from where it stands. Ours. */
+const RISE_SPAN = 0.25;
+
+/** One drawn frame of `dt` seconds of a rise that now stands at `to`. The progress is only told 20
+ *  times a second (game/simRate.ts), and drawn as told a Birth clip moved at 20 frames a second. */
+export function glideRise(r: Rise | undefined, key: string, to: number, dt: number): Rise {
+  // Begun, begun again, or put back (a script's progress): there is nothing to glide from.
+  if (!r || r.key !== key || to < r.to) return { key, from: to, to, shown: to, t: 0, span: 0 };
+  r.t += dt;
+  r.shown = r.span > 0 ? r.from + (r.to - r.from) * Math.min(1, r.t / r.span) : r.to;
+  if (to > r.to) {
+    r.from = r.shown;
+    r.to = to;
+    r.span = Math.min(RISE_SPAN, r.t);
+    r.t = 0;
+  }
+  return r;
 }
 
 // A unit's weapon from its registry stats; null when it can't attack.

@@ -40,7 +40,7 @@ export function registerGameSaveClasses(): void {
     "matchLink", "clientApm", "snapshot", "matchLinkIsHost", "lastApplied", "pendingWireDeaths", "wireDeaths", "deathCries", "snapshotMorphs",
     "poses", "poseLive", "poseGliding", "snapshotSpawns", "snapshotItemSpawns", "snapshotItemRemovals",
     "snapshotProjSpawns", "snapshotProjImpacts", "projAim", "fxEffects", "fxSplats", "fxLightnings", "fxLightningStops",
-    "fxCastStarts", "fxCastFires", "fxCombatTexts", "wireFx", "saidComparisonStopped", "hbAccum", "commandsSent",
+    "fxCastStarts", "fxCastFires", "fxCombatTexts", "fxTreeHits", "fxPickups", "fxMirrors", "wireFx", "saidComparisonStopped", "hbAccum", "commandsSent",
     "commandsAcked", "ackWaitSince", "alone", "askRules", "sentStash", "sentTotal",
     // the load gate's own hold
     "worldHeld",

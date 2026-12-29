@@ -12649,7 +12649,7 @@ export class MapViewerScene {
     return a;
   }
 
-  /** Play each chopped tree's "stand hit" wobble once per chop (SimWorld.drainTreeHits),
+  /** Play each chopped tree's "stand hit" wobble once per chop (RtsController.drainFxTreeHits),
    *  then settle it back to "stand". WC3 trees visibly shudder at every axe blow. Also
    *  keeps every stand-in's one-shot clip running while it is off-camera (see below).
    *  `dt` is SECONDS. */
@@ -12657,13 +12657,13 @@ export class MapViewerScene {
     const map = this.viewer.map;
     const world = this.rts?.simWorld;
     if (!map || !world) return;
-    for (const h of world.drainTreeHits()) {
+    for (const h of this.rts!.drainFxTreeHits()) {
       // NOBODY WATCHES A TREE THEY CANNOT SEE SHUDDER.
       //
       // A chop is an event in somebody's base, and this pass used to play it wherever it
       // happened: an enemy's treeline wobbled under his Peons across the whole map, in grey
       // explored fog, and you could count his lumber workers by watching it. Live sight is
-      // the gate, the same one the chop SFX now takes (RtsController.playImpacts) — and it is
+      // the gate, the same one the chop SFX now takes (RtsController.playNoises) — and it is
       // asked BEFORE `doodadActor`, because spawning the stand-in is itself a visible change:
       // it retires the static doodad, which the fog pass tints, in favour of an instance that
       // (until this) nothing dimmed.
@@ -13770,7 +13770,7 @@ export class MapViewerScene {
       if (!p.art) continue; // no missile model (still deals delayed damage)
       // The launch NOISE is the shot being fired, and it happens where the shooter stands:
       // an arrow loosed out of unscouted fog must be as silent as the bow that loosed it
-      // (rts.playImpacts gates the shooter's own gunshot by the same test). The MODEL is
+      // (rts.playNoises gates the shooter's own gunshot by the same test). The MODEL is
       // still created — a missile is the one effect that travels, so it is hidden and shown
       // per frame as it crosses the fog line rather than being dropped at birth.
       if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.floorAt(p.x, p.y) + p.z }); // fire/whoosh/gunshot as it launches
@@ -13901,14 +13901,14 @@ export class MapViewerScene {
     // same rule. Healing Spray's bottles are why: `SNDXSHSI` on HealBottleMissile.mdx's Death
     // (AnimLookups SHSI → "HealingSprayImpact" → HealingSprayDeath1.wav) is the splash of each
     // wave landing, and the bottles are thrown at a SPOT (SimWorld.spawnSpotMissile), so no
-    // HIT ever comes to voice them the way rts.playImpacts voices an arrow. Nothing else plays
+    // HIT ever comes to voice them the way rts.playNoises voices an arrow. Nothing else plays
     // an S event, so this cannot double one (Sounds.playModelSpellEventsIn).
     if (art && this.pointVisible(x, y)) this.sounds?.playModelSpellEventsIn(art, "death", { x, y, z: this.rts!.floorAt(x, y) + z });
     const inst = this.projectileInsts.get(id);
     if (!inst) return;
     this.projectileInsts.delete(id);
     // A burst on ground nobody can see is somebody else's fight — drawn, and heard, for us.
-    // The impact's own noise rings out through rts.playImpacts, which asks the same question
+    // The impact's own noise rings out through rts.playNoises, which asks the same question
     // of the blow that landed; this is its visual half.
     // A model with several bursts plays any of them (the rocket has three, each its own crater).
     const deaths = this.pointVisible(x, y) ? inst.model.sequences.flatMap((s, i) => (/death/i.test(s.name) ? [i] : [])) : [];
@@ -21534,13 +21534,6 @@ export class MapViewerScene {
         // Nothing else to do for research: recomputeStats() re-derives every unit's stats from
         // the owner's researched levels each tick, so a Footman fighting on the far side of the
         // map gets his new sword the moment the Blacksmith finishes.
-        // A queued unit reached the head of its queue with no food to take: its bar stands at
-        // 0 and the player hears why, once per stall (SimWorld.foodStalls).
-        for (const st of world.drainFoodStalls()) {
-          if (st.owner !== this.localPlayer || !this.rts) continue;
-          const err = this.rts.foodRefusal(st.owner, st.need);
-          if (err) this.refuse(err);
-        }
         for (const r of world.drainResearchCompletions()) {
           if (r.owner !== this.localPlayer) continue;
           this.sounds?.playUi(`ResearchComplete${UI_SOUND_RACE[this.localRace]}`);
@@ -21772,7 +21765,7 @@ export class MapViewerScene {
         // Summoned / raised units — create their models on the nearest free tile (in front
         // of the caster, or ON the targeted point for a ward — see summonSpot), play their
         // birth clip, then flag temporary summons (Water Elemental) so the sim expires them.
-        for (const m of world.drainMirrorMissiles()) void this.spawnMirrorMissile(m);
+        for (const m of this.rts!.drainFxMirrors()) void this.spawnMirrorMissile(m);
         // --- items on the ground (dropped / creep-dropped) ---
         // REMOVALS FIRST: one item may be both within one frame, and it is then lying there. A map
         // that allows one weapon at a time takes the second straight back out of the belt from
@@ -21803,7 +21796,7 @@ export class MapViewerScene {
         // resource items), so that is the fallback — and the only source for the runes that
         // carry no art of their own. Verified Units\ItemAbilityFunc.txt +
         // UI\SoundInfo\AbilitySounds.slk (row Y49) — see docs/wc3-data-formats.md.
-        for (const p of world.drainPowerupPickups()) {
+        for (const p of this.rts!.drainFxPickups()) {
           const u = world.units.get(p.unitId);
           if (!u) continue;
           // An enemy hero drinking a tome in the fog neither glows nor chimes: the pickup is
@@ -21855,7 +21848,7 @@ export class MapViewerScene {
       perfLog.end("anim.occlusion");
       // Re-pin under-construction buildings AFTER the animation advance so a
       // halted build's Birth animation truly freezes (and resumes with progress).
-      this.rts?.repinConstructionFrames();
+      this.rts?.repinConstructionFrames(wdt / 1000);
       perfLog.end("anim");
       // Fog of war: build it once the map is ready, resample a few times a second,
       // and draw it as our own pass over the freshly-rendered world.

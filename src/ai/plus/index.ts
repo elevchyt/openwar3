@@ -9365,11 +9365,20 @@ export class ComputerPlusAi {
     return !!target && target.owner === b.ai.player;
   }
 
-  /** How far this unit is from the nearest of our towns. */
+  /** "My base is under attack", as said to an ally asking for something: somebody is ATTACKING one
+   *  of our towns (`isInvader`). It used to be `AiPlayer.townThreatened`, which counts any hostile
+   *  body near any town on the list, and the list holds the mine we only plan to expand to: the
+   *  creeps asleep on it had a computer refuse its ally for the rest of the match. */
+  private underAttack(b: Brain): boolean {
+    return b.mode === "defending" || !!this.nearestThreat(b);
+  }
+
+  /** How far this unit is from the nearest of our towns — the ones we have something in
+   *  (`AiPlayer.townHeld`), not the mine we have only picked out for later. */
   private townDistance(b: Brain, u: SimUnit): number {
     let best = Infinity;
     for (let t = 0; t < b.ai.townCountTotal(); t++) {
-      const town = b.ai.townAtIndex(t);
+      const town = b.ai.townHeld(t) ? b.ai.townAtIndex(t) : null;
       if (town) best = Math.min(best, Math.hypot(u.x - town.x, u.y - town.y));
     }
     return best;
@@ -9937,7 +9946,7 @@ export class ComputerPlusAi {
   /** Why it cannot join a rally, or null if it can — `busyLines`' reasons, said as a no to an
    *  attack rather than to a rescue (`RALLY_BUSY_LINES`). */
   private rallyBusy(b: Brain): readonly string[] | null {
-    if (b.mode === "defending" || b.ai.townThreatened()) return RALLY_BUSY_LINES.attacked;
+    if (this.underAttack(b)) return RALLY_BUSY_LINES.attacked;
     if (b.mode === "retreating") return RALLY_BUSY_LINES.broken;
     if (this.squadFood(b) < this.waveFood(b)) return RALLY_BUSY_LINES.small;
     if (b.mode === "attacking") return b.creeping ? RALLY_BUSY_LINES.creeping : RALLY_BUSY_LINES.fighting;
@@ -10098,7 +10107,7 @@ export class ComputerPlusAi {
       return;
     }
     if (b.helping >= 0) return void this.tell(b, RALLY_BUSY_LINES.helping);
-    if (b.mode === "defending" || b.ai.townThreatened()) return void this.tell(b, BUSY_LINES.attacked);
+    if (this.underAttack(b)) return void this.tell(b, BUSY_LINES.attacked);
     if (!this.squadFood(b) && !this.squadHero(b)) return void this.tell(b, BUSY_LINES.broken);
     const spot = this.followSpot(b, from);
     if (!spot) return;
@@ -10334,7 +10343,7 @@ export class ComputerPlusAi {
    * PLAYER's army; a party walking home from a camp it gave up on is still an army.
    */
   private busyLines(b: Brain): readonly string[] | null {
-    if (b.mode === "defending" || b.ai.townThreatened()) return BUSY_LINES.attacked;
+    if (this.underAttack(b)) return BUSY_LINES.attacked;
     if (b.mode === "retreating" && b.retreatFrom === "player") return BUSY_LINES.broken;
     if (this.rescueFood(b) < Math.min(b.profile.attackFood, b.profile.creepFood)) {
       return b.mode === "retreating" ? BUSY_LINES.broken : BUSY_LINES.small;

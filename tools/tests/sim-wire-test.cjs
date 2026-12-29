@@ -202,6 +202,7 @@ function richSnapshot() {
       // recipients by, so it has to survive the wire intact (issue #120).
       texts: [{ kind: "crit", unitId: 7, x: 10, y: 20, text: "127!", colorSlot: -1, forPlayer: -1 },
         { kind: "gold", unitId: 7, x: 10, y: 20, text: "+250", colorSlot: -1, forPlayer: 2 }],
+      noises: [{ k: "swing", id: 7, x: 10, y: 20 }, { k: "hit", weapon: "MetalMediumSlice", armor: "Flesh", x: 10, y: 20 }, { k: "missile", art: "Abilities\\Weapons\\ArrowMissile.mdx", x: 10, y: 20 }],
     },
     deaths: [{ id: 999, x: 100, y: 200 }],
     corpses: [{ id: 601, deadId: 999, unitId: "ogru", x: 100, y: 200, facing: 1.25, owner: 2, isHero: false, mechanical: false, decayLeft: 61.7, raised: false }],

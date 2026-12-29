@@ -13,7 +13,7 @@ import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targete
 import { slotMissileArt, autoArmed, bornSight, type UnitDef, type UnitRegistry } from "../data/units";
 import { sightNow } from "./vision";
 import { type TechRegistry } from "../data/techtree";
-import { RACE_INDEX, workerProfileFor, harvestAbilityOf, type PlayableRace } from "../data/races";
+import { RACE_INDEX, workerProfileFor, harvestAbilityOf, isHarvestCode, type PlayableRace } from "../data/races";
 import { type UpgradeRegistry } from "../data/upgrades";
 import { TechState } from "./tech";
 import {
@@ -4255,6 +4255,10 @@ function isAdjacent(mine: { x: number; y: number }, x: number, y: number): boole
  *  before parking where it stands (arriveAtNode). Small: two honest A* attempts per leg
  *  of the round trip beat both a fake arrival and a per-tick re-flood. */
 const NODE_REPATH_TRIES = 2;
+/** How far beyond an axe's reach a parked lumberjack still counts as being AT its tree: several
+ *  sent at one trunk stand two and three deep round it, and the ones behind work it from there.
+ *  Past this it is not a crowd at the tree but a walk that never got there. Ours. */
+const LUMBER_CROWD = PATHING_CELL * 6;
 /** How many failed walk-ups a Call to Arms muster is worth before the Peasant gives up on it
  *  (tickMilitiaCall). Deliberately more patient than a garrison walk-up's NODE_REPATH_TRIES:
  *  the crowd at a hall that has just rung its bell is the densest on the map, and it is
@@ -5710,7 +5714,7 @@ export class SimWorld {
    *  blow was the killing one: by the time the drain runs, a reaped unit has no position
    *  left. That is the case the fog test must get right, so the point travels with the hit. */
   /** `missileArt` is the MISSILE that landed the blow, when one did — its own hit noise is the
-   *  blow's sound (rts playImpacts), and it is the only record of WHICH: a Chimaera throws acid
+   *  blow's sound (rts takeNoises), and it is the only record of WHICH: a Chimaera throws acid
    *  at a building and lightning at a soldier, and the unit def names one art for both. */
   private hits: Array<{ attackerId: number; targetId: number; weaponSound: string; x: number; y: number; missileArt?: string }> = [];
   // Worker ids whose axe just landed a chop this tick — the renderer plays the
@@ -29866,11 +29870,24 @@ export class SimWorld {
     return !!u.worker && (u.order === "harvest" || u.order === "return");
   }
 
+  /** A harvesting MACHINE: a gatherer whose whole ability list is its harvest row. The Goblin
+   *  Shredder is the one stock unit like it (`ngir` abilList = `Ahr3`; the Ghoul has Cannibalize
+   *  beside its axe). Its `type` is Mechanical and not Peon, so on the classification alone it ran
+   *  a soldier's scan: every raid took it off the trees, with its load still on its back, and
+   *  nothing sent it back. It is economy, so it picks no fights of its own (the maintainer's
+   *  rule); an attack, an attack-move or a patrol somebody ORDERS it on is still fought. */
+  private harvestMachine(u: SimUnit): boolean {
+    if (!u.worker?.lumber || !u.abilities.length) return false;
+    if (u.order === "attackmove" || u.order === "patrol") return false;
+    for (const a of u.abilities) if (!isHarvestCode(a.code)) return false;
+    return true;
+  }
+
   /** How far this unit will auto-acquire a target: the weapon's acquisition range
    *  (UnitWeapons.slk `acquire`), or a creep's own aggro range (its map-placed
    *  targetAcquisition). Zero — never auto-acquires — for a worker: always for the
-   *  Peon-classified ones, and while on a harvest trip for anything else that
-   *  harvests (the Ghoul). 0 here keeps them out of every automatic path: idle
+   *  Peon-classified ones and the Shredder (harvestMachine), and while on a harvest trip
+   *  for anything else that harvests (the Ghoul). 0 here keeps them out of every automatic path: idle
    *  scans, assist, attack-move, post-kill re-acquire, and the switch to a reachable
    *  enemy. An explicit attack order goes through issueAttack and doesn't consult
    *  this, so you can always pull a worker off the line and into a fight. */
@@ -29894,7 +29911,7 @@ export class SimWorld {
     if (u.hexed) return 0; // a critter has no attack to pick a fight with (see tickAttack)
     if (u.disarmed) return 0; // nor does a unit in Entangling Roots (SimUnit.disarmed)
     if (this.busyAncient(u)) return 0; // nor a planted Ancient that is training
-    if (u.isPeon || this.harvesting(u)) return 0;
+    if (u.isPeon || this.harvesting(u) || this.harvestMachine(u)) return 0;
     if (u.scriptAcquire >= 0) return u.scriptAcquire; // SetUnitAcquireRange
     if (u.isCreep) return u.aggroRange;
     return u.weapon ? u.weapon.acquire : 0;
@@ -31545,6 +31562,11 @@ export class SimWorld {
    *     sleep delay, and the maintainer set it short so a camp still dozes off quickly.
    * A camp whose fight has really ended still dozes off on the very next tick of that calm.
    *
+   * The second of the three is only about FALLING asleep. An attack that is merely ORDERED makes no
+   * noise: a creep already down sleeps on — its "zzz" over its head — while the army walks up, and
+   * wakes when the first blow lands on it or on its camp (`provoke`, `alertCamp`). Asked of a
+   * sleeper as well, a right-click from across the map got the whole camp to its feet.
+   *
    * It is asked for every SLEEPING creep on every step, all night, and it is a walk over the
    * world (issue #383), so the walk asks the two cheap questions FIRST: a unit that is neither
    * struck lately nor fighting (`campBusy`) nor holding an attack (`fightsCamp`'s own first test)
@@ -31593,7 +31615,7 @@ export class SimWorld {
     // so the cluster lookup is not paid — which is nearly every unit at night.
     if (!busy && !holdsAttack(c)) return false;
     if (c.isCreep && (c === u || this.sameCamp(c, u))) return busy;
-    return this.fightsCamp(u, c) && this.hostile(u, c);
+    return !u.asleep && this.fightsCamp(u, c) && this.hostile(u, c);
   }
 
   /** Advance an in-progress attack swing; when it reaches the weapon's damage
@@ -33381,7 +33403,12 @@ export class SimWorld {
     const reach = w.deliversInPlace
       ? tree.blockRadius + u.radius + 40
       : u.radius + TREE_RADIUS + 40;
-    if (!this.arriveAtNode(u, tree.x, tree.y, reach)) {
+    // At rest SHORT of the tree is not there yet: the route out is best-effort, and one that ran
+    // into a crowd (a player's own idle army across the only way through) ended half a map from
+    // the trunk, where the fix-up below then handed the worker whatever tree was beside it.
+    const trunk = tree;
+    const astray = Math.hypot(trunk.x - u.x, trunk.y - u.y) > reach + LUMBER_CROWD;
+    if (!this.arriveAtNode(u, trunk.x, trunk.y, reach, astray ? () => this.pathToTree(u, trunk) : undefined)) {
       u.working = false;
       return;
     }
@@ -33424,6 +33451,18 @@ export class SimWorld {
       if (near && near.id !== tree.id) {
         tree = near;
         u.resId = near.id;
+      } else if (!near && Math.hypot(tree.x - u.x, tree.y - u.y) > reach + LUMBER_CROWD) {
+        // Nothing to cut within arm's length: walk to the nearest that can be reached, and with
+        // none (or none but the one just given up on) the job is over. It used to be cut from
+        // wherever the worker stood, across any distance.
+        const alt = this.pickTreeNear(u, u.x, u.y, RETARGET_RANGE);
+        if (alt && alt.id !== tree.id) {
+          u.resId = alt.id;
+          u.atNode = false;
+          this.pathToTree(u, alt);
+        } else if (w.carryLumber > 0) this.startReturn(u);
+        else this.stop(u.id);
+        return;
       }
     }
     // A wisp is paid for the interval it WORKS, not for arriving. `Awha`'s `Dur1` = 8s is a
@@ -33585,7 +33624,14 @@ export class SimWorld {
     if (short && repath && u.nodeRetries < NODE_REPATH_TRIES) {
       u.nodeRetries++;
       repath();
-      if (u.moving) return false; // walking again — not there yet
+      if (u.moving) {
+        // A new route that really leads on is not one of the tries: a long way through several
+        // crowds is walked in as many legs. Only one that ends about where the unit already
+        // stands is, so a boxed-in gatherer still runs out of them.
+        const [ex, ey] = u.path[u.path.length - 1] ?? [u.x, u.y];
+        if (Math.hypot(x - ex, y - ey) < Math.hypot(x - u.x, y - u.y) - PATHING_CELL * 4) u.nodeRetries--;
+        return false; // walking again — not there yet
+      }
     }
     this.settle(u, false);
     u.atNode = true;
@@ -35743,7 +35789,7 @@ export class SimWorld {
     // never picks its own fights in acquireRange. Retaliation reaches issueAttack directly,
     // so it would otherwise be the one automatic path that could give a wind-walking hero
     // away without the player asking for it.
-    const passive = target.isPeon || this.harvesting(target) || this.vanished(target) || this.busyAncient(target);
+    const passive = target.isPeon || this.harvesting(target) || this.harvestMachine(target) || this.vanished(target) || this.busyAncient(target);
     // …and a creep that a TOWER has worn under CREEP_TOWER_FLEE_HP does not come back for
     // more: the retreat tickCreep makes would otherwise be undone by the next shot to land on
     // the walk home (see the tower rule there).
@@ -41597,7 +41643,11 @@ export class SimWorld {
     // big building read as "walled off" the moment its route ended short, and was stood
     // down. Reaching THE BOX is what such a walk asks, so the slack is the box's own
     // half-extent on top of the two cells.
-    let slack = 2;
+    //
+    // …and two cells are a body away for a body of two. A wider one stands further off whatever
+    // is on the point: the Goblin Shredder (four cells) cannot get its middle within two of a
+    // trunk, so every tree read as walled off to it.
+    let slack = Math.max(2, Math.ceil(n / 2) + 1);
     if (extent) {
       slack += Math.ceil(Math.max(extent.hx, extent.hy) / PATHING_CELL);
     } else if (u.chaseHX > 0 && tx === u.chaseX && ty === u.chaseY) {

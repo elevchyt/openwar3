@@ -940,14 +940,31 @@ console.log("\nspell fx ride due broadcasts, filtered per recipient, and never r
   await tick();
   check("a flushed burst never plays twice", peerLink.latest()?.fx.effects, []);
 
+  // What a blow, a gun and an axe sound like, a tree's wobble, a rune's glow and a Mirror Image's
+  // missiles happen in the HOST's sim alone: with no lane of their own, a match played alone (whose
+  // rules run as a host on their own thread) was fought in silence.
+  fxThisTick.push(
+    { ...EMPTY_FX, noises: [{ k: "swing", id: 7, x: 100, y: 100 }], treeHits: [{ x: 90, y: 90 }] },
+    { ...EMPTY_FX, noises: [{ k: "hit", weapon: "MetalMediumSlice", armor: "Flesh", x: 110, y: 100 }, { k: "hit", weapon: "AxeMediumChop", armor: "Wood", x: 900, y: 900 }],
+      pickups: [{ unitId: 7, art: "a.mdx", soundLabel: "", x: 100, y: 100 }], mirrors: [{ art: "m.mdx", sx: 900, sy: 900, tx: 950, ty: 900, flight: 0.5, casterId: 7 }] },
+  );
+  hostLink.tickHost(0.005, worldAt(420), fxSources, 5);
+  hostLink.tickHost(0.05, worldAt(420), fxSources, 6);
+  await tick();
+  {
+    const fx = peerLink.latest()?.fx;
+    check("the sounds of both ticks cross, the ones beyond its eyes withheld", fx.noises.map((n) => `${n.k} ${n.x}`), ["swing 100", "hit 110"]);
+    check("…and so do a tree's wobble, a pickup, and not the far missile", [fx.treeHits.length, fx.pickups.length, fx.mirrors.length], [1, 1, 0]);
+  }
+
   // #201: an effect stamped with its CASTER's side reaches that side through fog (an Inferno
   // Stone meteor thrown past night sight), and still not the other side's eyes.
   fxThisTick.push(
     { ...EMPTY_FX, effects: [{ art: "InfernalBirth.mdx", x: 900, y: 900, targetId: 0, z: 0, team: 1 }] },
     { ...EMPTY_FX, effects: [{ art: "EnemyMeteor.mdx", x: 900, y: 900, targetId: 0, z: 0, team: 0 }] },
   );
-  hostLink.tickHost(0.005, worldAt(420), fxSources, 5);
-  hostLink.tickHost(0.05, worldAt(420), fxSources, 6);
+  hostLink.tickHost(0.005, worldAt(420), fxSources, 9);
+  hostLink.tickHost(0.05, worldAt(420), fxSources, 10);
   await tick();
   check("a burst stamped with this recipient's team crosses its fog; the other side's does not",
     peerLink.latest()?.fx.effects.map((e) => e.art), ["InfernalBirth.mdx"]);

@@ -1,5 +1,5 @@
 import type { ScoreTable } from "./scoreTable";
-import { snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
+import { addFx, emptyFx, snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
 import { decodeSnapshot, encodeSnapshot, type WireSnapshot } from "./snapshotWire";
 import { withDirectLinks } from "../net/directLink";
 import { divergence, describeDivergence, type Divergence } from "./divergence";
@@ -180,6 +180,15 @@ export function isWireSnapshotMessage(data: unknown): data is WireSnapshotMessag
 export interface RefusalMessage {
   k: "ref";
   key: string;
+}
+
+/** Most events a buffer keeps per lane, the oldest going first: a spell-storm during a long stall
+ *  must not grow it without bound. (A lightning STOP is never dropped: the bolt would hang.) */
+const FX_LANE_CAP = 512;
+function capFx(fx: FxSnapshot): void {
+  for (const lane of ["effects", "noises", "treeHits", "pickups", "mirrors"] as const) {
+    if (fx[lane].length > FX_LANE_CAP) fx[lane].splice(0, fx[lane].length - FX_LANE_CAP);
+  }
 }
 
 export function isRefusalMessage(data: unknown): data is RefusalMessage {
@@ -726,6 +735,13 @@ export class MatchLink {
     this.channel.send({ k: "ref", key } satisfies RefusalMessage, peer);
   }
 
+  /** …and a refusal the sim only came to later, told to the PLAYER whose order it was (a Zeppelin
+   *  that found only water, a queued unit there is no food for). */
+  refusePlayer(player: number, key: string): void {
+    const peer = player === this.localPlayer ? undefined : this.peerFor(player);
+    if (peer !== undefined) this.sendRefusal(peer, key);
+  }
+
   /**
    * Host side: hand a recipient a dialog its own script will never raise.
    *
@@ -1056,14 +1072,8 @@ export class MatchLink {
     // spell-storm during a long between-sends stall cannot grow the buffer without bound.
     const fx = sources.drainFx?.();
     if (fx) {
-      this.fxBuf.effects.push(...fx.effects);
-      this.fxBuf.splats.push(...fx.splats);
-      this.fxBuf.lightnings.push(...fx.lightnings);
-      this.fxBuf.lightningStops.push(...fx.lightningStops);
-      this.fxBuf.castStarts.push(...fx.castStarts);
-      this.fxBuf.castFires.push(...fx.castFires);
-      this.fxBuf.texts.push(...fx.texts);
-      if (this.fxBuf.effects.length > 512) this.fxBuf.effects.splice(0, this.fxBuf.effects.length - 512);
+      addFx(this.fxBuf, fx);
+      capFx(this.fxBuf);
     }
     const deaths = sources.drainDeaths?.();
     if (deaths?.length) this.deathBuf.push(...deaths);
@@ -1127,6 +1137,10 @@ export class MatchLink {
           // never enters anyone else's payload (CombatText.forPlayer). A crit and a deny are
           // public and carry -1.
           texts: this.fxBuf.texts.filter((e) => (e.forPlayer < 0 || e.forPlayer === player) && !viewer.fogBlocksAt(e)),
+          noises: this.fxBuf.noises.filter((e) => !viewer.fogBlocksAt(e)),
+          treeHits: this.fxBuf.treeHits.filter((e) => !viewer.fogBlocksAt(e)),
+          pickups: this.fxBuf.pickups.filter((e) => !viewer.fogBlocksAt(e)),
+          mirrors: this.fxBuf.mirrors.filter((e) => !viewer.fogBlocksAt({ x: e.sx, y: e.sy })),
         };
         // Whose news each notice is (WorldSnapshot.notices): an alert is its owner's and their
         // allies' — no fog test, since being told your ally's base is under attack is the point
@@ -1174,7 +1188,7 @@ export class MatchLink {
       this.emitted++;
     }
     if (due) {
-      this.fxBuf = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+      this.fxBuf = emptyFx();
       this.deathBuf = [];
       this.noticeBuf = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
     }
@@ -1184,7 +1198,7 @@ export class MatchLink {
     return sent;
   }
 
-  private fxBuf: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+  private fxBuf: FxSnapshot = emptyFx();
   private deathBuf: WireDeath[] = [];
   private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
@@ -1230,15 +1244,8 @@ export class MatchLink {
     // STATE needs no such care: the newest payload is the whole of it.
     const fx = snap.fx;
     if (fx) {
-      this.pendingFx.effects.push(...fx.effects);
-      this.pendingFx.splats.push(...fx.splats);
-      this.pendingFx.lightnings.push(...(fx.lightnings ?? []));
-      this.pendingFx.lightningStops.push(...(fx.lightningStops ?? []));
-      this.pendingFx.castStarts.push(...fx.castStarts);
-      this.pendingFx.castFires.push(...fx.castFires);
-      this.pendingFx.texts.push(...(fx.texts ?? []));
-      // Same cap as the host's send buffer: a wedged consumer must not grow this forever.
-      if (this.pendingFx.effects.length > 512) this.pendingFx.effects.splice(0, this.pendingFx.effects.length - 512);
+      addFx(this.pendingFx, fx);
+      capFx(this.pendingFx); // a wedged consumer must not grow this forever
     }
     // A Map, because a death may legitimately ride twice (an off-cadence expedited send
     // plus the due broadcast that follows) and the collapse must play once.
@@ -1274,14 +1281,14 @@ export class MatchLink {
     return out;
   }
 
-  private pendingFx: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+  private pendingFx: FxSnapshot = emptyFx();
   private readonly pendingDeaths = new Map<number, WireDeath>();
 
   /** Client side: every fx event received since the last take, across ALL payloads —
    *  the applier consumes this alongside applying `latest()`. */
   takeFx(): FxSnapshot {
     const out = this.pendingFx;
-    this.pendingFx = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+    this.pendingFx = emptyFx();
     return out;
   }
 

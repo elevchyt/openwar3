@@ -155,6 +155,31 @@ console.log("\na blow does");
   check("…and the woken creep fights back", creep.targetId, foot.id);
 }
 
+console.log("\nan attack ORDERED on it does not, until it lands");
+{
+  // Reported as "sleeping creeps wake up when targeted, before being actually attacked": the
+  // camp's calm (campQuiet) counted a unit that merely held an attack order on it.
+  const { world, creep } = camp(true);
+  const mate = addCreep(world, 3, creep.x + 150, creep.y, true);
+  world.timeOfDay = NIGHT;
+  run(world, 1);
+  const foot = intruder(world, creep, 900);
+  world.issueAttack(foot.id, creep.id, false, true);
+  const full = creep.hp;
+  let early = 0, struck = false;
+  for (let i = 0; i < 20 * 12 && !struck; i++) {
+    world.tick(0.05);
+    struck = creep.hp < full;
+    if (!struck && (!creep.asleep || !mate.asleep)) early++;
+  }
+  check("the blow lands", struck, true);
+  check("…and nobody in the camp was up before it did", early, 0);
+  run(world, 0.2);
+  check("…which wakes the one it hit", creep.asleep, false);
+  run(world, 1);
+  check("…and its camp", mate.asleep, false);
+}
+
 console.log("\n…and so does a camp-mate that never sleeps");
 {
   // A mixed camp: a Golem (`cansleep=0`) beside a sleeper, guard posts inside

@@ -139,7 +139,9 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   do. A match played alone, custom maps included, runs its rules in a Web Worker as a LAN HOST with
   nobody sitting at it, and the page is its one client; a new `EngineHooks` hook that ACTS goes in one
   of the two lists in `src/rules/screenRelay.ts`, or a custom map's player never sees it. So a new single-player power (a cheat, a dev tool, a
-  dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture.
+  dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture. And the page's
+  sim never steps, so whatever the sim QUEUES for a sound or a picture (`drain*`) needs a lane in
+  `FxSnapshot`, or nobody hears it: that is how every hit went silent once.
 - **Replays:** read [`docs/replays.md`](docs/replays.md) before touching
   [`src/game/replay.ts`](src/game/replay.ts), `Authority.onCommand`, `Interpreter.inputTap`, a
   `spawnUnit` call site or anything that makes the sim wait on the renderer. A replay (`.o3r`) is
@@ -167,7 +169,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   rules hold: never write a step's length as a literal, only as `dt`; a repeating clock CARRIES what
   it overran by into its next round (`overrun`), or a 0.65 s weapon loses 7 % of its blows; and
   whatever is drawn on or beside a body (shadow, effect, bar, camera) asks `rts.drawnX/drawnY`, never
-  `u.x`. A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
+  `u.x`. A building's RISE is drawn between steps too (`glideRise`). A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
   `tools/tests/sim-step-rate-test.cjs` holds fights, chops and walks equal at both.
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching
   [`src/game/save/`](src/game/save/), the interpreter's `Trace`/`captureThreads`, a class that holds

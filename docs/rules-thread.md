@@ -52,6 +52,12 @@ the selection, the camera and the size of the window. The traps, each of them me
   when it comes back; a clip waits for the body and is played once.
 - **The camera has two hands on it.** What the page says of its camera counts only once it has
   carried out the script's last move of it (`ScreenRecorder.newer`), or the two chase each other.
+- **What the sim HEARS and SHOWS needs a lane.** The page's own sim does not step, so an event
+  queue the page drained off it is empty for ever: hits, gunshots, chops, a tree's wobble, a rune's
+  glow, Mirror Image's missiles and late refusals were all lost that way, here and for a LAN client.
+  The rules' side drains every `sim.drain*` queue (`takeNoises`, `drainSimFx`) into `FxSnapshot`, and
+  the page plays what arrives (`playNoises`, `drainFx*`). A new queue needs a lane there
+  (`emptyFx`/`addFx`, and the fog filter in `matchLink.ts`), or nobody at the screen gets it.
 - **A script waits on sounds.** The thread's board is deaf but keeps time, off the files' own
   headers (`src/audio/soundLength.ts`).
 - **The thread decodes no picture nobody sees.** Legion TD's load was 26 s longer for one minimap image.

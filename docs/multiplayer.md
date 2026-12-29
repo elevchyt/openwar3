@@ -827,7 +827,7 @@ to. The invariant that matters is that `execute` reads no client state, which it
 
 *Unit-type metadata living on the render `Entry`* was raised as a headless-authority hazard. Mostly
 a non-issue: `SimUnit` already carries `typeId` and `race`, so the authority never needed `Entry`.
-The remaining `byId.get(id).typeId` lookups are all in `playImpacts`, which is client-side sound and
+The remaining `byId.get(id).typeId` lookups are all in `takeNoises`, which only names sounds and
 is *better* off `Entry` — a unit that just died still has its render record when its death sound
 plays, but is already gone from `sim.units`.
 

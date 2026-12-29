@@ -5167,6 +5167,12 @@ answering there would re-enter `deliverChat` from inside its own routing.
 
 ### Coming to help
 
+**"Under attack" is a fact about ITS OWN base** (`underAttack`): it is defending, or `nearestThreat`
+names somebody. It used to be `townThreatened()`, which is a caution for the build ladder and counts
+every town the plan has ever founded or meant to, so a computer whose lost expansion lay beside an
+ally's base refused to help that ally: the enemies "at its base" were the ones in the ally's. A town
+counts only while a building of its own stands there (`AiPlayer.townHeld`), the main always.
+
 **It says no for three reasons, and creeping is not one.** Base under attack; its army broken (a
 retreat from a PLAYER's army, or too little left); in a fight with a player. "can't, i'm creeping"
 used to be a fourth and it backfired on exactly the calls that mattered — a camp waits, a
