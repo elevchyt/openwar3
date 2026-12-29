@@ -37,6 +37,7 @@
     "perf:report": "node tools/perf-report.mjs",
     "app": "electron electron/main.mjs",
     "app:dev": "OPENWAR3_DEV=1 electron electron/main.mjs",
+    "app:lan": "node tools/lan-test/start.mjs",
     "app:test": "node tools/run-tests.mjs app",
     "icon": "node tools/make-icon.mjs",
     "dist": "pnpm build && node tools/make-icon.mjs && electron-builder",

@@ -241,6 +241,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   is ORDERED (a `cut` marker over the relay; direct traffic is held until it lands), because a
   direct message overtakes a relayed one and the host counts commands. Do not make the lane
   unreliable while a snapshot still carries one-shot EVENTS (fx, notices, felled trees).
+- **Testing multiplayer alone:** `pnpm app:lan [ping ms]` (after `pnpm build`) opens two small windows
+  of the desktop app side by side with simulated ping, LAN only, each with a memory limit and a data
+  folder of its own ([`docs/multiplayer.md`](docs/multiplayer.md) "Two windows on one machine").
+  Leave a match running past two minutes: what accumulates does not show in the first one.
 - **Online event log:** read [`docs/multiplayer.md`](docs/multiplayer.md) "The event log" before
   touching `server/eventLog.mjs`, a relay `this.log(...)` line or `LanLobby.report`. The deployed
   relays write every room, join, drop, crash and client report as one JSON line to stdout

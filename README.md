@@ -34,6 +34,7 @@ From source:
 pnpm install
 pnpm dev     # http://localhost:5173
 pnpm app     # desktop app (after pnpm build)
+pnpm app:lan # two small windows for testing LAN play, 100 ms of simulated ping (after pnpm build)
 pnpm test    # every check; the data-backed suites skip without an install
 ```
 

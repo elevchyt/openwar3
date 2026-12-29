@@ -41,6 +41,8 @@ Warcraft III/
 .replays/
 .saves/
 .mapdata/
+# …and the two `pnpm app:lan` windows' data folders (tools/lan-test/start.mjs).
+.lan-test/
 release/
 build/
 .cdn-cache/

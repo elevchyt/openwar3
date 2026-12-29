@@ -346,6 +346,30 @@ when the LAN screen opens — long after the beacon found whoever was already ru
 subscription on its own leaves a machine that had been there the whole time unmentioned until it
 quits and comes back, so `onServersFound` asks as well as subscribing.
 
+### Two windows on one machine
+
+`pnpm app:lan` (after a `pnpm build`) opens two small desktop-app windows side by side, players 1
+and 2, for testing multiplayer alone ([`tools/lan-test/`](../tools/lan-test/start.mjs)). Host in
+one, join from the other: the beacon has already put the game on its list. They are the real shell,
+with five things done to them:
+
+- **Simulated ping**, 100 ms unless told (`pnpm app:lan 250`, `0` for none). Each side holds back
+  what it SENDS by half of it, in order, on the direct link and the relay alike. The strip at the
+  bottom left of a match shows the measured result.
+- **LAN only.** The OpenWar3 servers do not resolve there, so a test game is never listed to players.
+- **A memory limit**, 5 GB a window (`--memory=8`): past it that window is closed and says so.
+- **Data folders of their own**, `.lan-test/player1` and `player2` (git-ignored; delete to reset).
+  Team-coloured health bars and Grid hotkeys are set again on every launch.
+- **One is heard at a time**, the one in front.
+
+`--debug-port=9700` puts DevTools on 9701 and 9702, and any other flag goes to Electron:
+`--ozone-platform=headless --mute-audio` is the pair with nothing on the screen.
+
+Its first use found a server nobody can reach being dialled TWICE as often every four seconds: a
+refused socket ends in an error AND a close, and `LanLobby.dial` answered both with a retry. With no
+internet that took all of a machine's memory in a minute and a half. One dial leaves one retry, and
+`WebSocketTransport` reports a loss only of a connection that was made (`lobby-test.cjs`).
+
 ### Direct links (WebRTC)
 
 Over the OpenWar3 server every message hairpinned: player → Amsterdam → host → Amsterdam →
