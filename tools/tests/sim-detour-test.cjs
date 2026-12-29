@@ -771,7 +771,7 @@ console.log("a wave re-issued every pass still gets past the treeline");
 
 // A unit RALLIED past a treeline waits its turn for the detour; it does not race for it.
 //
-// A trained unit is ordered to its rally point exactly once (mapViewer's applyRally, the moment
+// A trained unit is ordered to its rally point exactly once (SimWorld.sendToRally, the moment
 // it exists) and nothing ever re-states it. The escalated search serves one unit at a time, and
 // the slot went to whoever asked at the step it came free — so with a jam anywhere on the map
 // (soldiers ordered onto a spot ringed in by bodies: licensed by the terrain, re-asking from the

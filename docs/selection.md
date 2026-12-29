@@ -175,6 +175,29 @@ focused (Tab / Shift+Tab, or a click on a grid icon). Ctrl bends both halves of 
 
 ---
 
+## Rally points
+
+A building's rally is a ROUTE of one or more flags (`RallyPoint`, `rallyLegs` in
+[`src/sim/world.ts`](../src/sim/world.ts)). A plain click takes the route down and plants one flag;
+a SHIFT-click plants one more behind those standing. Every way in goes through
+`RtsController.plantRally`: a right-click in the world or on the minimap, the Set Rally Point
+button (which shift keeps armed) and a right-click on a hero's portrait.
+
+- **The way out is the FIRST flag's.** A unit comes out at the corner of the building nearest it
+  (`rallyAim`, `trainSpawnSpot`), then walks to the rest in the order they were planted. With no
+  flag, or one on the building itself, it comes out at the default corner and stands there.
+- **A flag goes on a THING, not under it**: a unit, a tree, a Gold Mine, or a building, ours and
+  anybody's. The reticle below says the same of the real client: Set Rally Point tints over "our
+  unit, our building, Gold Mine". The flag stands at a building's own `Overhead Ref`
+  (`overheadOf`), whatever part of it was clicked, and what is trained walks up to the nearest side.
+- **Only the LAST flag is worked.** A worker mines or chops at the end of the route and passes a
+  mine or tree in the middle of it. A unit in the middle is caught up with and then left. A target
+  that died leaves its last spot. (Which flag is worked is OURS: nothing we have shows it.)
+- The route crosses the wire to its owner's side alone, and `tools/tests/sim-rally-queue-test.cjs`
+  walks it.
+
+---
+
 ## The armed reticle's colour
 
 The reticle an armed order wears says **whether this order may take what is under it**, and not

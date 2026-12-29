@@ -62,7 +62,7 @@ import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
 import { AURA_BUFFS, CHILL_BUFFS, PHASE_SHIFT_GROUP } from "../sim/spells";
-import { REINCARNATION_BODY, moveDomain } from "../sim/world";
+import { REINCARNATION_BODY, moveDomain, rallyLegs, type RallyLeg } from "../sim/world";
 import { resolveTipRefs } from "../data/tipRefs";
 import { disabledIconPath } from "../data/commandStrings";
 import { observePlayer, type ObserverPlayerView } from "./observerView";
@@ -162,6 +162,8 @@ export interface Instance {
     /** The model's own click volumes. Optional because a placed doodad body we have only
      *  borrowed, or a stub in a test, need not carry any. */
     collisionShapes?: ArrayLike<CollisionShapeNode>;
+    /** Its attachment points ("Overhead Ref", …) and where each stands at rest, in model units. */
+    attachments?: ArrayLike<{ name: string; pivot?: ArrayLike<number> }>;
     /** The skeleton in HIERARCHY order — what `SetUnitLookAt` matches a bone name against. */
     sortedGenericObjects?: ArrayLike<{ name: string }>;
   };
@@ -783,10 +785,12 @@ const FLASH_YELLOW: [number, number, number] = [1, 0.88, 0.2];
 // as aggressively red — matches the accentuated enemy hover/selection ring tint.
 const FLASH_RED: [number, number, number] = [1, 0.08, 0.05];
 const TREE_FLAG_HEIGHT = 180; // lift a queue flag to a tree's canopy top
-/** How far a rally flag is lifted when it is planted ON a building or a gold mine. Flat on
- *  the terrain the flag stands inside the model and is invisible from most camera angles;
- *  this clears the base without turning the flag into a landmark of its own. */
+/** A rally flag planted on a BUILDING stands on top of it, at the model's own "Overhead Ref"
+ *  (overheadOf). This is the height for a model that has none, or is not drawn yet. OURS. */
 const RALLY_TARGET_LIFT = 110;
+/** …and on a bare GOLD MINE, which has no entry to ask: `Buildings\Other\GoldMine\GoldMine.mdx`
+ *  puts its "Overhead Ref" 157 above the ground. */
+const MINE_FLAG_HEIGHT = 157;
 /** A rally flag planted on a UNIT stands at its head (rallyLift / headHeight). OURS: no file
  *  places the flag, so these only bound the model-extent reading to something sane. */
 const RALLY_HEAD_FRACTION = 0.85;
@@ -4588,8 +4592,8 @@ export class RtsController {
    *     is the whole reason to aim at the button rather than hunt for the body, which may be
    *     off screen — the case the gesture exists for.
    *
-   * `queued` is shift, as it is for a world order. A rally is never queued (there is only ever
-   * one rally point), so it ignores it. Returns false when neither meaning applies — a dead
+   * `queued` is shift, as it is for a world order: a follow waits its turn, a rally flag goes up
+   * behind the ones already there. Returns false when neither meaning applies — a dead
    * slot, an empty selection, a selection of somebody else's units.
    */
   rightClickHero(index: number, queued = false): boolean {
@@ -4602,14 +4606,7 @@ export class RtsController {
     const heroId = hero.id;
     if (this.pickShopBuyer(heroId)) return true; // a SHOP selected: this hero buys there
     if (this.primary !== null && this.sim.acceptsRally(this.primary)) {
-      let any = false;
-      for (const id of this.orderees) {
-        if (this.execute(this.localPlayer, { c: "rally", unitId: id, x: hero.x, y: hero.y, kind: "unit", targetId: heroId })) any = true;
-      }
-      if (!any) return false;
-      this.rallyFeedback({ x: hero.x, y: hero.y, kind: "unit", targetId: heroId });
-      this.sounds?.playUi("RallyPointPlace");
-      return true;
+      return this.plantRally({ x: hero.x, y: hero.y, kind: "unit", targetId: heroId }, queued);
     }
     // Follow, the world click's own order.
     const followers = [...this.orderees].filter((id) => id !== heroId);
@@ -8599,11 +8596,12 @@ export class RtsController {
    * the first target like an unmodified click, so a shift-attack was indistinguishable from a
    * plain one and there was no way to queue a second.
    *
-   * Only orders that GO ON A QUEUE are on this list. A rally point, a minimap signal, a shop's
-   * purchaser, a cargo pick, Unload All and an aimed item are each one-of-a-kind acts the sim
-   * never queues, so holding shift over one must still spend it.
+   * Only orders that GO ON A QUEUE are on this list, a rally point among them (each shift-click
+   * is one more flag — SimWorld.setRally). A minimap signal, a shop's purchaser, a cargo pick,
+   * Unload All and an aimed item are each one-of-a-kind acts the sim never queues, so holding
+   * shift over one must still spend it.
    */
-  private static readonly REARM_ON_SHIFT = new Set(["move", "attack", "attackground", "patrol", "repair", "harvest"]);
+  private static readonly REARM_ON_SHIFT = new Set(["move", "attack", "attackground", "patrol", "repair", "harvest", "rally"]);
 
   /**
    * The command a shift-click (in the world or on the minimap) put back after spending it, or
@@ -8984,13 +8982,7 @@ export class RtsController {
     if (mode !== "rally") this.ack(mode === "attack"); // rally is a building order — no unit voice
     if (mode === "rally") {
       const r = this.resolveRally(cssX, cssY);
-      if (r) {
-        for (const id of this.orderees) {
-          this.execute(this.localPlayer, { c: "rally", unitId: id, x: r.x, y: r.y, kind: r.kind, targetId: r.targetId });
-        }
-        this.rallyFeedback(r);
-        this.sounds?.playUi("RallyPointPlace");
-      }
+      if (r) this.plantRally(r, queued);
       return true;
     }
     if (mode === "unload") {
@@ -9145,11 +9137,12 @@ export class RtsController {
     }
     if (mode === "rally") {
       this.orderMode = null;
-      for (const id of this.orderees) {
-        this.execute(this.localPlayer, { c: "rally", unitId: id, x: wx, y: wy, kind: "point", targetId: 0 });
+      this.plantRally({ x: wx, y: wy, kind: "point", targetId: 0 }, queued);
+      if (queued) { // armed for the next flag, as below
+        this.orderMode = mode;
+        this.shiftRearmed = mode;
+        return "ignored";
       }
-      this.rallyFeedback({ x: wx, y: wy, kind: "point", targetId: 0 });
-      this.sounds?.playUi("RallyPointPlace");
       return "ordered";
     }
     if (mode) {
@@ -9169,6 +9162,11 @@ export class RtsController {
       return "ordered";
     }
     if (!right) return "none"; // plain left-click: the HUD pans the camera
+    // A building that rallies: the right-click is its flag here too, as it is in the world (moveAt).
+    if (this.primary !== null && this.sim.acceptsRally(this.primary)) {
+      this.plantRally({ x: wx, y: wy, kind: "point", targetId: 0 }, queued);
+      return "ordered";
+    }
     // Right-click with no armed order — the minimap's default (smart) command. With no unit
     // to pick, the only sensible reading of a bare point is "go there" (WC3).
     this.ack(false);
@@ -10873,27 +10871,35 @@ export class RtsController {
     return { seq: work, frame: iv ? iv[0] : 0 };
   }
 
-  /** Rally point of the primary selected UNIT-PRODUCING building (for the rally
-   *  flag), or null. Towers/farms/etc. don't produce units, so no rally. */
-  selectedRally(): { x: number; y: number; z: number; owner: number } | null {
-    if (this.primary === null) return null;
+  /** The rally flags of the primary selected UNIT-PRODUCING building, first to last: one, or one
+   *  more for each that was shift-queued behind it. Towers/farms/etc. don't produce units, so
+   *  they have none; nor has an uprooted Ancient, nor a building nobody has planted one for —
+   *  WC3 shows no flag until you set one. */
+  rallyFlags(): Array<{ x: number; y: number; z: number; owner: number }> {
+    if (this.primary === null) return [];
     const bu = this.sim.units.get(this.primary);
-    if (!bu) return null;
     const b = this.sim.rallyOf(this.primary); // a building's, or a Pocket Factory's own
-    if (!b || !this.sim.acceptsRally(this.primary)) return null; // …and an uprooted Ancient has none
-    if (b.rallyKind === "none") return null; // nothing planted yet — WC3 shows no flag until you set one
+    if (!bu || !b || !this.sim.acceptsRally(this.primary)) return [];
+    return rallyLegs(b).map((leg) => ({ ...this.rallyFlagAt(leg), owner: bu.owner }));
+  }
+
+  /** Where one rally flag is drawn. */
+  private rallyFlagAt(leg: RallyLeg): { x: number; y: number; z: number } {
     // For a mine/tree/unit rally, put the flag on the live target (a followed
     // unit may have moved); fall back to the stored point if it's gone.
-    let x = b.rallyX;
-    let y = b.rallyY;
-    if (b.rallyKind === "unit") {
-      const t = this.sim.units.get(b.rallyTargetId);
+    let { x, y } = leg;
+    if (leg.kind === "unit") {
+      const t = this.sim.units.get(leg.targetId);
+      const e = this.byId.get(leg.targetId);
+      if (t) { x = this.drawnX(t); y = this.drawnY(t); }
+      const top = t?.building && e ? this.overheadOf(e, t) : null;
+      // From the ground under the BUILDING, not under the point its top leans out over.
+      if (top) return { x: x + top[0], y: y + top[1], z: this.groundOrDeck(x, y) + top[2] };
+    } else if (leg.kind === "tree") {
+      const t = this.sim.trees.get(leg.targetId);
       if (t) { x = t.x; y = t.y; }
-    } else if (b.rallyKind === "tree") {
-      const t = this.sim.trees.get(b.rallyTargetId);
-      if (t) { x = t.x; y = t.y; }
-    } else if (b.rallyKind === "mine") {
-      const m = this.sim.mines.get(b.rallyTargetId);
+    } else if (leg.kind === "mine") {
+      const m = this.sim.mines.get(leg.targetId);
       if (m) { x = m.x; y = m.y; }
     }
     // The flag carries a team-colour slot (the rally-flag models' texture replaceableId 1 —
@@ -10904,18 +10910,41 @@ export class RtsController {
     // …and it is LIFTED when it is planted ON something. A flag stands on the ground, which
     // is the right answer for a point rally and the wrong one for a target: on a tree it is
     // inside the trunk, on a building inside the wall, and from most camera angles it is not
-    // there at all. See rallyLift for how far — enough to clear the base, not enough to
-    // become a landmark of its own.
-    return { x, y, z: this.groundOrDeck(x, y) + this.rallyLift(b.rallyKind, b.rallyTargetId), owner: bu.owner };
+    // there at all. See rallyLift for how far.
+    return { x, y, z: this.groundOrDeck(x, y) + this.rallyLift(leg.kind, leg.targetId) };
+  }
+
+  /** Where a building's own "Overhead Ref" stands, in world units off its base: the point the
+   *  game hangs an overhead effect from, which every stock building names just over its roof (a
+   *  Farm's at 149, a Town Hall's at 352, a Necropolis's at 478). The model at REST and at its
+   *  full size, so a flag there does not ride the building's animation or its construction. A
+   *  two-form model has a second one for its other form ("Overhead Alternate Ref"). Null for a
+   *  model with none. */
+  private overheadOf(e: Entry, u: SimUnit): [number, number, number] | null {
+    let best: ArrayLike<number> | undefined;
+    for (const a of Array.from(e.unit.instance.model.attachments ?? [])) {
+      if (!a.pivot || !/^overhead\b/i.test(a.name)) continue;
+      const alternate = /\balternate\b/i.test(a.name);
+      if (!best || alternate === !!u.altModel) best = a.pivot;
+    }
+    if (!best) return null;
+    const s = e.baseScale || 1;
+    const c = Math.cos(u.bodyFacing), n = Math.sin(u.bodyFacing);
+    return [(best[0] * c - best[1] * n) * s, (best[0] * n + best[1] * c) * s, best[2] * s];
   }
 
   /** How far a rally flag stands off the ground, by what it was planted on. A plain point
    *  rally is flat on the terrain, as it should be; everything else is a flag ON a thing.
-   *  A tree gets the canopy lift its queue flag already uses, so the two agree; a mine or a
-   *  building gets a shorter one that clears the base without floating. */
+   *  A tree gets the canopy lift its queue flag already uses, so the two agree; a mine its own
+   *  roof, or that of the building raised over it. */
   private rallyLift(kind: RallyKind, targetId: number): number {
     if (kind === "tree") return TREE_FLAG_HEIGHT;
-    if (kind === "mine") return RALLY_TARGET_LIFT;
+    if (kind === "mine") {
+      const cover = this.sim.mines.get(targetId)?.entangledBy ?? 0;
+      const u = this.sim.units.get(cover);
+      const e = this.byId.get(cover);
+      return (u && e && this.overheadOf(e, u)?.[2]) || MINE_FLAG_HEIGHT;
+    }
     if (kind !== "unit") return 0;
     const t = this.sim.units.get(targetId);
     if (!t) return 0;
@@ -10981,6 +11010,7 @@ export class RtsController {
       case "sellitem":
       case "giveitem":
       case "returnresources":
+      case "rally": // (a newborn on its way round its building's flags: they are the building's to show)
         return null; // none of these has a destination/target to draw a marker for — the
         // depot a Return Goods walks to is picked at the moment it runs, not at the click
       case "attack":
@@ -12550,7 +12580,7 @@ export class RtsController {
     if (this.primary !== null && this.sim.acceptsRally(this.primary)) {
       const g = this.groundPoint(cssX, cssY);
       const mine = g ? this.minePickAt(g[0], g[1], 320).mine : null;
-      if (mine) {
+      if (mine && !queued) { // (shift is one more flag)
         let any = false;
         for (const id of this.orderees) {
           const t = this.sim.units.get(id);
@@ -12563,13 +12593,7 @@ export class RtsController {
         }
       }
       const r = this.resolveRally(cssX, cssY);
-      if (r) {
-        for (const id of this.orderees) {
-          this.execute(this.localPlayer, { c: "rally", unitId: id, x: r.x, y: r.y, kind: r.kind, targetId: r.targetId });
-        }
-        this.rallyFeedback(r);
-        this.sounds?.playUi("RallyPointPlace");
-      }
+      if (r) this.plantRally(r, queued);
       return;
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
@@ -13041,13 +13065,25 @@ export class RtsController {
     this.refuseAttackTarget(picked); // "Target is outside range." — the tower cannot come to it
   }
 
-  /** Resolve where a rally right-click points: a unit under the cursor (follow),
-   *  a gold mine or tree (produced workers harvest it), else a ground point. */
+  /** Plant a rally flag with every selected building that takes one, `queued` behind the flags it
+   *  has already (shift). Answers whether anybody took it. */
+  private plantRally(r: { x: number; y: number; kind: RallyKind; targetId: number }, queued: boolean): boolean {
+    let any = false;
+    for (const id of this.orderees) {
+      if (this.execute(this.localPlayer, { c: "rally", unitId: id, x: r.x, y: r.y, kind: r.kind, targetId: r.targetId, queued })) any = true;
+    }
+    if (!any) return false;
+    this.rallyFeedback(r);
+    this.sounds?.playUi("RallyPointPlace");
+    return true;
+  }
+
+  /** Resolve where a rally right-click points: a unit or a building under the cursor (followed,
+   *  walked up to), a gold mine or tree (produced workers harvest it), else a ground point. */
   private resolveRally(cssX: number, cssY: number): { x: number; y: number; kind: RallyKind; targetId: number } | null {
     const picked = this.pickAt(cssX, cssY);
     if (picked !== null) {
       const t = this.sim.units.get(picked);
-      if (t && !t.building) return { x: t.x, y: t.y, kind: "unit", targetId: picked };
       // A Haunted or Entangled Gold Mine IS the mine it stands on (minePickAt), so a flag
       // planted on the building is a flag on the gold — finished or still rising, since a
       // worker rallied onto a rising one walks over and waits for it (issueGoldWork).
@@ -13055,11 +13091,16 @@ export class RtsController {
       if (covered && covered.entangledBy === picked && this.rallyCanHarvest("gold")) {
         return { x: covered.x, y: covered.y, kind: "mine", targetId: covered.id };
       }
+      // A BUILDING is rallied ON as a unit is, not at the ground under the cursor: the flag stands
+      // on top of it and what is trained walks up to its nearest side. (The real client's Set Rally
+      // Point reticle tints over a building as over a unit: docs/selection.md, "reticle's colour".)
+      if (t) return { x: t.x, y: t.y, kind: "unit", targetId: picked };
     }
     const hit = this.groundPoint(cssX, cssY);
     if (!hit) return null;
     const mine = this.mineAt(hit[0], hit[1], 320);
-    if (mine && this.rallyCanHarvest("gold")) return { x: mine.x, y: mine.y, kind: "mine", targetId: mine.id };
+    // A mine is a building too, so it takes the flag whoever is trained here; only a worker works it.
+    if (mine) return { x: mine.x, y: mine.y, kind: "mine", targetId: mine.id };
     const treeHit = this.treePickPoint() ?? hit; // raised plane → clicking up the tree still hits
     const tree = this.sim.nearestTree(treeHit[0], treeHit[1], 140);
     if (tree && this.rallyCanHarvest("lumber")) return { x: tree.x, y: tree.y, kind: "tree", targetId: tree.id };
@@ -13070,8 +13111,10 @@ export class RtsController {
    * May the building whose rally point is being set aim it at a RESOURCE — a tree, a gold
    * mine — at all?
    *
-   * Only if something it trains could work one. A smart rally is a standing harvest order
-   * handed to whoever comes out (applyRally), so a building that produces nobody who can
+   * Only if something it trains could work one. (Of a mine this now decides only whether a
+   * building raised OVER it is rallied to as gold or as the building it is — resolveRally.) A
+   * smart rally is a standing harvest order
+   * handed to whoever comes out (SimWorld.sendToRally), so a building that produces nobody who can
    * take it has no business accepting the click: the flag would sit on a tree promising
    * something, and every unit trained under it would walk over and stand there.
    *

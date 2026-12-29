@@ -92,7 +92,7 @@ const SHAPES: { [C in Command as C["c"]]: ShapeOf<C, "c"> } = {
   giveitem: { unitId: "id", slot: "int", targetId: "id" },
   shopbuyer: { shopId: "id", unitId: "id" },
   autocast: { unitId: "id", code: "str", arm: "bool?" },
-  rally: { unitId: "id", x: "num", y: "num", kind: "rally", targetId: "id" },
+  rally: { unitId: "id", x: "num", y: "num", kind: "rally", targetId: "id", queued: "bool?" },
   swapitem: { unitId: "id", from: "int", to: "int" },
   learnskill: { unitId: "id", abilityId: "str" },
   repair: { unitId: "id", buildingId: "id", queued: "bool" },
@@ -122,7 +122,7 @@ const RALLY_KINDS: ReadonlySet<string> = new Set(["none", "point", "mine", "tree
  * `build` and `repair` COMMANDS are how a client asks for both, and the authority builds these
  * orders itself. ORDER_SHAPES leaves both out, and with them the kinds only the SIM writes into a
  * queue (SimWorld.keepOrder): `useitem`, `garrison`, `getitem`, `sellitem` and `giveitem` are
- * commands of their own on the wire. So is the mark `held` on any order: a client gives the order,
+ * commands of their own on the wire, and `rally` is a flag of the route a unit was born onto. So is the mark `held` on any order: a client gives the order,
  * and the host keeps it for after the cast.
  */
 
@@ -136,7 +136,7 @@ const isId = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >
  *  "attackmove", x: "a" }` or one with no coordinates at all put a string and NaN into the
  *  authoritative sim, and a kind nobody knows sat in the unit's queue. Ids are "int" and not
  *  "id": a node or a body the sim does not know is refused where it is looked up. */
-const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" | "useitem" | "garrison" | "getitem" | "sellitem" | "giveitem" }> as O["kind"]]: ShapeOf<O, "kind" | "held"> } = {
+const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" | "useitem" | "garrison" | "getitem" | "sellitem" | "giveitem" | "rally" }> as O["kind"]]: ShapeOf<O, "kind" | "held"> } = {
   move: { x: "num", y: "num", targetId: "int?" },
   attackmove: { x: "num", y: "num" },
   patrol: { x: "num", y: "num" },

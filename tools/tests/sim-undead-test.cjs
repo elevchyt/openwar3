@@ -329,7 +329,7 @@ console.log("A worker RALLIED at a Haunted Gold Mine mines it (a ring is not a c
   world.add(base({ id: 50, typeId: "ugol", x: 4000, y: 4000, hp: 950, maxHp: 950, speed: 0, radius: 128, isBuilding: true, name: "Haunted Gold Mine" }), BUILT(4000, 4000));
   world.attachEntangled(50, mine.id, 0);
   world.add(acolyte(60, 4000 + 600, 4000));
-  // The rally path (renderer `applyRally`) comes through here, and it used to answer a
+  // The rally path (`sendToRally`) comes through here, and it used to answer a
   // building-over-a-mine with `issueGarrison` whatever kind of building it was — which a
   // Haunted Gold Mine, having no hold, refuses. The Acolyte then walked to a flag and stood.
   check("the rally order is taken", world.issueGoldWork(60, mine.id));

@@ -57,8 +57,9 @@ export type Command =
   /** Flip an ability's autocast. Not a unit order — see above. `arm` is a COMPUTER's: switch it
    *  ON and leave the unit's other autocasts as they are (SimWorld.armAutocast). */
   | { c: "autocast"; unitId: number; code: string; arm?: boolean }
-  /** Set a production building's rally point (a point, or a unit/mine to rally onto). */
-  | { c: "rally"; unitId: number; x: number; y: number; kind: RallyKind; targetId: number }
+  /** Set a production building's rally point (a point, or a unit, building, mine or tree to rally
+   *  onto). `queued`: one more flag behind those already standing (SimWorld.setRally). */
+  | { c: "rally"; unitId: number; x: number; y: number; kind: RallyKind; targetId: number; queued?: boolean }
   /** Rearrange a unit's own inventory. Not an order — nothing is performed, two slots swap. */
   | { c: "swapitem"; unitId: number; from: number; to: number }
   /** Spend a hero skill point. Not an order either — it mutates the hero, not its behaviour. */

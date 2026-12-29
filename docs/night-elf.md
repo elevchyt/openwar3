@@ -297,7 +297,7 @@ While the roots are on it the mine is closed to *everyone*: a night elf cannot c
 own entangled mine and an enemy peasant cannot mine it at all without knocking the roots down.
 
 **"Go work that mine" is one order and two different jobs.** Rallying the Tree of Life onto its
-own mine is the standard night elf opening, and the caller that carries it out (`applyRally`)
+own mine is the standard night elf opening, and the caller that carries it out (`SimWorld.sendToRally`)
 does not know whose worker it is holding. `issueHarvest` refuses an entangled mine on purpose —
 correctly, twice over: there is no shaft, and a wisp has no pick — so a rally that asked for a
 harvest got a refusal and fell through to a plain *move*, and every new wisp walked to the rock

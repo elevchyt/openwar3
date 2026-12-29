@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -2314,7 +2314,8 @@ export class MapViewerScene {
   private lightning: LightningOverlay | null = null;
   /** The engine ids a script's `lightning` handles carry (docs/map-compatibility.md pass 10). */
   private nextScriptBoltId = 1;
-  private rallyFlag: SpawnInstance | null = null; // shown at the selected building's rally
+  private rallyFlagModel: SpawnModel | null = null; // shown at the selected building's rally, pooled below
+  private rallyFlags: SpawnInstance[] = []; // pool: one per flag of its route
   private queueFlagModel: SpawnModel | null = null; // the (smaller) waypoint flag, pooled below
   private queueFlags: SpawnInstance[] = []; // pool: small flags at queued-order positions
   private selectBoxEl: HTMLDivElement | null = null;
@@ -2715,7 +2716,8 @@ export class MapViewerScene {
     this.rts = null;
     this.dayNight = null;
     this.lastMarkerScanCount = -1;
-    this.rallyFlag = null;
+    this.rallyFlagModel = null;
+    this.rallyFlags = [];
     this.queueFlagModel = null;
     this.queueFlags = [];
 
@@ -9427,35 +9429,6 @@ export class MapViewerScene {
     return this.meleeTeams.get(owner) ?? (owner >= 0 ? this.mapScript?.interp.rt.ensurePlayer(owner).team : undefined) ?? owner;
   }
 
-  /** Send a freshly-produced unit to its building's rally target: harvest a
-   *  rallied mine/tree (workers only), follow a rallied unit, or move to a plain
-   *  point. A worker rallied to a tree since FELLED chops the nearest one left standing.
-   *  Otherwise falls back to the stored point when a smart target is gone (mine mined
-   *  out, unit dead — WC3's "last spot"). */
-  private applyRally(simId: number, rally: { kind: RallyKind; targetId: number; x: number; y: number }): void {
-    const world = this.rts?.simWorld;
-    if (!world) return;
-    // No flag has been planted — the unit stays where it came out. WC3 gives a building no
-    // default rally point, so this is the ordinary case, not an edge one.
-    if (rally.kind === "none") return;
-    const u = world.units.get(simId);
-    if (!u) return;
-    if (rally.kind === "mine" && u.worker?.gold && world.mines.has(rally.targetId)) {
-      // issueGoldWork, not issueHarvest: an ENTANGLED mine is not mined, it is MANNED, and a
-      // wisp rallied at one climbs inside it (see issueGoldWork). Rallied at a bare mine a
-      // wisp has no pick and falls through to the move below, as it should.
-      if (world.issueGoldWork(simId, rally.targetId)) return;
-    } else if (rally.kind === "tree" && u.worker?.lumber) {
-      if (world.trees.has(rally.targetId) ? world.issueHarvest(simId, "lumber", rally.targetId) : world.issueHarvestNear(simId, rally.x, rally.y)) return;
-    } else if (rally.kind === "unit") {
-      const t = world.units.get(rally.targetId);
-      // Follow the rallied unit rather than moving to its frozen spawn-time spot,
-      // so the new unit trails the leader as it moves (issue #32).
-      if (t) { world.issueFollow(simId, rally.targetId); return; }
-    }
-    world.issueMove(simId, rally.x, rally.y);
-  }
-
   // --- selection circles (flat ground models) -------------------------------
 
   private async loadSelectionCircles(): Promise<void> {
@@ -9474,7 +9447,7 @@ export class MapViewerScene {
     // the game itself keeps that mapping — `[Orc] RallyIndicatorDst=…\OrcRallyFlag.mdl`,
     // `WaypointIndicator=…\OrcWaypointFlag.mdl` — so they resolve through the same skin
     // table (the LOCAL player's race) that dresses the console and the rally button icon.
-    this.rallyFlag = await this.spawnFlag(this.skinModel("RallyIndicatorDst"));
+    this.rallyFlagModel = ((await this.viewer.load(this.skinModel("RallyIndicatorDst"), this.solver)) as SpawnModel | undefined) ?? null;
     this.queueFlagModel = ((await this.viewer.load(this.skinModel("WaypointIndicator"), this.solver)) as SpawnModel | undefined) ?? null;
   }
 
@@ -9485,37 +9458,32 @@ export class MapViewerScene {
     return this.skinPath(key).replace(/\.mdl$/i, ".mdx");
   }
 
-  /** Load a flag model and put one hidden, looping instance of it in the world. */
-  private async spawnFlag(path: string): Promise<SpawnInstance | null> {
-    const model = (await this.viewer.load(path, this.solver)) as SpawnModel | undefined;
-    const map = this.viewer.map;
-    if (!model || !map) return null;
-    const inst = model.addInstance();
-    inst.setScene(map.worldScene);
-    // Play the waving clip by NAME: the human flags carry a Birth clip at index 0 and Stand
-    // at 1, the other three races ship Stand alone — so a hard-coded 0 loops the human
-    // flag's pop-in forever and waves for everyone else.
-    inst.setSequence(Math.max(0, this.seqIndex(inst, /^stand/i)));
-    inst.setSequenceLoopMode(2); // loop always
-    inst.hide();
-    return inst;
-  }
-
-  /** Get (or lazily create) the i-th small queue flag — one per queued order of the current
-   *  selection. This is its own model (WaypointFlag), natively about half the rally flag's
-   *  height, rather than the rally flag scaled down. */
-  private queueFlag(i: number): SpawnInstance | null {
+  /** Show a flag of `model` at each of `at`, out of `pool`, and hide what is left of the pool. The
+   *  waypoint flag is its own model, natively about half the rally flag's height, rather than the
+   *  rally flag scaled down. */
+  private showFlags(model: SpawnModel | null, pool: SpawnInstance[], at: ReadonlyArray<{ x: number; y: number; z: number; owner: number }>): void {
     const scene = this.viewer.map?.worldScene;
-    if (!this.queueFlagModel || !scene) return null;
-    while (this.queueFlags.length <= i) {
-      const inst = this.queueFlagModel.addInstance();
+    const n = model && scene ? at.length : 0;
+    while (model && scene && pool.length < n) {
+      const inst = model.addInstance();
       inst.setScene(scene);
+      // Play the waving clip by NAME: the human flags carry a Birth clip at index 0 and Stand
+      // at 1, the other three races ship Stand alone — so a hard-coded 0 loops the human
+      // flag's pop-in forever and waves for everyone else.
       inst.setSequence(Math.max(0, this.seqIndex(inst, /^stand/i)));
-      inst.setSequenceLoopMode(2); // loop the waving clip
+      inst.setSequenceLoopMode(2); // loop always
       inst.hide();
-      this.queueFlags.push(inst);
+      pool.push(inst);
     }
-    return this.queueFlags[i];
+    for (let i = 0; i < n; i++) {
+      this.loc3[0] = at[i].x;
+      this.loc3[1] = at[i].y;
+      this.loc3[2] = at[i].z;
+      pool[i].setLocation(this.loc3);
+      pool[i].setTeamColor(this.rts?.unitColor(at[i].owner) ?? at[i].owner); // team-coloured (issue #86), pooled across owners
+      pool[i].show();
+    }
+    for (let i = n; i < pool.length; i++) pool[i].hide();
   }
 
   /** Spawn a converging-arrows marker for the newest move/attack-move order and
@@ -13467,33 +13435,10 @@ export class MapViewerScene {
     // a hover ring stays more discrete than the committed selection rings. Kept for a
     // single-target aim (the target indicator); dropped for a point-AoE aim.
     this.addRing("hover", aoeAiming ? null : (this.rts?.hoverRing() ?? null), null, true, live);
-    // Rally flag at the selected building's rally point.
-    if (this.rallyFlag) {
-      const rally = this.rts?.selectedRally() ?? null;
-      if (rally) {
-        this.loc3[0] = rally.x;
-        this.loc3[1] = rally.y;
-        this.loc3[2] = rally.z;
-        this.rallyFlag.setLocation(this.loc3);
-        this.rallyFlag.setTeamColor(this.rts?.unitColor(rally.owner) ?? rally.owner); // team-coloured (issue #86)
-        this.rallyFlag.show();
-      } else {
-        this.rallyFlag.hide();
-      }
-    }
-    // Small queue flags at each selected unit's shift-queued order positions.
-    const markers = this.rts?.queueMarkers() ?? [];
-    for (let i = 0; i < markers.length; i++) {
-      const inst = this.queueFlag(i);
-      if (!inst) break;
-      this.loc3[0] = markers[i].x;
-      this.loc3[1] = markers[i].y;
-      this.loc3[2] = markers[i].z;
-      inst.setLocation(this.loc3);
-      inst.setTeamColor(this.rts?.unitColor(markers[i].owner) ?? markers[i].owner); // pooled across owners
-      inst.show();
-    }
-    for (let i = markers.length; i < this.queueFlags.length; i++) this.queueFlags[i].hide();
+    // The selected building's rally flags, and the small waypoint flags at each selected unit's
+    // shift-queued order positions.
+    this.showFlags(this.rallyFlagModel, this.rallyFlags, this.rts?.rallyFlags() ?? []);
+    this.showFlags(this.queueFlagModel, this.queueFlags, this.rts?.queueMarkers() ?? []);
     this.updateAoeCircle();
     this.tickFlashCircles(dt, live);
     // Prune ring overlay entries that weren't repainted this frame.
@@ -20505,8 +20450,8 @@ export class MapViewerScene {
     for (const t of world.drainTrained()) {
       const d = this.registry.get(t.unitId);
       if (!d) continue;
-      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed, moveDomain(d.moveType));
-      const rally = { kind: t.rallyKind, targetId: t.rallyTargetId, x: t.rallyX, y: t.rallyY };
+      const [aimX, aimY] = world.rallyAim(t, t.buildingId); // of its FIRST flag, whatever comes after
+      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, aimX, aimY, d.collision || 16, claimed, moveDomain(d.moveType));
       // "unit ready" voice on completion — YOUR unit, like the research chime below: on a
       // LAN host this drain completes other players' trainings too (Phase G item 5).
       if (t.owner === this.localPlayer) {
@@ -20559,7 +20504,7 @@ export class MapViewerScene {
       // cosmetic — WTii's Unit Tester teleports every bought unit into an arena the moment it
       // enters the shop's region, and a unit still carrying a move order walked straight back
       // out of the arena and across the map to a rally flag it should never have had.
-      if (world.acceptsRally(buildingId)) this.applyRally(simId, rally);
+      if (world.acceptsRally(buildingId)) world.sendToRally(simId, t, buildingId);
       // EVENT_(PLAYER_)UNIT_TRAIN_FINISH (7.17) — raised HERE, not in the sim: the trained
       // unit is born in the renderer (the sim owns no models), and GetTrainedUnit must hand
       // the script the real unit. It fires on completion now, not a model-load later.
@@ -20679,10 +20624,7 @@ export class MapViewerScene {
         // ATTACK-moving there: [CmdRally]'s own words are "immediately attack move to the targeted
         // area", and a goblin with twelve seconds to live is nothing else.
         const r = su && s.rallyFrom ? world.rallyOf(s.rallyFrom) : null;
-        if (su && r) {
-          if (r.rallyKind === "point") world.issueAttackMove(simId, r.rallyX, r.rallyY);
-          else this.applyRally(simId, { kind: r.rallyKind, targetId: r.rallyTargetId, x: r.rallyX, y: r.rallyY });
-        }
+        if (su && r) world.sendToRally(simId, r, s.rallyFrom!, true);
         // …and a body split off a hurt one is as hurt (SummonRequest.hpFrac — Dismount).
         if (su && s.hpFrac !== undefined) su.hp = Math.max(1, su.maxHp * s.hpFrac);
       }

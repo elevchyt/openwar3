@@ -99,7 +99,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.immolation = s.immolation;
   u.asleep = s.asleep;
   u.nameOverride = s.nameOverride;
-  if (u.rally && s.rally) Object.assign(u.rally, s.rally);
+  if (u.rally && s.rally) Object.assign(u.rally, s.rally, { rallyNext: s.rally.rallyNext }); // absent clears it
 
   // Pose. `prev*` is rolled forward first so anything reading "where was it last frame"
   // sees the previous payload's position rather than garbage.
@@ -196,6 +196,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
     u.building.rallyY = s.building.rallyY;
     u.building.rallyKind = s.building.rallyKind as NonNullable<SimUnit["building"]>["rallyKind"];
     u.building.rallyTargetId = s.building.rallyTargetId;
+    u.building.rallyNext = s.building.rallyNext;
     writeStock(u, s.building.stock);
   } else if (s.building) {
     u.building = { ...s.building, stock: undefined, builderIds: [], goldCost: 0, lumberCost: 0 } as unknown as SimUnit["building"];

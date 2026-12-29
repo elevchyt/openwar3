@@ -48,6 +48,7 @@ const CASES = {
   "a queued order": [{ c: "order", unitId: 1, order: { kind: "move" }, queued: true }, (u) => { u.orderQueue.push({ kind: "move" }); }, (s) => s.orderQueue.length === 1],
   "a unit in training": [{ c: "train", buildingId: 1, unitId: "hpea" }, (u) => { u.building.queue.push({ kind: "unit" }); }, (s) => s.building.queue.length === 1],
   "a rally point": [{ c: "rally", unitId: 1 }, (u) => { u.building.rallyX = 700; u.building.rallyKind = "point"; }, (s) => s.building.rallyX === 700 && s.building.rallyKind === "point"],
+  "a queued rally flag": [{ c: "rally", unitId: 1, queued: true }, (u) => { u.building.rallyNext = [{ kind: "point", x: 5, y: 6, targetId: 0 }]; }, (s) => s.building.rallyNext?.length === 1],
   "a learned skill": [{ c: "learnskill", unitId: 1 }, (u) => { u.skillPoints--; u.abilities[0].level = 1; }, (s) => s.skillPoints === 0 && s.abilities[0].level === 1],
   "a spell's mana and cooldown": [{ c: "cast", unitId: 1 }, (u) => { u.mana = 10; u.abilities[0].cooldownLeft = 9; }, (s) => s.mana === 10 && s.abilities[0].cooldownLeft === 9],
   "a spell being cast": [{ c: "cast", unitId: 1 }, (u) => { u.pendingCast = { code: "AHwe" }; }, (s) => s.pendingCastCode === "AHwe"],

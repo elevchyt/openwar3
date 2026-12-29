@@ -191,6 +191,11 @@ console.log("field semantics the readers depend on");
     id: 9, typeId: "hkee", // a morph keeps the id and rewrites the type
     building: { constructionLeft: 5, buildTimeTotal: 140, queue: [{ kind: "unit", unitId: "hpea", timeLeft: 3, buildTime: 15 }], producesUnits: true, rallyX: 50, rallyY: 60, rallyKind: "point", rallyTargetId: 0 },
   }));
+  const flags = (rallyNext) => {
+    writeUnitSnapshot(u, payloadUnit({ id: 9, typeId: "hkee", building: { constructionLeft: 5, buildTimeTotal: 140, queue: [{ kind: "unit", unitId: "hpea", timeLeft: 3, buildTime: 15 }], producesUnits: true, rallyX: 50, rallyY: 60, rallyKind: "point", rallyTargetId: 0, ...(rallyNext ? { rallyNext } : {}) } }));
+    return u.building.rallyNext?.length ?? 0;
+  };
+  check("a rally route's queued flags land, and go when the host has none", [flags([{ kind: "point", x: 1, y: 2, targetId: 0 }]), flags()], [1, 0]);
   check("typeId follows a morph", u.typeId, "hkee");
   check("the building patch keeps def-derived fields the wire omits", [u.building.goldCost, u.building.builderIds], [385, [7]]);
   check("…while landing the carried ones", [u.building.constructionLeft, u.building.queue.length, u.building.rallyX], [5, 1, 50]);

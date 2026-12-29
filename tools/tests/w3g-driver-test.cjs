@@ -203,7 +203,7 @@ check("…and the driver is done", driver.done, true);
 
 // A hall's right-click on a building is its RALLY, resolved as rts.ts resolveRally does: on
 // an Entangled Gold Mine it is a flag on the GOLD (a Wisp trained to it climbs in), on any
-// other building it is a flag on the ground — never "follow the building".
+// other building it is a flag on that building.
 {
   given.length = 0;
   mine.entangledBy = 30;
@@ -212,7 +212,7 @@ check("…and the driver is done", driver.done, true);
   const d = new ReplayDriver(host, tl, new Map([[1, 0]]), null);
   now = 1;
   d.tick(0);
-  check("a rally on an entangled mine is a rally on its gold; on another building, on the ground", given.map((c) => [c.c, c.unitId, c.kind, c.targetId]), [["rally", 10, "mine", 500], ["rally", 10, "point", 0]]);
+  check("a rally on an entangled mine is a rally on its gold; on another building, on that building", given.map((c) => [c.c, c.unitId, c.kind, c.targetId]), [["rally", 10, "mine", 500], ["rally", 10, "unit", 15]]);
   mine.entangledBy = 0;
 }
 

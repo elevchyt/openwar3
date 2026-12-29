@@ -50,7 +50,7 @@ const UNIT: Record<keyof UnitSnapshot, Side> = {
 };
 
 const BUILDING: Record<keyof BuildingSnapshot, Side> = {
-  queue: "held", rallyX: "held", rallyY: "held", rallyKind: "held", rallyTargetId: "held", stock: "held",
+  queue: "held", rallyX: "held", rallyY: "held", rallyKind: "held", rallyTargetId: "held", rallyNext: "held", stock: "held",
   constructionLeft: "rules", buildTimeTotal: "rules", producesUnits: "rules", selfBuilds: "rules", stalled: "rules", spiked: "rules", mineId: "rules",
 };
 

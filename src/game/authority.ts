@@ -1253,8 +1253,7 @@ export class Authority {
         // not trusted to only ever rally rally-capable buildings.
         if (!this.manages(player, cmd.unitId)) return false;
         if (!this.sim.units.get(cmd.unitId)?.building?.producesUnits && !this.sim.acceptsRally(cmd.unitId)) return false;
-        this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId);
-        return true;
+        return this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId, cmd.queued);
       case "swapitem":
         if (!this.commands(player, cmd.unitId)) return false;
         this.sim.swapItems(cmd.unitId, cmd.from, cmd.to);

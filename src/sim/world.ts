@@ -1569,13 +1569,33 @@ export interface ItemBuild {
   buildTime: number;
 }
 
-/** Where a unit's products go: the four rally fields a building carries in its BuildingState, and
- *  that a rally-carrying UNIT carries on its own (SimUnit.rally). See RallyKind. */
+/** Where a unit's products go: the rally fields a building carries in its BuildingState, and
+ *  that a rally-carrying UNIT carries on its own (SimUnit.rally). See RallyKind.
+ *
+ *  The four plain fields are the FIRST flag — the one a unit comes out of the building facing,
+ *  and the only one a script can read (GetUnitRallyPoint). `rallyNext` is what was shift-queued
+ *  after it, in the order it was clicked; absent for nothing. The array is REPLACED whenever a
+ *  flag is added and never written into, so a completion or a snapshot may hold on to it. */
 export interface RallyPoint {
   rallyX: number;
   rallyY: number;
   rallyKind: RallyKind;
   rallyTargetId: number;
+  rallyNext?: RallyLeg[];
+}
+
+/** One flag of a rally route, as a value of its own. */
+export interface RallyLeg {
+  kind: RallyKind;
+  x: number;
+  y: number;
+  targetId: number;
+}
+
+/** A rally route as the list of its flags, first to last: empty for a building with none. */
+export function rallyLegs(r: RallyPoint): RallyLeg[] {
+  if (r.rallyKind === "none") return [];
+  return [{ kind: r.rallyKind, x: r.rallyX, y: r.rallyY, targetId: r.rallyTargetId }, ...(r.rallyNext ?? [])];
 }
 
 /** A FACTORY at work (SimUnit.factory): the Tinker's Pocket Factory and anything that carries
@@ -1633,6 +1653,7 @@ export interface BuildingState extends RallyPoint {
   rallyY: number;
   rallyKind: RallyKind; // how the rally target is interpreted (point/mine/tree/unit)
   rallyTargetId: number; // mine/tree/unit id for non-point rallies (0 for a point)
+  rallyNext?: RallyLeg[]; // the flags shift-queued behind that one (RallyPoint)
   /** TRAINS units → has a rally point. A tower or a farm has nothing to send anywhere, and
    *  neither — this is the part that is easy to get wrong — does a SHOP. `Trains` and
    *  `Sellunits` are two different fields and only the first one rallies: you cannot set a
@@ -1829,6 +1850,10 @@ export type QueuedOrder = (
   | { kind: "getitem"; itemId: number }
   | { kind: "sellitem"; itemId: number; shopId: number }
   | { kind: "giveitem"; itemId: number; targetId: number }
+  // A flag of the rally route a unit was BORN onto (SimWorld.sendToRally), resolved when its turn
+  // comes: what it stands on may have died, been felled or walked off by then. Never a player's
+  // own order, so no command can carry one.
+  | { kind: "rally"; leg: RallyLeg; last: boolean; attack: boolean }
 ) & {
   /** Not queued behind other orders but WAITING for its unit to be free: given while the unit was
    *  casting (keepCast, keepOrder) or could not act (holdCastWhileStunned). */
@@ -5821,7 +5846,7 @@ export class SimWorld {
    *  pressed twice lights two circles, it does not refresh one. */
   private itemReveals: ItemReveal[] = [];
   // Trained units ready to spawn: the renderer creates the model + sim unit.
-  private trainCompletions: Array<{ buildingId: number; unitId: string; owner: number; x: number; y: number; rallyX: number; rallyY: number; rallyKind: RallyKind; rallyTargetId: number; reviveOf?: number; tavern?: boolean }> = [];
+  private trainCompletions: Array<RallyPoint & { buildingId: number; unitId: string; owner: number; x: number; y: number; reviveOf?: number; tavern?: boolean }> = [];
   // Finished research (renderer plays the "upgrade complete" sound + refreshes the card).
   private researchCompletions: Array<{ buildingId: number; upgradeId: string; level: number; owner: number }> = [];
   // Head-of-queue jobs that just found no food to take (renderer shows the "Nofood" warning).
@@ -7792,7 +7817,7 @@ export class SimWorld {
   private completeTrain(u: SimUnit, b: RallyPoint, unitId: string, buyer?: number): void {
     const sold = buyer !== undefined && (u.neutralPassive || this.shopWaresOf(u.id).units.includes(unitId));
     const owner = sold ? buyer! : u.owner;
-    this.trainCompletions.push({ buildingId: u.id, unitId, owner, x: u.x, y: u.y, rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId });
+    this.trainCompletions.push({ buildingId: u.id, unitId, owner, x: u.x, y: u.y, rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId, rallyNext: b.rallyNext });
   }
 
   /**
@@ -7994,7 +8019,7 @@ export class SimWorld {
     const owner = u.neutralPassive && buyer !== undefined ? buyer : u.owner;
     this.trainCompletions.push({
       buildingId: u.id, unitId: f.typeId, owner, x: u.x, y: u.y,
-      rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId,
+      rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId, rallyNext: b.rallyNext,
       reviveOf: f.id, tavern: u.neutralPassive,
     });
   }
@@ -8249,17 +8274,83 @@ export class SimWorld {
     s.count++;
   }
 
-  /** Set a building's rally point. A plain point (kind "point") is a move
-   *  destination; a mine/tree/unit target makes produced units harvest it or
-   *  move to it (resolved in the renderer when each unit finishes). */
-  setRally(buildingId: number, x: number, y: number, kind: RallyKind = "point", targetId = 0): void {
+  /** Plant a building's rally flag. A plain point (kind "point") is a place to walk to; a
+   *  mine, a tree or a unit is worked, chopped or followed (sendToRally).
+   *
+   *  `queued` is a SHIFT-click: the flag goes up behind the ones already standing, and what the
+   *  building makes visits them in that order. With no flag up yet it is simply the first. A
+   *  plain click takes the whole route down and starts again. False when the route is full. */
+  setRally(buildingId: number, x: number, y: number, kind: RallyKind = "point", targetId = 0, queued = false): boolean {
     const b = this.rallyOf(buildingId);
-    if (b) {
-      b.rallyX = x;
-      b.rallyY = y;
-      b.rallyKind = kind;
-      b.rallyTargetId = targetId;
+    if (!b) return false;
+    if (queued && b.rallyKind !== "none" && kind !== "none") {
+      const next = b.rallyNext ?? [];
+      // The whole route has to fit a newborn's order queue, its first flag being the order under way.
+      if (next.length >= MAX_QUEUED_ORDERS) return false;
+      b.rallyNext = [...next, { kind, x, y, targetId }];
+      return true;
     }
+    b.rallyX = x;
+    b.rallyY = y;
+    b.rallyKind = kind;
+    b.rallyTargetId = targetId;
+    b.rallyNext = undefined;
+    return true;
+  }
+
+  /** Where the FIRST flag of a route is standing right now — the point a unit leaves the building
+   *  toward (MapViewerScene.trainSpawnSpot). A flag on a unit goes where the unit goes. With no
+   *  flag, or one on the producer itself, it is the producer: the default corner. */
+  rallyAim(r: RallyPoint, fromId: number): [number, number] {
+    const from = this.units.get(fromId);
+    if (r.rallyKind === "none") return from ? [from.x, from.y] : [r.rallyX, r.rallyY];
+    const t = r.rallyKind === "unit" ? this.units.get(r.rallyTargetId) : undefined;
+    // An enemy that has slipped into the fog is not given away by which door a Footman uses.
+    return t && !(from && this.hostile(from, t)) ? [t.x, t.y] : [r.rallyX, r.rallyY];
+  }
+
+  /**
+   * Send a freshly-made unit along its producer's rally route: to the first flag now, to the rest
+   * as shift-queued orders behind it. No flag has it stand where it came out: WC3 gives a building
+   * no default rally point (RallyKind). Nor does a flag planted on the producer itself move it.
+   *
+   * `attack`: a plain point is attack-moved to rather than walked to (the Pocket Factory).
+   */
+  sendToRally(id: number, r: RallyPoint, fromId: number, attack = false): void {
+    const legs = rallyLegs(r);
+    if (legs[0]?.kind === "unit" && legs[0].targetId === fromId) legs.shift();
+    legs.forEach((leg, i) => {
+      const last = i === legs.length - 1;
+      if (i === 0) this.goToRally(id, leg, last, attack);
+      else this.queueOrder(id, { kind: "rally", leg, last, attack });
+    });
+  }
+
+  /**
+   * One flag of the route: harvest a rallied mine or tree (workers only), follow a rallied unit,
+   * walk up to a building, or move to a plain point. A worker rallied to a tree since FELLED chops
+   * the nearest one left standing. A target that is gone leaves the spot it was on.
+   *
+   * Only the LAST flag is WORKED. Gathering never ends, so a mine in the middle of a route is a
+   * place to pass through (OURS: nothing we have shows what the game does with one).
+   */
+  private goToRally(id: number, leg: RallyLeg, last: boolean, attack: boolean): boolean {
+    const u = this.units.get(id);
+    if (!u) return false;
+    if (last && leg.kind === "mine" && u.worker?.gold && this.mines.has(leg.targetId)) {
+      // issueGoldWork, not issueHarvest: an ENTANGLED mine is not mined, it is MANNED, and a
+      // wisp rallied at one climbs inside it (see issueGoldWork). Rallied at a bare mine a
+      // wisp has no pick and falls through to the move below, as it should.
+      if (this.issueGoldWork(id, leg.targetId)) return true;
+    } else if (last && leg.kind === "tree" && u.worker?.lumber) {
+      if (this.trees.has(leg.targetId) ? this.issueHarvest(id, "lumber", leg.targetId) : this.issueHarvestNear(id, leg.x, leg.y)) return true;
+    } else if (leg.kind === "unit") {
+      const t = this.units.get(leg.targetId);
+      // By NAME, so a unit that walks is followed (issue #32) and a building is walked UP TO,
+      // from whichever side is nearest, rather than aimed at the ground under its middle.
+      if (t && t.id !== id) return this.issueMove(id, t.x, t.y, t.id);
+    }
+    return attack && leg.kind === "point" ? this.issueAttackMove(id, leg.x, leg.y) : this.issueMove(id, leg.x, leg.y);
   }
 
   /** Assign a worker to construct a building (walk there; progress advances
@@ -16569,6 +16660,7 @@ export class SimWorld {
       }
       case "garrison": return this.issueGarrison(id, o.hostId);
       case "getitem": return this.issueGetItem(id, o.itemId);
+      case "rally": return this.goToRally(id, o.leg, o.last, o.attack);
       case "sellitem":
       case "giveitem": {
         const slot = this.units.get(id)?.inventory.findIndex((h) => h?.id === o.itemId) ?? -1;
@@ -33144,6 +33236,13 @@ export class SimWorld {
       const range = dataNum(t.building ? "StructureFollowRange" : "FollowRange");
       caughtUp = Math.hypot(ax - u.x, ay - u.y) - u.radius - t.radius <= range + leash;
     }
+    // More was shift-queued behind it, or it is a flag in the middle of a rally route. A follow
+    // never ends of itself, so the queue pump, which waits for a unit to fall idle, never reached
+    // what came after one: catching up is the end of it, as reaching the point ends a patrol.
+    if (caughtUp && u.orderQueue.length) {
+      this.stop(u.id);
+      return;
+    }
     // Guard the leader: once caught up, peel off to strike the nearest enemy within
     // our OWN acquisition range (a follower still marching up keeps moving instead of
     // wandering off). issueAttack switches us to the attack order and arms the resume;
@@ -41090,7 +41189,7 @@ export class SimWorld {
    * match it is never idle: the 2026-09-10 Road to Stratholme 4v4 landed a detour a steady two
    * a second, which is the throttle itself. A wave re-asks every pass and a jam every step,
    * so they won that race; a unit that asked ONCE lost it. That is a trained unit on its
-   * way to its rally point — `applyRally` orders it the moment it exists and nothing ever
+   * way to its rally point — `sendToRally` orders it the moment it exists and nothing ever
    * re-states it — so it walked its floor route into the trees and asked again only when it
    * next stalled there, into the same race. A queue changes who is served, never how much:
    * one search at a time, billed exactly as before. Warsmash queues its path requests the

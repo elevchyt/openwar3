@@ -248,6 +248,12 @@ console.log("decode(encode(snap)) is the same payload, field for field");
   const rally = { rallyX: 900, rallyY: -1400.5, rallyKind: "unit", rallyTargetId: 77 };
   const factory = decodeSnapshot(encodeSnapshot({ ...richSnapshot(), units: [{ ...hero(), rally }] })).units[0];
   check("a Pocket Factory's rally point crosses", factory.rally, rally);
+  const rallyNext = [{ kind: "point", x: 10.5, y: -20.25, targetId: 0 }, { kind: "tree", x: 300, y: 400, targetId: 12 }];
+  const queued = { ...rally, rallyNext };
+  check("…with the flags queued behind it", decodeSnapshot(encodeSnapshot({ ...richSnapshot(), units: [{ ...hero(), rally: queued }] })).units[0].rally, queued);
+  const hall = richSnapshot().units.find((u) => u.building);
+  const route = { ...hall, building: { ...hall.building, rallyNext } };
+  check("…and a building's, beside everything else it carries", firstDiff(decodeSnapshot(encodeSnapshot({ ...richSnapshot(), units: [route] })).units[0], route), null);
   check("encoding did not mutate the source payload", firstDiff(snap, richSnapshot()), null);
 }
 

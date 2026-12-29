@@ -326,7 +326,7 @@ export class ReplayDriver {
         return this.give(seat, units.map((u) => ({ c: "order", unitId: u.id, order: { kind: "stop" }, queued })), "stop");
       case "setrally": {
         const t = this.target(o);
-        return this.give(seat, units.filter((u) => this.host.sim.acceptsRally(u.id)).map((u) => this.rally(u, t)), "setrally");
+        return this.give(seat, units.filter((u) => this.host.sim.acceptsRally(u.id)).map((u) => this.rally(u, t, queued)), "setrally");
       }
       case "returnresources":
       case "resumeharvesting":
@@ -450,29 +450,28 @@ export class ReplayDriver {
   }
 
   /** A rally flag, resolved as rts.ts `resolveRally` resolves the player's own: a flag on a
-   *  UNIT follows it, a flag on an Entangled or Haunted Gold Mine is a flag on the GOLD under
-   *  it (so a Wisp trained to it climbs in — rallied as "follow the building" it stood beside
-   *  the mine, and a night elf re-enactment mined 38 % less gold than its original), and a
-   *  flag on any other building is a flag on the ground. */
-  private rally(b: WUnit, t: Target): Command {
+   *  UNIT follows it, one on a BUILDING is walked up to, and one on an Entangled or Haunted Gold
+   *  Mine is a flag on the GOLD under it (so a Wisp trained to it climbs in — rallied as "follow
+   *  the building" it stood beside the mine, and a night elf re-enactment mined 38 % less gold
+   *  than its original). */
+  private rally(b: WUnit, t: Target, queued: boolean): Command {
     switch (t.k) {
       case "unit": {
         const u = t.u;
         if (u.building) {
           for (const m of this.host.sim.mines.values()) {
-            if (m.entangledBy === u.id) return { c: "rally", unitId: b.id, x: m.x, y: m.y, kind: "mine", targetId: m.id };
+            if (m.entangledBy === u.id) return { c: "rally", unitId: b.id, x: m.x, y: m.y, kind: "mine", targetId: m.id, queued };
           }
-          return { c: "rally", unitId: b.id, x: u.x, y: u.y, kind: "point", targetId: 0 };
         }
-        return { c: "rally", unitId: b.id, x: u.x, y: u.y, kind: "unit", targetId: u.id };
+        return { c: "rally", unitId: b.id, x: u.x, y: u.y, kind: "unit", targetId: u.id, queued };
       }
       case "mine":
-        return { c: "rally", unitId: b.id, x: t.m.x, y: t.m.y, kind: "mine", targetId: t.m.id };
+        return { c: "rally", unitId: b.id, x: t.m.x, y: t.m.y, kind: "mine", targetId: t.m.id, queued };
       case "tree":
-        return { c: "rally", unitId: b.id, x: t.t.x, y: t.t.y, kind: "tree", targetId: t.t.id };
+        return { c: "rally", unitId: b.id, x: t.t.x, y: t.t.y, kind: "tree", targetId: t.t.id, queued };
       default: {
         const [x, y] = this.pointOf(t);
-        return { c: "rally", unitId: b.id, x, y, kind: "point", targetId: 0 };
+        return { c: "rally", unitId: b.id, x, y, kind: "point", targetId: 0, queued };
       }
     }
   }
@@ -483,7 +482,7 @@ export class ReplayDriver {
     const out: Command[] = [];
     // A production building's right-click is its rally point (an uprooted Ancient walks instead).
     const rallying = units.filter((u) => sim.acceptsRally(u.id));
-    for (const b of rallying) out.push(this.rally(b, t));
+    for (const b of rallying) out.push(this.rally(b, t, queued));
     const rest = units.filter((u) => !rallying.includes(u) && (!u.building || u.uprooted));
     if (!rest.length) return out;
     const each = (fn: (u: WUnit) => Command | null): void => {

@@ -1,6 +1,6 @@
 import { ArmorType, type AttackType } from "../data/enums";
 import type { AbilityWrite } from "../data/abilities";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type RallyLeg, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -264,6 +264,8 @@ export interface BuildingSnapshot {
   rallyY: number;
   rallyKind: string;
   rallyTargetId: number;
+  /** The flags shift-queued behind that one (RallyPoint.rallyNext): the owner's side only. */
+  rallyNext?: RallyLeg[];
   /** The shop shelf, for buildings this recipient may SHOP AT — a neutral shop, its own or
    *  an ally's (WC3 never shows an enemy shop's wares; you cannot even open its card, so an
    *  enemy Vault's shelf crossing the wire would be intel the game itself withholds). Null
@@ -1163,6 +1165,7 @@ export function snapshotFor(
             rallyY: u.building.rallyY,
             rallyKind: u.building.rallyKind,
             rallyTargetId: u.building.rallyTargetId,
+            ...(u.building.rallyNext && viewer.seesFor(u.owner) ? { rallyNext: u.building.rallyNext } : {}),
             // The shelf crosses only for shops this recipient may shop at (see the field):
             // `seesFor` is the ally gate — the same one Aall "Shop Sharing" draws in game.
             stock: u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? stockSnapshot(u.building.stock) : null,
