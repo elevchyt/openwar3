@@ -1697,7 +1697,7 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
              size += modification.getByteLength(useOptionalInts);
          }
 diff --git a/dist/cjs/viewer/cell.js b/dist/cjs/viewer/cell.js
-index 2daf5d755c30e778efce6708226359f04bdf89ce..0451517f1370c0dc4a52155703a197b1606eaad4 100644
+index 2daf5d755c30e778efce6708226359f04bdf89ce..6517b3055fcddcc24dd84e51ac1fb6778ceb79ea 100644
 --- a/dist/cjs/viewer/cell.js
 +++ b/dist/cjs/viewer/cell.js
 @@ -8,6 +8,9 @@ class Cell {
@@ -1814,7 +1814,7 @@ index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..a7c309cf825cb6747529f52950dea857
      }
      /**
 diff --git a/dist/cjs/viewer/grid.js b/dist/cjs/viewer/grid.js
-index f8f11b10761fef9f217186d917dc2582043a35b4..0c3671dac315fa0fc9431768aa05afd9fa7e35d0 100644
+index f8f11b10761fef9f217186d917dc2582043a35b4..30f04144dc7f1f6b320dd6d59d34423800bc6047 100644
 --- a/dist/cjs/viewer/grid.js
 +++ b/dist/cjs/viewer/grid.js
 @@ -7,8 +7,15 @@ const cell_1 = require("./cell");
@@ -2405,7 +2405,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
      }
  }
 diff --git a/dist/cjs/viewer/handlers/mdx/emittergroup.js b/dist/cjs/viewer/handlers/mdx/emittergroup.js
-index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..7c43a3caed3a89227fea193ca59954574c426405 100644
+index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..f13dff7313e091cd6480478f0a5236544f4f51d5 100644
 --- a/dist/cjs/viewer/handlers/mdx/emittergroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/emittergroup.js
 @@ -1,6 +1,67 @@
@@ -2517,8 +2517,8 @@ index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..7c43a3caed3a89227fea193ca5995457
 -            (0, geometryemitterfuncs_1.renderEmitter)(nodes[index].object, shader);
 +            const emitter = nodes[index].object;
 +            const alive = emitter.emitterObject.geometryEmitterType === geometryemitterfuncs_1.EMITTER_RIBBON ? emitter.alive - 1 : emitter.alive;
-+            if (alive <= 0) {
-+                continue;
++            if (alive <= 0 || (batches && (0, geometryemitterfuncs_1.ow3Splat)(emitter))) {
++                continue; // nothing there, or a splat: already drawn with everybody's (Scene.ow3DrawSplats)
 +            }
 +            if (batches && (0, geometryemitterfuncs_1.ow3Batchable)(emitter)) {
 +                const key = emitter.emitterObject;
@@ -2550,7 +2550,7 @@ index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..7c43a3caed3a89227fea193ca5995457
 +                run.blendSrc = -1;
 +            }
 +            const emitter = nodes[index].object;
-+            if (batches && (0, geometryemitterfuncs_1.ow3Batchable)(emitter)) {
++            if (batches && ((0, geometryemitterfuncs_1.ow3Batchable)(emitter) || (0, geometryemitterfuncs_1.ow3Splat)(emitter))) {
 +                continue; // the scene's, drawn with its copies (see above)
 +            }
 +            (0, geometryemitterfuncs_1.renderEmitter)(emitter, shader);
@@ -2645,7 +2645,7 @@ index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189
          this.dontInheritTranslation = (flags & 1 /* DontInheritTranslation */) > 0;
          this.dontInheritRotation = (flags & 4 /* DontInheritRotation */) > 0;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d5b285a6b 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..43594bfc6b595c3d53192dfb7377d8f2bc4a6a7c 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 @@ -49,7 +49,7 @@ exports.EMITTER_EVENT_TEXTURE_OFFSET = 10000;
@@ -2877,11 +2877,13 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d
 +    ow3U1f(gl, shader, 'u_columns', emitterObject.columns);
 +    ow3U1f(gl, shader, 'u_rows', emitterObject.rows);
  }
- function bindEventObjectEmitterBuffer(emitter, buffer) {
+-function bindEventObjectEmitterBuffer(emitter, buffer) {
++function bindEventObjectEmitterBuffer(emitter, buffer, base = 0) { // OpenWar3: `base` as in bindParticleEmitter2Buffer
      const objects = emitter.objects;
      const floatView = buffer.floatView;
-     let offset = 0;
+-    let offset = 0;
 -    for (const object of objects) {
++    let offset = base;
 +    for (let i = 0, alive = emitter.alive; i < alive; i++) { // OpenWar3: see bindParticleEmitter2Buffer
 +        const object = objects[i];
          const floatOffset = offset * exports.FLOATS_PER_OBJECT;
@@ -2969,7 +2971,7 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d
          gl.vertexAttribPointer(attribs['a_p0'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P0);
          gl.vertexAttribPointer(attribs['a_p1'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P1);
          gl.vertexAttribPointer(attribs['a_p2'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P2);
-@@ -356,4 +498,90 @@ function renderEmitter(emitter, shader) {
+@@ -356,4 +498,113 @@ function renderEmitter(emitter, shader) {
      }
  }
  exports.renderEmitter = renderEmitter;
@@ -3008,6 +3010,22 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d
 +}
 +exports.ow3Batchable = ow3Batchable;
 +/**
++ * OpenWar3: is this a splat (a footprint, a spatter of blood) that goes out with everybody's, at
++ * the HEAD of the scene's translucent pass (Scene.ow3DrawSplats)?
++ *
++ * Its blend is the "over" operator, so unlike ow3Batchable's its place in the order does show, and
++ * this is that place: a splat lies flat on the ground, so there is nothing translucent it could be
++ * in front of. Everything that makes one draw different from another (texture, colours, life) is
++ * the SplatData ROW's, so every model that leaves the same print shares the draw.
++ *
++ * Why: a Spider has eight feet and each is an emitter whose prints last seven seconds. Two hundred
++ * of them walking were 1,300 uploads and draws a frame, for two rows of the table.
++ */
++function ow3Splat(emitter) {
++    return emitter.emitterObject.geometryEmitterType === exports.EMITTER_SPLAT && emitter.instance.textureOverrides.size === 0;
++}
++exports.ow3Splat = ow3Splat;
++/**
 + * OpenWar3: draw one batch (see ow3Batchable): every copy's live particles laid end to end in the
 + * one buffer, the emitter object's uniforms set once, one instanced draw. Inside a particle RUN
 + * (EmitterGroup's set-up), exactly as renderEmitter draws inside one.
@@ -3027,24 +3045,31 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d
 +    const instancedArrays = viewer.webgl.extensions['ANGLE_instanced_arrays'];
 +    const size = total * exports.BYTES_PER_OBJECT;
 +    const attribs = shader.attribs;
++    const type = first.emitterObject.geometryEmitterType;
++    const fill = type === exports.EMITTER_SPLAT ? bindEventObjectEmitterBuffer : bindParticleEmitter2Buffer;
 +    buffer.reserve(size);
 +    let base = 0;
 +    for (const emitter of emitters) {
 +        if (emitter.alive > 0) {
-+            bindParticleEmitter2Buffer(emitter, buffer, base);
++            fill(emitter, buffer, base);
 +            base += emitter.alive;
 +        }
 +    }
-+    bindParticleEmitter2Shader(first, shader);
++    if (type === exports.EMITTER_SPLAT) {
++        bindEventObjectSplEmitterShader(first, shader);
++    }
++    else {
++        bindParticleEmitter2Shader(first, shader);
++    }
 +    const run = viewer.ow3EmRun;
 +    if (run && run.pointed) {
 +        gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffer.byteView.subarray(0, size));
-+        ow3U1i(gl, shader, 'u_emitter', exports.EMITTER_PARTICLE2);
++        ow3U1i(gl, shader, 'u_emitter', type);
 +        instancedArrays.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, total);
 +        return;
 +    }
 +    buffer.bindAndUpdate(size);
-+    ow3U1i(gl, shader, 'u_emitter', exports.EMITTER_PARTICLE2);
++    ow3U1i(gl, shader, 'u_emitter', type);
 +    if (run) {
 +        run.pointed = true;
 +    }
@@ -3227,7 +3252,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..7fe46407eeb3ff0a945a9a7ec2dcceb94db8e73f 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..9eb6504c122e0f6bfb1234bdcf3b4a4b27de5206 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -4,29 +4,1088 @@ const gl_matrix_1 = require("gl-matrix");
@@ -6302,7 +6327,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..90681fa66ee41748ea67473758640996
    gl_Position = u_VP * vec4(position, 1.0);
  }
 diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
-index 438d3906c45a40dbd929eea9918d6c749c6e43f2..65394e93c4dbc2ea234970fc7606f916778e8aa9 100644
+index 438d3906c45a40dbd929eea9918d6c749c6e43f2..0675fc982c0b31228fe743e6e1b42a1ada598d20 100644
 --- a/dist/cjs/viewer/handlers/w3x/doodad.js
 +++ b/dist/cjs/viewer/handlers/w3x/doodad.js
 @@ -14,8 +14,29 @@ class Doodad extends widget_1.Widget {
@@ -6336,7 +6361,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..65394e93c4dbc2ea234970fc7606f916
  }
  exports.default = Doodad;
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..718161c38ce10905e70d8107aef7943d4b918d60 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a918e60933 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -8163,7 +8188,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..c5fce56724a37a77790128ed5784f3d7
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc19b244a19 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..98209fa6e06b46fe8fa489299e92429185d166b8 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,9 @@ const gl_matrix_1 = require("gl-matrix");
@@ -8259,10 +8284,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc1
 +                        }
 +                        const owed = ow3Owed(instance, frame, ow3Clock, dt, this.ow3HiddenStride ?? 1);
 +                        instance.update(owed);
-+                    }
-+                }
-+            }
-+        }
+                     }
+                 }
+             }
+         }
 +        // OpenWar3: …and everything the camera cannot see still KEEPS TIME. Stock, an instance
 +        // outside the frustum was simply not updated: its clip stood still, `sequenceEnded`
 +        // never came, and an animation EVENT (a spawned model, a splat, an ubersplat) keyed
@@ -8292,10 +8317,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc1
 +                    const owed = ow3Owed(instance, frame, ow3Clock, dt, stride);
 +                    if (instance.ow3TickHidden) {
 +                        instance.ow3TickHidden(owed * instance.timeScale);
-                     }
-                 }
-             }
-         }
++                    }
++                }
++            }
++        }
 +        ow3Hidden.length = 0;
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
@@ -8373,14 +8398,12 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc1
          for (let i = 0, l = instances.length; i < l; i++) {
              instances[i].renderOpaque();
          }
-@@ -232,9 +379,66 @@ class Scene {
+@@ -232,9 +379,111 @@ class Scene {
       * They are rendered back to front.
       */
      renderTranslucent() {
 +        this.ow3DropDetached();
-         const instances = this.instances;
--        for (let i = instances.length - 1; i >= 0; i--) {
--            instances[i].renderTranslucent();
++        const instances = this.instances;
 +        // OpenWar3: the emitters every copy of a model shares are collected while the instances
 +        // draw (mdx/emittergroup.js, geometryemitterfuncs.js ow3Batchable) and drawn here, one
 +        // call per emitter for all of its copies. Open only for this loop, so an emitter group
@@ -8390,6 +8413,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc1
 +            crowd.drawSkins();
 +        }
 +        const batches = this.ow3Batches || (this.ow3Batches = new Map());
++        this.ow3DrawSplats();
 +        this.ow3BatchesOpen = true;
 +        try {
 +            for (let i = instances.length - 1; i >= 0; i--) {
@@ -8417,6 +8441,51 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..660eaba62c4e621e74a458724f687cc1
 +            webgl.ow3OnLeave = null;
 +            leave();
 +        }
++    }
++    /**
++     * OpenWar3: every footprint and blood spatter in view, one draw per row of SplatData
++     * (geometryemitterfuncs.js ow3Splat, which says why here). In the rows' own order, so two
++     * kinds that overlap do not change places as the units that left them walk about.
++     */
++    ow3DrawSplats() {
++        const viewer = this.viewer;
++        if (viewer.ow3EmitterBatch === false) {
++            return;
++        }
+         const instances = this.instances;
++        const splats = this.ow3Splats || (this.ow3Splats = new Map());
+         for (let i = instances.length - 1; i >= 0; i--) {
+-            instances[i].renderTranslucent();
++            const instance = instances[i];
++            const emitters = instance.eventObjectEmitters;
++            // A faded prop draws all of itself later, on its own (ow3RenderFadedProps).
++            if (emitters === undefined || emitters.length === 0 || (instance.ow3Fade < 1 && this.ow3FadedProps)) {
++                continue;
++            }
++            for (let k = 0; k < emitters.length; k++) {
++                const emitter = emitters[k];
++                if (!(emitter.alive > 0) || !(0, geometryemitterfuncs_1.ow3Splat)(emitter)) {
++                    continue;
++                }
++                const id = emitter.emitterObject.id;
++                const list = splats.get(id);
++                if (list) {
++                    list.push(emitter);
++                }
++                else {
++                    splats.set(id, [emitter]);
++                }
++            }
++        }
++        if (splats.size === 0) {
++            return;
++        }
++        (0, emittergroup_1.ow3BeginRun)(viewer, this);
++        const shader = viewer.sharedCache.get('mdx').particlesShader;
++        for (const id of [...splats.keys()].sort()) {
++            (0, geometryemitterfuncs_1.ow3DrawBatch)(splats.get(id), shader);
++        }
++        splats.clear();
 +    }
 +    /**
 +     * OpenWar3: the props the occlusion fade has made see-through, back to front, AFTER the rest of

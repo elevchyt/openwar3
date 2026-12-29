@@ -461,6 +461,11 @@ What may be drawn together is decided by what the picture can tell:
   given as constant attributes: a layer lying on another passes on an EQUAL depth, and only one
   program's arithmetic is sure to give it.
 
+**Splats** (footprints, blood) go out with everybody's as well, one draw per ROW of SplatData, at the
+head of the pass (`Scene.ow3DrawSplats`, `render-splats-test.cjs`). Their blend does care about
+order, and this is the right one: they lie on the ground, so nothing translucent is behind them. A
+Spider leaves prints from eight feet for seven seconds each, which was 1,300 draws for 200 of them.
+
 Compared in pixels inside one frame (the scene drawn both ways, nothing moving in between): 2–9 of
 two million differ in the opaque pass of that fight, and what differs with the translucent pass on
 is where one body's glow crosses another's, whose order was never exact. 380 of the game's models,

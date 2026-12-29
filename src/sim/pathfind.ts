@@ -138,6 +138,36 @@ export const PATH_FLOOR_EXPANSIONS = MAX_EXPANSIONS;
 // nothing like the map flood a goal it can never occupy would otherwise provoke.
 const ARRIVE_EXTRA = 192;
 
+// A goal that BODIES are standing on is a goal no search arrives at, and a search that never
+// arrives spends its whole budget: two hundred creeps sent at one building, forty of them already
+// round it, were 8,192 cells each for a route that ends at the back of the crowd — 2 ms a search,
+// 40 % of the frame (a wave of Spiders at Test of Balance's pillar). The answer is known long
+// before the budget is: it is the open cell nearest the goal, and nothing past it can be better.
+// So a search still going after `FLOOR_AFTER` cells asks once how near anybody can stand
+// (`nearestStanding`) and ends on the first cell that is that near.
+//
+// It is the SAME answer, not a cheaper one: cells close in order of g + h, so of all the cells as
+// near as can be, the first one closed is the one the full flood would have come back with
+// (tools/tests/sim-path-floor-test.cjs compares the two route for route).
+const FLOOR_AFTER = 128;
+/** How far from the goal `nearestStanding` looks, in cells: a crowd of some four hundred bodies. */
+const FLOOR_RADIUS = 28;
+/** Cells an open patch near the goal must have before it is taken for the open field rather than
+ *  a hole in the crowd with bodies all round it. */
+const POCKET_CELLS = 256;
+/** On by default; a control for the test and for measuring. */
+export const PathFloor = { enabled: true };
+/** Every offset within `FLOOR_RADIUS`, nearest first by the search's own measure. */
+let floorOffsets: Int8Array | null = null;
+function offsetsByNearness(): Int8Array {
+  if (floorOffsets) return floorOffsets;
+  const all: Array<[number, number]> = [];
+  for (let y = -FLOOR_RADIUS; y <= FLOOR_RADIUS; y++)
+    for (let x = -FLOOR_RADIUS; x <= FLOOR_RADIUS; x++) if (octile(x, y, 0, 0) <= FLOOR_RADIUS) all.push([x, y]);
+  all.sort((a, b) => octile(a[0], a[1], 0, 0) - octile(b[0], b[1], 0, 0));
+  return (floorOffsets = Int8Array.from(all.flat()));
+}
+
 // Expansions the most recent `findPath` actually spent. The escalation in `SimWorld.pathTo`
 // pays for a long search out of a per-step allowance, and an allowance has to be spent in the
 // currency the frame is billed in — a search that arrives in 20k expansions and one that
@@ -198,6 +228,9 @@ export class PathScratch {
   /** Memo for the clearance test — see `open` in findPath. */
   openGen = new Int32Array(0);
   openVal = new Uint8Array(0);
+  /** Generation that found the cell in a hole in the crowd — see `PathSearch.nearestStanding`. */
+  pocket = new Int32Array(0);
+  readonly pocketQueue: number[] = [];
   // The heap's parallel arrays, kept across calls and merely truncated. `length = 0` on a
   // plain array keeps the backing store, so a steady stream of searches stops growing one.
   heapF: number[] = [];
@@ -214,12 +247,13 @@ export class PathScratch {
       this.closed = new Int32Array(size);
       this.openGen = new Int32Array(size);
       this.openVal = new Uint8Array(size);
+      this.pocket = new Int32Array(size);
       this.gen = 0; // fresh arrays are all-zero, so generations must restart above it
     }
     // Int32 wrap would make a stale stamp compare equal to the live one. Costs one wipe
     // every two billion searches, which is never, and makes the stamp trick airtight.
     if (++this.gen === 0x7fffffff) {
-      this.seen.fill(0); this.closed.fill(0); this.openGen.fill(0);
+      this.seen.fill(0); this.closed.fill(0); this.openGen.fill(0); this.pocket.fill(0);
       this.gen = 1;
     }
     this.heapF.length = 0;
@@ -394,6 +428,8 @@ export class PathSearch {
   private readonly startKey: number;
   private readonly closeness: (cx: number, cy: number) => number;
   private finished = false;
+  /** The nearest to the goal anybody can stand, once asked (`nearestStanding`); -1 = no bound. */
+  private floor = -1;
 
   constructor(
     private readonly scratch: PathScratch,
@@ -479,6 +515,49 @@ export class PathSearch {
     return topK;
   }
 
+  /**
+   * How near the goal a body this size can stand: the measure of the nearest open cell that is
+   * not in a hole in the crowd. -1 when nothing says (nothing open within `FLOOR_RADIUS`), and the
+   * search then runs as it always did. A LOWER bound is all this has to be: a hole larger than
+   * `POCKET_CELLS` is taken for open ground, and the search looks for a way into it until its
+   * budget is gone, as before.
+   */
+  private nearestStanding(): number {
+    const { closed, pocket, pocketQueue: queue } = this.scratch;
+    const { width, height, gen, to } = this;
+    const near = offsetsByNearness();
+    for (let i = 0; i < near.length; i += 2) {
+      const x = to[0] + near[i];
+      const y = to[1] + near[i + 1];
+      if (!this.open(x, y) || pocket[y * width + x] === gen) continue;
+      // Is it a hole? Flood it by the search's own steps, until it closes or proves to be more.
+      queue.length = 0;
+      queue.push(y * width + x);
+      pocket[queue[0]] = gen;
+      let sealed = true;
+      for (let q = 0; q < queue.length && sealed; q++) {
+        const key = queue[q];
+        if (closed[key] === gen || queue.length > POCKET_CELLS) sealed = false;
+        const cx = key % width;
+        const cy = (key / width) | 0;
+        for (let ni = 0; ni < 8 && sealed; ni++) {
+          const nx = cx + NEIGHBOR_DX[ni];
+          const ny = cy + NEIGHBOR_DY[ni];
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const nKey = ny * width + nx;
+          // The start is a way in whether or not a body could stand on it: it is never tested.
+          if (nKey === this.startKey) sealed = false;
+          if (pocket[nKey] === gen || !this.open(nx, ny)) continue;
+          if (ni >= 4 && (!this.open(nx, cy) || !this.open(cx, ny))) continue;
+          pocket[nKey] = gen;
+          queue.push(nKey);
+        }
+      }
+      if (!sealed) return this.closeness(x, y);
+    }
+    return -1;
+  }
+
   /** Expand up to `sliceMax` more cells. True when the search is over — goal reached, frontier
    *  exhausted, or budget spent — and `result()` may be read. */
   run(sliceMax: number): boolean {
@@ -513,6 +592,8 @@ export class PathSearch {
         this.limit = Math.min(this.budget, this.expansions + ARRIVE_EXTRA);
       }
       if (++this.expansions > this.limit) break;
+      if (this.expansions === FLOOR_AFTER && !ring && PathFloor.enabled) this.floor = this.nearestStanding();
+      if (this.bestH <= this.floor) break; // as near as anybody can stand
       sliced++;
       for (let ni = 0; ni < 8; ni++) {
         const nx = cx + NEIGHBOR_DX[ni];

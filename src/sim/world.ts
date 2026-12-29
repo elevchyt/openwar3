@@ -14355,6 +14355,11 @@ export class SimWorld {
     // would stand there on an "attackmove" it can never finish. Its own auto-acquisition is
     // already the whole of what a stationary attacker does.
     if (!this.canPursue(u)) return false;
+    // Read before the order below wipes them; see the end of this function.
+    const again = u.order === "attackmove" && Math.hypot(u.amDestX - tx, u.amDestY - ty) <= PATHING_CELL * 2;
+    const foe = u.targetId !== null ? this.units.get(u.targetId) : undefined;
+    const acq = this.acquireRange(u);
+    const fighting = !!foe && foe.hp > 0 && acq > 0 && !distSkip(u, foe, acq, true) && this.engageable(u, foe, true);
     this.clearGuardPost(u);
     u.order = "attackmove";
     this.campStirred.add(u.id); // see campQuiet
@@ -14370,6 +14375,18 @@ export class SimWorld {
     u.amDestY = ty;
     u.acquireT = 0; // scan on the very first tick so it fights before advancing
     if (this.routeStillServes(u, tx, ty)) return true; // a re-issue keeps a route worth keeping
+    // Two units have no use for a plan here. One with an enemy already in reach: the tick looks for
+    // a fight first (acquireT above) and only walks on, planning then, where there is none. And one
+    // told again to go where it is going, when the crowd round the place is what its road ends at:
+    // it plans afresh when it gets there. A wave map's script says this to every creep it has in one
+    // step, every couple of seconds — two hundred Spiders round one building were two hundred
+    // searches in that step, each for a road the same step threw away. A unit still queued for a way
+    // round a treeline does ask again: that is what keeps its place (detourQueue).
+    if (fighting) return true;
+    if (again && !this.detourQueue.has(u.id) && u.moving && u.waypoint < u.path.length) {
+      const [ax, ay] = this.routeAim(u);
+      if (Math.hypot(ax - tx, ay - ty) <= PATHING_CELL * 2) return true;
+    }
     // Best-effort initial move (re-decided each tick). No way any closer: stop, or the unit walks
     // out the route it had before this order (see issueFollow).
     if (!this.pathTo(u, tx, ty) && u.moving) this.settle(u);

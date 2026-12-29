@@ -233,7 +233,9 @@ const HEADER = {
     check("with the player seeked PAST an input, the checks fail", late.player.divergedAt !== null);
     // (Seeking back by ONE input proves nothing: an order given again is often the order the
     // unit already holds. Handing back every input before the keyframe again cannot be.)
-    const early = playFrom(k, 0);
+    // (From the first keyframe, with everybody still on the march: a unit already in its fight
+    // takes an attack-move again without changing anything, SimWorld.issueAttackMove.)
+    const early = playFrom(keys.nearest(700), 0);
     check("with the player not seeked at all, the checks fail", early.player.divergedAt !== null);
   }
 

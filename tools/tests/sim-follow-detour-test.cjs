@@ -19,6 +19,7 @@ const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const world = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid, PathingFlag } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
+const { PathFloor } = require(join(REPO, ".sim-build", "src", "sim", "pathfind.js"));
 const { SimWorld } = world;
 const SIM_DT = 1 / 60;
 const WEAPON = { enabled: true, targets: ["ground"], acquire: 600, range: 90, baseRange: 90, rangeBuffer: 250, dice: 1, baseDice: 1, sides: 6, base: 12, damage: 12, baseDamage: 12, cooldown: 1.35, baseCooldown: 1.35, rangeMotionBuffer: 250, damagePoint: 0.5, baseDamagePoint: 0.5, backswing: 0.5, baseBackswing: 0.5, baseSpillDist: 0, baseSpillRadius: 0, attackType: "normal", ranged: false, projectile: "", projectileSpeed: 900, areaFull: 0, areaMid: 0, areaSmall: 0, factorMid: 0, factorSmall: 0, dieUp: 0, launchX: 0, launchY: 0, launchZ: 0, spillDist: 0, spillRadius: 0, damageLoss: 0 };
@@ -78,8 +79,12 @@ for (const [kind, n] of [["wall", 6], ["wall", 12], ["cup", 6], ["base", 6]]) {
   check(`${kind}, ${n} followers: …and one who keeps walking, nearly as soon`, worst(moving) <= worst(still) + 20,
     `last at ${worst(moving).toFixed(0)}s against ${worst(still).toFixed(0)}s`);
 }
-// The rule as it was, so the test is known to see the bug it is here for.
+// The rule as it was, so the test is known to see the bug it is here for — with the searches as
+// they were too: a detour to a hero standing on his own cell flooded the whole region then, and
+// ending it where nobody can stand nearer (PathFloor) hands the one slot on soon enough to hide
+// most of the wait.
 world.ChaseDrift.far = 0;
+PathFloor.enabled = false;
 {
   const still = run("wall", false, 6);
   const moving = run("wall", true, 6);
@@ -87,5 +92,6 @@ world.ChaseDrift.far = 0;
     `last at ${worst(moving).toFixed(0)}s against ${worst(still).toFixed(0)}s`);
 }
 world.ChaseDrift.far = 0.25;
+PathFloor.enabled = true;
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log("\nall follow-detour checks passed");
