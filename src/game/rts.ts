@@ -11594,6 +11594,18 @@ export class RtsController {
       // still means anything. `compare` refuses once a command has landed on either side (F5):
       // the local sim is a prediction fed only OUR input, so from then on a difference reports
       // the missing inputs, not a bug.
+      // Once a second and only of a payload not looked at yet: it builds this machine's own payload
+      // of the whole world to hold against the host's, which on every step was a fifth of a
+      // client's time in a 450-unit fight nobody had given an order in.
+      const newest = link.latest();
+      this.compareIn -= dt;
+      if (this.compareIn > 0 || newest === this.compared) {
+        link.tickPing(dt);
+        this.matchLinkHeartbeat(link, 0);
+        return;
+      }
+      this.compareIn = 1;
+      this.compared = newest;
       const findings = link.compare(this.sim, this.local, this.ghosts.ghostsFor(this.localPlayer), this.authority.applied);
       drift = findings.length;
       if (drift) {
@@ -11610,6 +11622,10 @@ export class RtsController {
     link.tickPing(dt);
     this.matchLinkHeartbeat(link, drift);
   }
+
+  /** CLIENT: seconds until the next `MatchLink.compare`, and the payload the last one read. */
+  private compareIn = 0;
+  private compared: WorldSnapshot | null = null;
 
   /** The match's ping for the metrics strip: the slowest link this machine is on, null before
    *  the first echo, and `undefined` in single player — where there is no wire to measure and
