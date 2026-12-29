@@ -7,7 +7,7 @@ import { asInt, asNum, jBool, jInt, JNULL, truthy, type JassValue } from "../jas
 import { perfNow, simProfile } from "../sim/profile";
 import { jassOwnerOf, type SimUnit } from "../sim/world";
 import { AiPlayer, type AiHost, hostileToPlayer, REGROUP_HP_FRACTION, RETREAT_HP_FRACTION, TOWN_RADIUS } from "./aiPlayer";
-import { AiCaster, CAST_PERIOD } from "./casting";
+import { AiCaster, CAST_PERIOD, type CasterView } from "./casting";
 
 // A computer player that runs an `.ai` SCRIPT, read out of the player's own install (or map) at
 // runtime (docs/melee-ai.md). Nothing of any script ships with OpenWar3. Three kinds:
@@ -1204,7 +1204,19 @@ export class CasterSeat {
    *  (tools/abilities-lab D, E, G). Not every wound, either: about one opening in five was answered,
    *  so a unit looks up only once in IDLE_LOOK passes, each on its own beat. */
   constructor(readonly player: number, private readonly host: AiHost, private readonly idle = false) {
-    this.caster = new AiCaster({
+    this.caster = new AiCaster(this.view(host));
+    this.castIn = CAST_PERIOD * (1 + player / 12);
+  }
+
+  /** A seat a SAVED GAME made, which no constructor ran for: its view's questions are functions, and
+   *  a save keeps none (game/save/classes.ts). */
+  rewire(host: AiHost): void {
+    this.caster.rewire(this.view(host));
+  }
+
+  private view(host: AiHost): CasterView {
+    const { player, idle } = this;
+    return {
       world: host.world,
       player,
       ...(idle ? { engaged: (u: SimUnit): boolean => (this.passes + u.id) % IDLE_LOOK === 0 && this.fightNear(u) } : {}),
@@ -1213,8 +1225,7 @@ export class CasterSeat {
       def: (id) => { const d = host.abilities.get(id); return idle && d?.code === "AHbn" ? undefined : d; },
       hostile: (u) => hostileToPlayer(host, player, u),
       order: (cmd) => host.execute(player, cmd),
-    });
-    this.castIn = CAST_PERIOD * (1 + player / 12);
+    };
   }
 
   tick(dt: number): void {
@@ -1335,6 +1346,11 @@ export class ScriptAi {
   addCaster(player: number, idle = false): void {
     if (this.has(player) || this.casters.some((s) => s.player === player)) return;
     this.casters.push(new CasterSeat(player, this.host, idle));
+  }
+
+  /** A loaded match: seats the map gave out as it was played were made by the save alone. */
+  rewireCasters(): void {
+    for (const s of this.casters) s.rewire(this.host);
   }
 
   /** …until it is given an AI after all. */

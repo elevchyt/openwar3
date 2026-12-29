@@ -6,6 +6,7 @@ import { LayeredDataSource } from "../vfs/layered";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
 import { ResponsePacing, type PaceBody } from "./responsePacing";
+import { soundLength } from "./soundLength";
 
 // Unit voice lines & sound effects, sourced entirely from the real WC3 sound data
 // (the safest source of truth). Mappings, verified against the real game data:
@@ -108,6 +109,8 @@ export interface SoundLabelParams {
  *  src/jass/natives/sound.ts). Purely a value object — the SoundBoard never sees a
  *  JASS handle, only an opaque `id` to key the playing voice by. */
 export interface ScriptSoundSpec {
+  /** Seconds, as the script declared it (SetSoundDuration), or 0: for a board nobody hears. */
+  duration?: number;
   file: string; // MPQ path of the WAV/MP3
   volume: number; // 0–127 (WC3 scale)
   pitch: number;
@@ -1456,10 +1459,45 @@ export class SoundBoard {
     return null;
   }
 
+  /**
+   * THE RULES THREAD's board (docs/rules-thread.md): nobody hears it, but the script goes on
+   * asking it which of its sounds are still playing, so it keeps the time of each. `now` is the
+   * game's clock, in seconds.
+   */
+  deafen(now: () => number): void {
+    this.deaf = { now, until: new Map(), lengths: new Map() };
+  }
+  private deaf: { now: () => number; until: Map<number, { from: number; file: string; seconds: number }>; lengths: Map<string, number> } | null = null;
+  /** A file's length, read in the background; 0 until it is known. */
+  private deafLength(file: string): number {
+    const { lengths } = this.deaf!;
+    const known = lengths.get(file);
+    if (known === undefined) {
+      lengths.set(file, 0);
+      // A file that says nothing of its length is over at once rather than never.
+      void this.vfs.read(file).then((b) => lengths.set(file, soundLength(b) || 0.01), () => lengths.set(file, 0.01));
+    }
+    return known ?? 0;
+  }
+  private deafPlaying(id: number): boolean {
+    const s = this.deaf!.until.get(id);
+    if (!s) return false;
+    const seconds = s.seconds || this.deafLength(s.file);
+    if (seconds > 0 && this.deaf!.now() >= s.from + seconds) this.deaf!.until.delete(id);
+    return this.deaf!.until.has(id);
+  }
+
   playScript(id: number, s: ScriptSoundSpec, onStart?: () => void): boolean {
     this.stopScript(id, false); // StartSound on a live handle restarts it
     const file = this.scriptSoundPath(s.file);
     if (!file) return false;
+    if (this.deaf) {
+      const seconds = s.looping ? Infinity : (s.duration ?? 0) / (s.pitch > 0 ? s.pitch : 1);
+      this.deaf.until.set(id, { from: this.deaf.now(), file, seconds });
+      if (!seconds) this.deafLength(file);
+      onStart?.();
+      return true;
+    }
     if (file !== s.file) s = { ...s, file };
     if (!this.audible()) return false;
     const positional = s.is3D && !!s.at && !!this.listener;
@@ -1508,6 +1546,7 @@ export class SoundBoard {
    *  are in units no file we have documents, so rather than invent a rate→seconds curve we
    *  ramp over a short fixed FADE_SECONDS and say so. Everything else here is exact. */
   stopScript(id: number, fadeOut: boolean): void {
+    this.deaf?.until.delete(id);
     const v = this.scripts.get(id);
     if (!v) return;
     this.scripts.delete(id);
@@ -1526,7 +1565,7 @@ export class SoundBoard {
   /** GetSoundIsPlaying. True from the moment StartSound commits (through the decode) until
    *  the clip ends or is stopped. */
   isScriptPlaying(id: number): boolean {
-    return this.scripts.has(id);
+    return this.deaf ? this.deafPlaying(id) : this.scripts.has(id);
   }
 
   /** Re-place a playing 3D sound — SetSoundPosition on a live handle, and the per-frame
@@ -1822,6 +1861,7 @@ export class SoundBoard {
   fileDurationMs(path: string): number {
     const cached = this.decoded.get(path);
     if (cached !== undefined) return Math.round(cached * 1000);
+    if (this.deaf) return this.vfs.exists(path) ? Math.round(this.deafLength(path) * 1000) : 0;
     if (this.vfs.exists(path)) void this.buffer(path);
     return 0;
   }

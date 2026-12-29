@@ -82,3 +82,12 @@ export function writeGameCache(file: string, data: CacheFileData): boolean {
     return false; // private mode, or the quota is full — the chapter still plays
   }
 }
+
+/** The rules thread's `SaveGameCache`, written where this page keeps them (docs/rules-thread.md).
+ *  `key` is the store's own, so nothing else the thread writes down gets past here. */
+export function keepGameCache(key: string, value: string): void {
+  if (key !== profileKey(GAME_CACHE_KEY)) return;
+  try {
+    localStorage.setItem(key, value);
+  } catch { /* as writeGameCache */ }
+}

@@ -39,6 +39,8 @@ import type { LoadableSave, SavedScene, SavedScriptDestructible } from "../game/
 import type { ReplayKeyframes } from "../game/replayKeyframes";
 import { saveFileName, saveSink } from "../game/save/saveSink";
 import { mapDataSink } from "../game/mapDataSink";
+import { keepGameCache } from "../data/gameCache";
+import { ScreenPlayer, ScreenRecorder, type ScreenCall, type ScreenTables } from "../rules/screenRelay";
 import { PreloadDisk, mapDataText } from "../game/preloadFiles";
 import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
@@ -2803,7 +2805,7 @@ export class MapViewerScene {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
     }
     const minimapBytes = minimapPicture(archive);
-    this.minimap = minimapBytes ? blpToCanvas(minimapBytes) : null;
+    this.minimap = minimapBytes && !this.headless ? blpToCanvas(minimapBytes) : null;
     this.minimapTerrainPath = "";
     const w3e = archive.rawBytes("war3map.w3e");
     const wpm = archive.rawBytes("war3map.wpm");
@@ -2835,6 +2837,7 @@ export class MapViewerScene {
       // h04T.blp` on the ground for every unit a barracks offers), and a map may replace a
       // stock splat as it may any texture.
       const splatLoader = (p: string) => {
+        if (this.headless) return null; // nobody sees it, and a map's own picture takes long to read
         const own = archive.rawBytes(p.replace(/\//g, "\\"));
         if (own) return blpToCanvas(own);
         const art = tilesetArt(p, terrain.tileset);
@@ -3011,7 +3014,11 @@ export class MapViewerScene {
     if (d.isTree || !d.selectable || d.life <= 0) return;
     if (!MapViewerScene.ATTACKABLE_TARG.has(d.targType)) return;
     const def = this.destDefFor(d);
-    const simId = rts.addDestructible(def, d.x, d.y, d.angle, d.life);
+    // Beside a rules thread the body is the thread's: known by its number, and here with the next
+    // look at the world.
+    if (this.destLink && !this.destLink[0]) return;
+    const simId = this.destLink?.[0] ?? rts.addDestructible(def, d.x, d.y, d.angle, d.life);
+    if (this.destLink && !rts.simWorld.units.has(simId)) this.destAwaitingRecord.add(simId);
     this.destSimIds.set(simId, d.id);
     this.destSimByDoo.set(d.id, simId);
     this.destAwaitingBody.add(simId);
@@ -3225,6 +3232,8 @@ export class MapViewerScene {
 
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
+  /** …and those whose record the rules thread has yet to send. */
+  private destAwaitingRecord = new Set<number>();
 
   /**
    * Hand each destructible the doodad widget the viewer drew for it.
@@ -3271,6 +3280,10 @@ export class MapViewerScene {
     this.bodyDestructibles();
     for (const [simId, destId] of this.destSimIds) {
       const u = this.rts.simWorld.units.get(simId);
+      if (this.destAwaitingRecord.size && this.destAwaitingRecord.has(simId)) {
+        if (!u) continue;
+        this.destAwaitingRecord.delete(simId);
+      }
       if (u && u.hp > 0) {
         // The record is what GetDestructableLife reads and what the .doo/`w3d` world calls
         // life, so damage dealt in the sim has to land there too.
@@ -4439,9 +4452,13 @@ export class MapViewerScene {
   private pendingScriptLevel: string | null = null;
   /** The saves on disk, lowercased — what `SaveGameExists` answers from (it cannot wait on a
    *  disk), refreshed at the start of the match and after every save. */
-  private knownSaves = new Set<string>();
+  knownSaves = new Set<string>();
   private refreshKnownSaves(): void {
-    void saveSink().list().then((all) => (this.knownSaves = new Set(all.map((f) => f.name.toLowerCase())))).catch(() => undefined);
+    if (this.rulesHere) return; // the page says (rulesAsked "saves")
+    void saveSink().list().then((all) => {
+      this.knownSaves = new Set(all.map((f) => f.name.toLowerCase()));
+      if (this.rules) this.askRules("saves", [...this.knownSaves]);
+    }).catch(() => undefined);
   }
 
   /** Carry out the script's save or load request: EVENT_GAME_SAVE first — the map's own
@@ -4451,12 +4468,15 @@ export class MapViewerScene {
     const load = this.pendingScriptLoad;
     this.pendingScriptSave = this.pendingScriptLoad = null;
     if (save !== null && this.onSaveGame && !this.saveRefusal()) {
-      const rt = this.mapScript?.interp.rt;
-      if (rt) {
-        const responses = new Map([["SaveBasicFilename", jStr(saveFileName(save).replace(/\.o3s$/i, ""))]]);
-        this.mapScript?.interp.fireEvent("gameEvent", responses, (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_SAVE);
+      if (this.rules) this.askRules("saving", save);
+      else this.raiseGameSave(save);
+      const saved = this.onSaveGame(save).then(() => this.refreshKnownSaves(), (err) => console.warn("[save] the script's SaveGame failed:", err));
+      // The match is on the rules thread, and may not go before it has answered.
+      const next = this.pendingScriptLevel;
+      if (this.rules && next !== null) {
+        this.pendingScriptLevel = null;
+        return void saved.then(() => this.leaveForLevel(next));
       }
-      void this.onSaveGame(save).then(() => this.refreshKnownSaves(), (err) => console.warn("[save] the script's SaveGame failed:", err));
     }
     if (load !== null) this.onLoadGame?.(load);
     // The save above was CAPTURED synchronously (saveCurrentGame takes the picture before its
@@ -4464,6 +4484,13 @@ export class MapViewerScene {
     const level = this.pendingScriptLevel;
     this.pendingScriptLevel = null;
     if (level !== null) this.leaveForLevel(level);
+  }
+
+  private raiseGameSave(name: string): void {
+    const rt = this.mapScript?.interp.rt;
+    if (!rt) return;
+    const responses = new Map([["SaveBasicFilename", jStr(saveFileName(name).replace(/\.o3s$/i, ""))]]);
+    this.mapScript?.interp.fireEvent("gameEvent", responses, (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_SAVE);
   }
 
   private leaveForLevel(mapName: string): void {
@@ -5323,6 +5350,7 @@ export class MapViewerScene {
    *  `main()` puts on one player's board alone is kept for them (jass/seatScreens.ts). */
   hostFor(setup: MatchLinkSetup | undefined): void {
     this.rulesHere = setup?.rules && "tell" in setup.rules ? setup.rules : null;
+    if (this.rulesHere) this.sounds?.deafen(() => this.simTick * this.simDt);
     this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
   }
 
@@ -5392,6 +5420,34 @@ export class MapViewerScene {
       }
       case "save":
         return this.captureSaveFor(me, args[0] as HandHeld);
+      case "saving":
+        return this.raiseGameSave(args[0] as string);
+      case "saves":
+        return void (this.knownSaves = new Set(args[0] as string[]));
+      // What the player does to the map's own script (docs/rules-thread.md "A custom map's screen").
+      case "selection":
+        if (this.screenRecorder?.newer("selection", args[2] as number)) rts.adoptSelection(args[0] as number[], args[1] as number[]);
+        return;
+      case "camera":
+        if (!this.screenRecorder?.newer("camera", args[2] as number)) return;
+        this.writeCamera(args[0] as CameraState);
+        this.target[2] = args[1] as number;
+        return;
+      case "window":
+        [window.innerWidth, window.innerHeight] = args as [number, number];
+        (this.canvas as { clientHeight: number }).clientHeight = args[2] as number;
+        return;
+      case "key":
+        if (this.mapScript?.interp.watchesKeys()) this.mapScript.interp.firePlayerKey(me, args[0] as number, args[1] as number, args[2] === true);
+        return;
+      case "event": {
+        const interp = this.mapScript?.interp;
+        const answered = interp?.playerEventAnswered(me, args[0] as number) ?? false;
+        if (answered && args[1] !== true) interp!.firePlayerEvent(me, args[0] as number);
+        return answered;
+      }
+      case "trackable":
+        return this.mapScript?.interp.fireTrackable(me, args[0] as number, args[1] === true);
       case "end":
         return this.endOnThread();
       default:
@@ -5410,12 +5466,96 @@ export class MapViewerScene {
 
   /** THE PAGE: …and here it is. */
   private rulesTold(what: string, args: unknown[]): void {
+    if (what === "screen") return this.screenPlayer?.take(args[0] as number, args[1] as ScreenCall[]);
+    if (what === "store") return keepGameCache(args[0] as string, args[1] as string);
+    if (what === "preload") return void mapDataSink().write(args[0] as string, args[1] as Uint8Array);
     if (what !== "news") return;
     const news = args[0] as { paused: boolean; refusal: string | null };
     this.scriptPaused = news.paused;
     this.rulesRefuseSave = news.refusal;
   }
   private rulesRefuseSave: string | null = null;
+
+  /** The player a script's `GetLocalPlayer` answers: the one at this screen, or on the rules thread
+   *  the one at the page's. */
+  private get scriptSeat(): number {
+    return this.rulesHere ? this.pageSeat : this.localPlayer;
+  }
+
+  /** THE THREAD: what the script does to the screen, on its way to the page (rules/screenRelay.ts). */
+  private screenRecorder: ScreenRecorder | null = null;
+  private screenSentAt = 0;
+  private sendScreen(): void {
+    const rt = this.mapScript?.interp.rt;
+    if (!this.screenRecorder || !rt || !this.rts || this.startHeld) return;
+    const batch = this.screenRecorder.take(rt, this.rts.scriptLedgers(), this.rts.simWorld.units);
+    if (batch) this.rulesHere?.tell("screen", ...batch);
+    this.screenSentAt = performance.now();
+  }
+
+  /** THE PAGE: …and done here. */
+  private screenPlayer: ScreenPlayer | null = null;
+  /** The body and the tree the world gave the destructible being made or raised, off the thread. */
+  private destLink: [body: number, tree: number] | null = null;
+  private playScreens(): ScreenPlayer {
+    const rt = (): Runtime | undefined => this.mapScript?.interp.rt;
+    return new ScreenPlayer({
+      hooks: () => rt()?.hooks ?? undefined,
+      units: () => this.rts?.simWorld.units ?? new Map(),
+      linked: (link, body) => {
+        this.destLink = link;
+        try {
+          return body();
+        } finally {
+          this.destLink = null;
+        }
+      },
+      table: (name, table) => {
+        const at = rt();
+        if (!at) return;
+        if (name === "$tags") at.textTags.splice(0, at.textTags.length, ...(table as ScreenTables["$tags"]));
+        else if (name === "$quests") {
+          const q = table as ScreenTables["$quests"];
+          at.quests.splice(0, at.quests.length, ...q.quests);
+          at.questsRevision = q.revision;
+          at.questFlashes = q.flashes;
+        } else if (name === "$trackables") {
+          const mine = at.nativeTable<number, number>("trackable");
+          mine.clear();
+          for (const [handle, fx] of table as ScreenTables["$trackables"]) mine.set(handle, fx);
+        } else if (name === "$ledgers") this.rts?.setScriptLedgers(table as ReturnType<RtsController["scriptLedgers"]>);
+      },
+    });
+  }
+
+  /** THE PAGE, once a frame: do what the script did to the screen, and tell it what the player has
+   *  done to theirs. */
+  private syncScreen(): void {
+    const play = this.screenPlayer;
+    if (!play || !this.rts) return;
+    if (this.lastSimStep > 0 || this.paused) play.play(this.lastSimStep / 1000);
+    this.mapScript?.interp.rt.advanceTextTags(this.lastSimStep / 1000);
+    const picks = this.rts.drainSelectionEvents();
+    if (picks.length) {
+      const now = this.rts.selectedUnitIds();
+      // One let go and taken again at once is a second click on it (RtsController.reselected).
+      const again = picks.filter((e, i) => e.selected && picks.some((d, j) => j < i && !d.selected && d.unitId === e.unitId)).map((e) => e.unitId);
+      this.askRules("selection", now, again, play.done);
+    }
+    const t = performance.now();
+    if (t - this.cameraSaidAt < 100) return;
+    this.cameraSaidAt = t;
+    const camera = this.readCamera();
+    const said = `${JSON.stringify(camera)} ${this.target[2].toFixed(1)}`;
+    if (said !== this.cameraSaid) this.askRules("camera", camera, this.target[2], play.done);
+    this.cameraSaid = said;
+    const win = [window.innerWidth, window.innerHeight, this.canvas.clientHeight];
+    if (String(win) !== this.windowSaid) this.askRules("window", ...win);
+    this.windowSaid = String(win);
+  }
+  private cameraSaidAt = 0;
+  private cameraSaid = "";
+  private windowSaid = "";
 
   /** THE PAGE, once a frame: stop the thread's world whenever ours is stopped, or not looked at. */
   private syncRules(dt: number): void {
@@ -5519,7 +5659,12 @@ export class MapViewerScene {
       this.rts.alone = !!setup.rules;
       this.rts.askRules = this.rules ? (what, ...args) => this.askRules(what, ...args) : null;
     }
-    if (this.rules) this.rules.onTold = (what, args) => this.rulesTold(what, args);
+    this.screenPlayer = this.rules ? this.playScreens() : null;
+    this.windowSaid = this.cameraSaid = "";
+    if (this.rules) {
+      this.rules.onTold = (what, args) => this.rulesTold(what, args);
+      this.rts?.drainSelectionEvents(); // what `main()` selected, it selected over there too
+    }
     // A client runs no rules: its step draws the host's payloads, at a rate of its own.
     if (!setup.isHost) {
       this.simHz = CLIENT_HZ;
@@ -5610,11 +5755,8 @@ export class MapViewerScene {
         }
         // The host's count (see `leave`). Our own thread is still there to be asked for a later one.
         if (msg.scores && !this.rules) this.remoteScores = msg.scores;
-        // The sting `MeleeVictoryDialogBJ` and `MeleeDefeatDialogBJ` play is a script's sound, and
-        // the thread that ran them has nothing to play it on.
-        if (this.rules && msg.buttons.some((b) => b.quit)) {
-          this.sounds?.playUi(msg.message === (this.globalStrings?.strings.get("GAMEOVER_VICTORY_MSG") ?? "Victory!") ? "QuestCompleted" : "QuestFailed");
-        }
+        // …but an ending of our own is not the script's to take down.
+        if (msg.gone) return void (this.remoteDialog?.handleId === -1 && !this.matchEnded && (this.remoteDialog = null));
         this.remoteDialog = {
           handleId: -1, // not the script's; nothing looks it up
           message: msg.message,
@@ -5622,11 +5764,12 @@ export class MapViewerScene {
             handleId: -(i + 2), dialogId: -1, text: b.text, hotkey: b.hotkey ?? 0, quit: b.quit, doScoreScreen: b.score === true,
           })),
           visibleFor: new Set([this.localPlayer]),
-          revision: 0,
+          revision: ++this.remoteDialogs, // or the screen takes the next one for this one
         };
       };
     }
   }
+  private remoteDialogs = 0;
 
   async startMelee(config: MeleeConfig, onProgress?: (p: number) => void): Promise<void> {
     if (!this.rts || !this.viewer.map) return;
@@ -6563,6 +6706,7 @@ export class MapViewerScene {
           cutoff: s.cutoff,
           coneInside: s.coneInside,
           coneOutside: s.coneOutside,
+          duration: s.duration / 1000,
           coneOutsideVolume: s.coneOutsideVolume,
           coneOrient: s.coneOrient,
         },
@@ -6649,7 +6793,7 @@ export class MapViewerScene {
         this.rts?.setUnitFlyHeight(id, height, rate);
       },
       setUnitTimeScale: (id, scale) => this.rts?.setUnitTimeScale(id, scale),
-      selectedUnits: (player) => (player === this.localPlayer ? this.rts?.selectedUnitIds() ?? [] : []),
+      selectedUnits: (player) => (player === this.scriptSeat ? this.rts?.selectedUnitIds() ?? [] : []),
       // (selectUnit / clearSelection are in localViewHooks — a selection is this screen's.)
       // IsUnitAlly/IsUnitEnemy: team-based, so neutral hostile (team -1) is nobody's ally.
       // --- the atmospheric distance haze — a DIFFERENT system (7.22) ---
@@ -6922,12 +7066,16 @@ export class MapViewerScene {
     }
     const at = this.rts.pickModelsAt(cssX, cssY, candidates);
     if (hit) {
-      if (at !== null) interp.fireTrackable(this.localPlayer, at, true);
+      if (at !== null) this.trackableEvent(at, true);
       return;
     }
     if (at === this.trackableHovered) return;
     this.trackableHovered = at;
-    if (at !== null) interp.fireTrackable(this.localPlayer, at, false);
+    if (at !== null) this.trackableEvent(at, false);
+  }
+  private trackableEvent(handle: number, hit: boolean): void {
+    if (this.rules) this.askRules("trackable", handle, hit);
+    else this.mapScript?.interp.fireTrackable(this.localPlayer, handle, hit);
   }
 
   /**
@@ -6942,12 +7090,13 @@ export class MapViewerScene {
    */
   private scriptKey(e: KeyboardEvent, down: boolean): void {
     const interp = this.mapScript?.interp;
-    if (!interp || this.replayPlayback || !interp.watchesKeys()) return;
+    if (!interp || this.replayPlayback || !(this.rules || interp.watchesKeys())) return;
     if (down && e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     const meta = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-    interp.firePlayerKey(this.localPlayer, e.keyCode, meta, down);
+    if (this.rules) this.askRules("key", e.keyCode, meta, down);
+    else interp.firePlayerKey(this.localPlayer, e.keyCode, meta, down);
   }
 
   /**
@@ -6974,7 +7123,8 @@ export class MapViewerScene {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     const ev = base + (down ? 0 : 1);
-    if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
+    if (this.rules) this.askRules("event", ev);
+    else if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
   }
   /**
    * A COMPUTER racer's doors onto Azeroth Grand Prix's script (src/ai/plus/azeroth-grand-prix/,
@@ -7456,6 +7606,7 @@ export class MapViewerScene {
   private setMinimapTerrain(path: string): boolean {
     const own = this.mapArchive ? minimapPicture(this.mapArchive) : null;
     const bytes = path ? this.mapArchive?.rawBytes(path) ?? this.vfs.rawBytes(path) : own;
+    if (this.headless && bytes) return (this.minimapTerrainPath = path), true;
     const canvas = bytes ? blpToCanvas(bytes) : null;
     if (!canvas) return false;
     this.minimapTerrainPath = path;
@@ -7607,22 +7758,27 @@ export class MapViewerScene {
         // A REPLAY answers `GetLocalPlayer` as the machine that RECORDED it did, so a script's
         // presentation branches (and anything a map got away with doing inside one) go the
         // way they went in the match.
-        localPlayer: this.replayPlayback ? this.replayPlayback.replay.header.localPlayer : this.localPlayer,
+        localPlayer: this.replayPlayback ? this.replayPlayback.replay.header.localPlayer : this.scriptSeat,
         // Who is only WATCHING — this machine, and the Observers bench (Runtime.watchers).
         watchers: this.replayPlayback
           ? [...(this.replayPlayback.replay.header.observer ? [this.replayPlayback.replay.header.localPlayer] : []), ...this.observers.map((o) => o.id)]
-          : [...(this.observer ? [this.localPlayer] : []), ...this.observers.map((o) => o.id)],
+          : [...(this.observer && !this.rulesHere ? [this.localPlayer] : []), ...this.observers.map((o) => o.id)],
       };
       // Which strings are ORDERS, for `OrderId` (jass/orders.ts): the map's own abilities are
       // loaded by now, so its custom order strings are in the list with the stock ones.
       learnOrderStrings(this.abilities.orderVocabulary());
+      // On the rules thread, what it does to the screen is written down for the page.
+      const recorder = this.rulesHere && !opts.restore
+        ? new ScreenRecorder((dest) => [this.destSimByDoo.get(dest) ?? 0, this.simTreeOfDest.get(dest) ?? 0])
+        : null;
+      this.screenRecorder = recorder;
       const engine = loadMapScript(this.vfs, this.mapArchive, {
         melee: opts.melee,
         runMain: true,
         // A saved game is being loaded: parse and declare, run nothing (see applySave).
         restore: opts.restore,
         seed: this.matchSeed,
-        hooks: this.textHooks(),
+        hooks: recorder ? recorder.wrap(this.textHooks()) : this.textHooks(),
         worldWritingHooks: this.worldWritingHookNames(),
         localViewHooks: this.localViewHookNames(),
         lobby,
@@ -7637,7 +7793,8 @@ export class MapViewerScene {
         // the interpreter itself (ChooseRandomItem draws from its seeded RNG — 7.18).
         onBoot: (e) => {
           this.mapScript = e;
-          for (const seat of this.hostedSeats) e.interp.rt.screens.remote.add(seat);
+          if (this.rulesHere) e.interp.rt.screens.mirror = this.pageSeat;
+          else for (const seat of this.hostedSeats) e.interp.rt.screens.remote.add(seat);
           // A computer the map seats on an AI script of its OWN (`StartMeleeAI(p, "war3mapImported\\…ai")`
           // — src/ai/scriptAi.ts) runs it in a VM of its own on the install's common.j + common.ai,
           // calling the same engine table as this one. The file is the map's import, else the
@@ -7728,6 +7885,7 @@ export class MapViewerScene {
         `[jass] config()+main() ran — ${s.players.size} players, ${s.startLocations.size} start locations, ` +
           `${trigs} event registration(s) (Phase 7 trigger engine).`,
       );
+      recorder?.begin(engine.interp.rt);
       return engine;
     } catch (err) {
       console.warn("[jass] map script failed (non-fatal):", err);
@@ -7855,6 +8013,7 @@ export class MapViewerScene {
   private pumpMapScript(dt: number): void {
     const engine = this.mapScript;
     if (!engine || !this.rts) return;
+    this.sendScreen(); // the last step's, which the page has been shown the world of by now
     try {
       engine.interp.advanceTime(dt); // timers + trigger threads (waits) — 7.4a/7.15
       // …which may have ENDED the match: a script's EndGame leaves the scene from inside this
@@ -7925,6 +8084,8 @@ export class MapViewerScene {
       // "what was selected last time" baseline, so a trigger registered mid-match must not
       // find the whole standing selection waiting for it as news.
       let picks = this.rts.drainSelectionEvents();
+      // On the rules thread the selection is a copy of the one at the page, and so are its events.
+      if (this.rulesHere) picks = picks.map((e) => (e.player === this.localPlayer ? { ...e, player: this.pageSeat } : e));
       // A replay's selections are the RECORDED player's, not the watcher's clicks: those are
       // drained above and dropped, these are what the map hears (game/replay.ts).
       if (this.replayPlayback) {
@@ -7983,6 +8144,7 @@ export class MapViewerScene {
         const y = this.rts.simView.getUnitY(s.attachUnit);
         if (x !== undefined && y !== undefined) {
           this.sounds.moveScript(s.handleId, { x, y, z: this.rts.floorAt(x, y) });
+          this.screenRecorder?.add("moveSound", s.handleId, x, y, this.rts.floorAt(x, y));
         }
       }
       if (s.killWhenDone && s.started && !playing) rt.destroySound(s);
@@ -8291,6 +8453,11 @@ export class MapViewerScene {
         // seated yet is retried rather than silently written off.
         if (sent) this.relayedDialogs.set(p, stamp);
       }
+    }
+    for (const p of this.relayedDialogs.keys()) {
+      if (rt.dialogs.some((d) => d.visibleFor.has(p))) continue;
+      this.relayedDialogs.delete(p);
+      this.rts?.relayDialog(p, { k: "dlg", message: "", buttons: [], gone: true });
     }
     // **The watchers' ending.** Blizzard.j does mean to tell an observer the match is over —
     // `MeleeRemoveObservers` hands each one `GameOverDialogBJ` ("Game over.") — but it finds them
@@ -10100,7 +10267,7 @@ export class MapViewerScene {
 
   private createScriptImage(file: string, sizeX: number, sizeY: number, posX: number, posY: number, _posZ: number, originX: number, originY: number, _originZ: number, type: number): number {
     // "If an invalid path is specified CreateImage returns image(-1)" (jassbot).
-    if (!this.splats || !this.splatTexture?.(file)) return -1;
+    if (!this.splats || !(this.headless ? this.assetFiles().exists(file) : this.splatTexture?.(file))) return -1;
     const id = this.nextScriptImageId++;
     const img: ScriptImage = {
       key: `img:${id}`, file, halfX: sizeX / 2, halfY: sizeY / 2,
@@ -11550,8 +11717,8 @@ export class MapViewerScene {
   /** AddSpecialEffectTarget — a persistent model riding a unit's attachment point. */
   private addSpecialEffectTarget(path: string, unitId: number, attach: string[]): number {
     const u = this.rts?.simView.units.get(unitId);
-    if (!u) return -1;
-    return this.createSpecialFx(path, unitId, attach, u.x, u.y);
+    if (!u && !this.rules) return -1; // (over there it stands: only the page has not been shown it)
+    return this.createSpecialFx(path, unitId, attach, u?.x ?? 0, u?.y ?? 0);
   }
 
   /** Mint the id and start loading. The id is handed back SYNCHRONOUSLY — the script's very
@@ -11571,7 +11738,7 @@ export class MapViewerScene {
       timeScale: 1, seek: null, sounded: { seq: -1, frame: 0 },
     };
     this.specialFx.set(id, fx);
-    void this.loadSpecialFx(id, model, fx);
+    if (!this.rulesHere) void this.loadSpecialFx(id, model, fx); // nothing is drawn there
     return id;
   }
 
@@ -11818,8 +11985,16 @@ export class MapViewerScene {
       // An effect attached to a unit dies with him: WC3 destroys it when the widget leaves
       // the game, and our attachment node goes with the host's model either way.
       if (fx.hostId >= 0 && !this.rts?.simView.units.has(fx.hostId)) {
-        this.destroySpecialFx(id);
-        continue;
+        // Beside a rules thread he may only be out of our sight, and will come back with a new body:
+        // the thread says when he has left the game.
+        if (this.rules) {
+          if (fx.parented) fx.inst?.setParent?.(null);
+          fx.parented = false;
+        } else {
+          this.destroySpecialFx(id);
+          this.screenRecorder?.add("destroyEffect", id);
+          continue;
+        }
       }
       fx.age = ageAfter(fx.age, dt, fx.timeScale, fx.standing);
       const inst = fx.inst;
@@ -13014,7 +13189,8 @@ export class MapViewerScene {
     if (!world || !d.isTree || d.life <= 0 || this.simTreeOfDest.has(d.id)) return;
     const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
     const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-    const tree = world.addTree(d.x, d.y, d.life, blockRadius);
+    if (this.destLink && !this.destLink[1]) return; // felled since, over there
+    const tree = world.addTree(d.x, d.y, d.life, blockRadius, this.destLink?.[1]);
     this.treeFogRadius.set(fogKey(d.x, d.y), blockRadius);
     if (fp) this.nodeFootprints.set(tree.id, { fp, x: d.x, y: d.y });
     this.simTreeOfDest.set(d.id, tree.id);
@@ -21177,10 +21353,12 @@ export class MapViewerScene {
       // (the drains above all) is owed once per step, not once per look.
       if (this.rulesHere && !this.startHeld && this.simTick === this.framedTick) {
         this.last = t - dt;
+        if (performance.now() - this.screenSentAt > 100) this.sendScreen(); // the world stopped behind its last step
         return;
       }
       this.framedTick = this.simTick;
       this.syncRules(dt);
+      this.syncScreen();
       if (this.rulesHere) this.tellPage();
       // Sliced (a phone): on a render clock of game time that runs at real speed about one step
       // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
@@ -24016,6 +24194,12 @@ export class MapViewerScene {
    */
   private beginCinematicSkip(): void {
     if (this.cinematicSkip) return; // already going out
+    if (this.rules) {
+      void this.rules.ask<boolean>("event", EVENT_PLAYER_END_CINEMATIC, true).then((answered) => {
+        if (answered) this.cinematicSkip ??= { t: 0, fired: false };
+      }, () => {});
+      return;
+    }
     const interp = this.mapScript?.interp;
     if (!interp?.playerEventAnswered(this.localPlayer, EVENT_PLAYER_END_CINEMATIC)) return;
     this.cinematicSkip = { t: 0, fired: false };
@@ -24029,7 +24213,8 @@ export class MapViewerScene {
     skip.t += dt;
     if (!skip.fired && skip.t >= SKIP_FADE_OUT) {
       skip.fired = true;
-      this.mapScript?.interp.firePlayerEvent(this.localPlayer, EVENT_PLAYER_END_CINEMATIC);
+      if (this.rules) this.askRules("event", EVENT_PLAYER_END_CINEMATIC);
+      else this.mapScript?.interp.firePlayerEvent(this.localPlayer, EVENT_PLAYER_END_CINEMATIC);
     }
     // A map that answers the skip by fading out ITSELF is going to black anyway — the Frozen
     // Throne credits take 2 s over it (`Trig_End_Actions`) and end the game at the bottom.

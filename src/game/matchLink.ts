@@ -115,6 +115,8 @@ export interface MatchChannel {
 export interface DialogMessage {
   k: "dlg";
   message: string;
+  /** The script took its dialog down again (a vote whose time ran out), and nothing is put up. */
+  gone?: boolean;
   /** `hotkey` is the button's DialogAddButton key (GetLocalizedHotkey's char code), so the
    *  recipient's buttons answer the keyboard the way the authority's own would. */
   buttons: { text: string; quit: boolean; hotkey?: number; score?: boolean }[];

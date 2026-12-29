@@ -36,6 +36,18 @@ function copyOf<T extends Drawn>(obj: T): T {
 export class SeatScreens {
   /** The players whose screen is another machine's. Set by the host's end of the wire. */
   readonly remote = new Set<number>();
+  /** The player who sits at THIS machine's script but looks at another's screen: a match played
+   *  alone whose rules are on a thread (docs/rules-thread.md). The handle's own copy is theirs, as
+   *  it is for any player sitting here, and it is sent to them as a remote one's is. */
+  mirror: number | null = null;
+  /** Everybody whose screen has to be sent to them. */
+  *served(): Generator<number> {
+    if (this.mirror !== null) yield this.mirror;
+    yield* this.remote;
+  }
+  serves(seat: number): boolean {
+    return seat === this.mirror || this.remote.has(seat);
+  }
   /** What everybody else sees of a board THIS machine's player was shown something private on. */
   private readonly common = new Map<number, Drawn>();
   /** The copies of one player's own: seat → handle id → copy. */
@@ -158,6 +170,11 @@ export class SeatScreens {
   }
 
   changed(handleId: number, seats: Iterable<number>): void {
+    if (this.mirror !== null) this.note(handleId, [this.mirror]); // told nothing twice: a feed sends what differs
+    this.note(handleId, seats);
+  }
+
+  private note(handleId: number, seats: Iterable<number>): void {
     for (const seat of seats) {
       let set = this.dirty.get(seat);
       if (!set) this.dirty.set(seat, (set = new Set()));

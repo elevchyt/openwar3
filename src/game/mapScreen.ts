@@ -95,7 +95,7 @@ export class MapScreens {
 
   /** Whether an event a player says they raised on a frame is one they could have. */
   pressed(seat: number, frame: number, event: number): boolean {
-    if (!this.rt.screens.remote.has(seat) || !mayPress(this.rt, seat, frame, event)) return false;
+    if (!this.rt.screens.serves(seat) || !mayPress(this.rt, seat, frame, event)) return false;
     const second = Math.floor(this.clock);
     let count = this.presses.get(seat);
     if (count?.second !== second) this.presses.set(seat, (count = { second, n: 0 }));
@@ -103,17 +103,17 @@ export class MapScreens {
   }
 
   say(seat: number, text: string, seconds: number): void {
-    if (this.rt.screens.remote.has(seat)) this.queue(seat).push([text, seconds]);
+    if (this.rt.screens.serves(seat)) this.queue(seat).push([text, seconds]);
   }
 
   clear(seat: number): void {
-    if (this.rt.screens.remote.has(seat)) this.lines.set(seat, [null]);
+    if (this.rt.screens.serves(seat)) this.lines.set(seat, [null]);
   }
 
   /** A ping meant for this player — Founders of the North's Location Obelisk answering whoever
    *  bought from it. Leaves on the step it was made, like a line. */
   ping(seat: number, ping: MinimapPing): void {
-    if (!this.rt.screens.remote.has(seat)) return;
+    if (!this.rt.screens.serves(seat)) return;
     let q = this.pings.get(seat);
     if (!q) this.pings.set(seat, (q = []));
     q.push(ping);
@@ -127,16 +127,16 @@ export class MapScreens {
 
   /** This player came back, with a screen that missed whatever was sent meanwhile: all of it again. */
   owe(seat: number): void {
-    if (this.rt.screens.remote.has(seat)) this.told.set(seat, nothing());
+    if (this.rt.screens.serves(seat)) this.told.set(seat, nothing());
   }
 
   tick(dt: number): void {
     this.clock += dt;
     this.wait -= dt;
     const look = this.wait <= 0;
-    if (look) this.wait = INTERVAL;
+    if (look) this.wait = this.rt.screens.mirror === null ? INTERVAL : 0; // next door, and drawn live as ever
     if (!look && this.lines.size === 0 && this.pings.size === 0) return;
-    for (const seat of this.rt.screens.remote) {
+    for (const seat of this.rt.screens.served()) {
       const msg: MapScreenMessage = { k: "scr" };
       const lines = this.lines.get(seat);
       if (lines) msg.m = lines;

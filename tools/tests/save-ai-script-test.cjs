@@ -218,5 +218,26 @@ for (const start of [chapter, melee]) for (const at of SAVES) {
   check(`${at} s: …giving ${a.orders.length} orders the same`, JSON.stringify(a.orders) === JSON.stringify(b.orders) && a.orders.length > 0);
 }
 
+// A seat with no script, which a custom map hands out as it is played: the match it is loaded into
+// never made one, so the save alone does.
+{
+  console.log("\nan idle computer:");
+  const a = makeWorld(AI);
+  a.add(AI, "ogru", 600, 600);
+  a.ai.addCaster(AI, true);
+  a.run(5);
+  const json = JSON.stringify(encodeGraph(roots(a)));
+  const b = makeWorld(AI);
+  b.add(AI, "ogru", 600, 600);
+  decodeGraph(JSON.parse(json), roots(b), {}, { lost: [], missingExternals: [] });
+  let threw = "";
+  try {
+    b.run(5);
+  } catch (err) {
+    threw = String(err);
+  }
+  check("it plays on", b.ai.casters.length === 1 && !threw, threw);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall checks passed");
 process.exit(failed ? 1 : 0);

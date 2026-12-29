@@ -758,6 +758,21 @@ export class Authority {
     this.defaultFoodCeiling = value === null ? engineFoodCeiling() : Math.max(0, Math.floor(value));
   }
 
+  /** What a script wrote over a player's food and hero tokens, for the page of a match whose rules
+   *  are on a thread of their own (docs/rules-thread.md): the snapshots carry units, not these. */
+  scriptLedgers(): Array<Array<[number, number]>> {
+    return this.ledgers().map((m) => [...m]);
+  }
+  setScriptLedgers(told: Array<Array<[number, number]>>): void {
+    this.ledgers().forEach((mine, i) => {
+      mine.clear();
+      for (const [player, n] of told[i]) mine.set(player, n);
+    });
+  }
+  private ledgers(): Array<Map<number, number>> {
+    return [this.foodCapAdjust, this.foodUsedAdjust, this.foodCapCeiling, this.heroTokens];
+  }
+
   /** Debug "add food" cheat — raise a player's supply cap. */
   addFoodBonus(player: number, amount: number): void {
     this.cheatFoodBonus.set(player, (this.cheatFoodBonus.get(player) ?? 0) + amount);

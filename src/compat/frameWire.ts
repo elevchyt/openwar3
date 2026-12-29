@@ -128,6 +128,7 @@ export class FrameFeed {
 
   /** Is this frame, or one it hangs on, for this machine's player alone? */
   private kept(rt: Runtime, seat: number, handle: number): boolean {
+    if (seat === rt.screens.mirror) return false; // it IS this machine's player
     const { frames, marks } = frameModel(rt);
     const own = frames.get(handle);
     if (own && marks.has(own) && rt.askerRunning) return true; // worked out from what the host can see

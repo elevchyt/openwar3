@@ -3,7 +3,9 @@
 
 import type { PickedInstall } from "../assets/opfs";
 import { edition } from "../data/edition";
+import { mapDataSink } from "../game/mapDataSink";
 import { matchLogSink } from "../game/matchLogSink";
+import { saveSink } from "../game/save/saveSink";
 import { patchLevel } from "../patches";
 import type { MatchChannel, MatchLinkSetup, RulesPort } from "../game/matchLink";
 import type { MeleeConfig } from "../ui/lobby";
@@ -37,7 +39,13 @@ export class RulesThread implements RulesPort {
   private hears: ((from: number, data: unknown) => void) | null = null;
   /** Settles when the match stands over there: false when it could not be laid out. */
   readonly ready: Promise<boolean>;
-  onTold: (what: string, args: unknown[]) => void = () => {};
+  /** What the thread told us before the match's scene was there to hear it. */
+  private readonly untold: Array<[string, unknown[]]> = [];
+  private told: ((what: string, args: unknown[]) => void) | null = null;
+  set onTold(hear: (what: string, args: unknown[]) => void) {
+    this.told = hear;
+    for (const [what, args] of this.untold.splice(0)) hear(what, args);
+  }
   onProgress: (at: number) => void = () => {};
   /** The thread died with a match on it. */
   onLost: (why: string) => void = (why) => console.error("[rules] lost:", why);
@@ -55,7 +63,7 @@ export class RulesThread implements RulesPort {
     worker.onmessage = (e: MessageEvent<FromRules>) => {
       const m = e.data;
       if (m.k === "wire") this.hears ? this.hears(RULES_PEER, m.data) : this.early.push(m.data);
-      else if (m.k === "tell") this.onTold(m.what, m.args);
+      else if (m.k === "tell") this.told ? this.told(m.what, m.args) : this.untold.push([m.what, m.args]);
       else if (m.k === "log") this.log(m);
       else if (m.k === "progress") this.onProgress(m.at);
       else if (m.k === "ready") settle(true);
@@ -75,14 +83,17 @@ export class RulesThread implements RulesPort {
     worker.onerror = (e) => (up ? console.error("[rules]", e.message) : fail(e.message || "the worker could not be loaded"));
   }
 
-  static start(install: PickedInstall, map: Uint8Array, mapPath: string, config: MeleeConfig, file: RulesStart["file"]): RulesThread | null {
+  static start(install: PickedInstall, map: Uint8Array, mapPath: string, config: MeleeConfig, file: RulesStart["file"], canvasHeight: number): RulesThread | null {
     const shared = share(install);
     if (!shared) return null;
     const t = new RulesThread(new Worker(new URL("./rules.worker.ts", import.meta.url), { type: "module", name: "rules" }));
     t.post({
       k: "start", install: shared, map, mapPath, config, file, edition: edition(), patch: patchLevel(),
       storage: Object.fromEntries(Object.entries(localStorage)), search: location.search,
+      window: [innerWidth, innerHeight, canvasHeight || innerHeight],
     });
+    void Promise.all([mapDataSink().all().catch(() => []), saveSink().list().catch(() => [])])
+      .then(([preload, saves]) => t.post({ k: "files", preload, saves: saves.map((f) => f.name.toLowerCase()) }));
     return t;
   }
 

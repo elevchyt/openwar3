@@ -110,9 +110,16 @@ Top self-time after row 7, as a share of all CPU:
 
 ## The rules off the page's thread
 
-A solo melee match runs its rules in a worker (docs/rules-thread.md, with the figures): a 450-unit
+A match played alone runs its rules in a worker (docs/rules-thread.md, with the figures): a 450-unit
 fight went from 43–61 to 93–109 frames a second. Exact work, no trade in the picture; it costs
 about 450 MB, and it is separate runs that were compared, not interleaved ones.
+
+## The icon warmer's canvases
+
+The background icon decode (`warmIconCache`) drew each icon to a canvas and asked for its PNG. With
+the graphics card busy, a GPU-backed canvas answered only after 60–80 ms: 15 frozen frames in the
+first 15 seconds of a match on Echo Isles. `blpToDataUrl` now keeps that canvas in memory
+(`willReadFrequently`), and the same run has no decode over 4 ms. *Exact.*
 
 ## Still on the list
 

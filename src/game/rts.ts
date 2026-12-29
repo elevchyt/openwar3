@@ -3768,6 +3768,20 @@ export class RtsController {
     this.announceSelection();
   }
 
+  /** THE RULES THREAD: the selection is the one made at the page, `again` those clicked twice. */
+  adoptSelection(ids: number[], again: number[]): void {
+    this.selected.clear();
+    for (const id of ids) if (this.sim.units.has(id)) this.selected.add(id);
+    this.primary = this.selected.values().next().value ?? null;
+    this.reselected.push(...again);
+  }
+  scriptLedgers(): ReturnType<Authority["scriptLedgers"]> {
+    return this.authority.scriptLedgers();
+  }
+  setScriptLedgers(told: ReturnType<Authority["scriptLedgers"]>): void {
+    this.authority.setScriptLedgers(told);
+  }
+
   /** Remove a unit from the selection (keeping the primary consistent). */
   private deselect(id: number): void {
     this.selected.delete(id);

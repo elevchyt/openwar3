@@ -570,6 +570,11 @@ export class AiCaster {
 
   constructor(private readonly view: CasterView) {}
 
+  /** The view's questions again, where a saved game brought this back without them. */
+  rewire(view: CasterView): void {
+    Object.assign(this.view, view);
+  }
+
   /** Everybody on our side, and every foe of ours that one of them can see. */
   private sides(): { own: SimUnit[]; foes: SimUnit[] } {
     const own: SimUnit[] = [];

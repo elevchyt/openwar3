@@ -10,20 +10,26 @@ export interface BlpOptions {
   /** Draw a PAINTED texture whose alpha channel is entirely zero as opaque — the night elf
    *  and undead menu button faces. Opt-in, and only the UI chrome opts in: see reviveDeadAlpha. */
   reviveDeadAlpha?: boolean;
+  /** The canvas is wanted for its bytes, not to be drawn from: keep it in memory. */
+  readBack?: boolean;
 }
 
 /** On a PHONE the decoded image's canvas stays in memory, not on the GPU (render/mobilePerf.ts
  *  `FX_CANVAS`): it is read back (a data URL) or drawn into another canvas, never shown, and each
  *  GPU-backed one was a surface the browser's GPU thread made and read back — the icon warmer's
- *  sixty a second took a frame's worth of that thread's time. The desktop is left as it was. */
+ *  sixty a second took a frame's worth of that thread's time. On a desktop only the ones that ARE
+ *  read back: a 64×64 icon's data URL waited 60–80 ms for a busy graphics card to hand it over,
+ *  once a second for as long as the warmer ran. */
 const CPU_CANVAS = FX_CANVAS;
+const READ_BACK: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanvasElement | null {
   // A map may import its art as TARGA under any name a texture is asked for by — an item icon
   // `BTN….tga`, a cinematic filter mask in `war3mapImported\` (RLE, 32-bit). The game reads
   // either format wherever it reads an image, so the bytes decide, not the caller.
-  if (isDds(bytes)) return ddsToCanvas(bytes);
-  if (!isBlp(bytes)) return tgaToCanvas(bytes);
+  const kept = opts.readBack ? READ_BACK : CPU_CANVAS;
+  if (isDds(bytes)) return ddsToCanvas(bytes, kept);
+  if (!isBlp(bytes)) return tgaToCanvas(bytes, kept);
   try {
     const image = new BlpImage();
     image.load(bytes);
@@ -32,7 +38,7 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
+    canvas.getContext("2d", kept)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;
@@ -50,7 +56,7 @@ function isDds(bytes: Uint8Array): boolean {
 }
 
 /** The DDS twin of `blpToCanvas` — what a 1.32+ editor's map imports its icons as. */
-function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
+function ddsToCanvas(bytes: Uint8Array, kept = CPU_CANVAS): HTMLCanvasElement | null {
   try {
     const image = new DdsImage();
     image.load(bytes.slice()); // a copy: the parser reads the header off the START of the buffer behind the view
@@ -58,7 +64,7 @@ function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d", CPU_CANVAS)!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    canvas.getContext("2d", kept)!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
     return canvas;
   } catch {
     return null;
@@ -67,7 +73,7 @@ function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
 
 /** The TGA twin of `blpToCanvas` — a map's `war3mapPreview.tga` is the one TGA the UI draws
  *  (Bleach vs One Piece's is a plain 24-bit 256×256). */
-export function tgaToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
+export function tgaToCanvas(bytes: Uint8Array, kept = CPU_CANVAS): HTMLCanvasElement | null {
   try {
     const image = new TgaImage();
     image.load(bytes);
@@ -76,7 +82,7 @@ export function tgaToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
+    canvas.getContext("2d", kept)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;
@@ -131,5 +137,5 @@ function reviveDeadAlpha(data: ImageData): void {
 }
 
 export function blpToDataUrl(bytes: Uint8Array): string | null {
-  return blpToCanvas(bytes)?.toDataURL() ?? null;
+  return blpToCanvas(bytes, { readBack: true })?.toDataURL() ?? null;
 }

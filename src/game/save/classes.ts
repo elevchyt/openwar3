@@ -125,7 +125,7 @@ export function registerSaveClasses(): void {
   registerSaveClass("ai.CreepView", CreepView);
   registerSaveClass("ai.AiCaster", AiCaster);
   registerSaveClass("ai.AiPlayer", AiPlayer);
-  registerSaveClass("ai.ScriptAi", ScriptAi);
+  registerSaveClass<ScriptAi>("ai.ScriptAi", ScriptAi, [], { load: (ai) => ai.rewireCasters() });
   registerSaveClass("ai.CasterSeat", CasterSeat);
   registerSaveClass("ai.ScriptSeat", ScriptSeat);
   registerSaveClass("ai.ScriptCaptain", ScriptCaptain);

@@ -12,10 +12,12 @@ import { loadProfile } from "../vfs/loader";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import { fileReader } from "../vfs/casc";
 import { urlReader } from "../assets/remoteInstall";
+import { setMapDataSink } from "../game/mapDataSink";
 import { setMatchLogSink } from "../game/matchLogSink";
+import { applyGameFont } from "../ui/gameFont";
 import { parseMapInfo } from "../world/mapInfo";
 import type { MatchChannel, MatchLinkSetup } from "../game/matchLink";
-import { PAGE_PEER, RULES_PEER, type FromRules, type InstallShare, type RulesStart, type ToRules } from "./messages";
+import { PAGE_PEER, RULES_PEER, type FromRules, type InstallShare, type RulesFiles, type RulesStart, type ToRules } from "./messages";
 import { worldCanvas } from "./noPage";
 
 function openInstall(s: InstallShare): Parameters<typeof loadProfile>[0] {
@@ -30,18 +32,21 @@ function openInstall(s: InstallShare): Parameters<typeof loadProfile>[0] {
   };
 }
 
-export async function hostMatch(m: RulesStart, post: (m: FromRules) => void): Promise<{ take(m: ToRules): void }> {
+export async function hostMatch(m: RulesStart, post: (m: FromRules) => void, files: Promise<RulesFiles>): Promise<{ take(m: ToRules): void }> {
   const at = performance.now();
   const took = (what: string): void => console.info(`[rules] ${what} at ${(performance.now() - at).toFixed(0)} ms`);
   useHeadlessImages();
   setEdition(m.edition);
   if (m.patch !== patchLevel()) setPatchLevel(m.patch);
   const load = await loadProfile(openInstall(m.install), DEFAULT_PROFILE, () => {});
+  applyGameFont(load.vfs); // a map measures the words it frames
   took("install mounted");
   const info = parseMapInfo(m.map, m.mapPath);
   setMapDataSet(info.isMelee ? "melee" : "custom", info.format?.dataSet);
 
-  const scene = await MapViewerScene.create(worldCanvas(), load.vfs, null);
+  const canvas = worldCanvas();
+  (canvas as { clientHeight: number }).clientHeight = m.window[2];
+  const scene = await MapViewerScene.create(canvas, load.vfs, null);
   scene.setHeadless(true);
   scene.loadMap(m.map);
   scene.start();
@@ -62,6 +67,9 @@ export async function hostMatch(m: RulesStart, post: (m: FromRules) => void): Pr
     append: (_id, text) => post({ k: "log", text }),
     end: async () => post({ k: "log", end: true }),
   });
+  const { preload, saves } = await files;
+  setMapDataSink({ all: async () => preload, write: async (path, bytes) => (post({ k: "tell", what: "preload", args: [path, bytes] }), true) });
+  scene.knownSaves = new Set(saves);
   scene.setReplayMap(m.file.map, m.file.install);
   scene.hostFor(setup);
   const config = { ...m.config, localPlayer: watcher, observer: true };

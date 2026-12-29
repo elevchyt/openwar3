@@ -12,26 +12,52 @@ fog or smoothing is new here, and what a LAN client may not know, the page does 
 
 | File | What it is |
 |---|---|
-| `src/rules/eligible.ts` | which maps may (`plainMeleeScript`) |
 | `src/rules/rulesThread.ts` | the page's end: starts the worker, is the wire, `ask`s it |
 | `src/rules/rules.worker.ts`, `hosted.ts` | the thread's end: mounts the install, hosts the match |
 | `src/rules/noPage.ts` | the little of a page (`window`, `document`, timers) the engine asks for there |
 | `src/rules/messages.ts` | everything that crosses |
+| `src/rules/screenRelay.ts` | what a map's script does to the screen, written down there and done here |
 | `main.ts` `rulesStayBecause` | which matches do |
 
 ## When it is used
 
-One person against computers, on a plain melee map, with at least 4 cores, 8 GB and a 64-bit
-browser engine, not on a phone. Everything else (LAN, campaigns, custom maps, observed matches,
-replays, a loaded game, a `?dev` boot) keeps its rules on the page, as before. `?rules=thread` and
-`?rules=page` say so outright; an ineligible map stays on the page even when told `thread`.
+One person playing alone, on any melee or custom map (JASS or Lua), with at least 4 cores, 8 GB and
+a 64-bit browser engine, not on a phone. Everything else (LAN, campaign chapters, observed matches,
+replays, a loaded game, a `?dev` boot) keeps its rules on the page, as before. `?rules=page` and
+`?rules=thread` say so outright; `thread` does not move a campaign or an observed match.
 If the thread cannot start, the match is played on the page.
 
-A **plain** map is one whose script does no more than a melee map's: the melee library and the
-World Editor's own item drops. What a script puts on a screen has to be carried across, and what the
-player does to a script has to be carried back. The melee library's dialogs, lines, timers and pings
-are. A cinematic, a sound, a trackable or a key the map listens for are not, and such a map would
-quietly lose them. That is the rule to widen, one kind of thing at a time.
+## A custom map's screen
+
+Both ends run the map's `config()` and `main()` with the same seed, so both start with the same
+effects, music, boards, frames and handles. After that only the thread's script is pumped, and three
+things carry what it does to a screen it does not have:
+
+- **Hooks.** A script reaches the engine through one table (`EngineHooks`, jass/runtime.ts).
+  `SCREEN_HOOKS` names the ones that draw, sound or move the camera: each call is written down on the
+  thread (`ScreenRecorder`) and made again on the page (`ScreenPlayer`), in order, beside the snapshot
+  of the same step. `RULES_HOOKS` names the ones that write the world, which the snapshots bring.
+  A NEW HOOK THAT ACTS GOES IN ONE OF THE TWO, or `tools/tests/rules-relay-test.cjs` fails.
+- **Tables** the script writes without a hook (floating text, quests, trackables, the resources it
+  shows) travel whole, when they change.
+- **Boards, frames and dialogs** go the way they go to a LAN player (docs/multiplayer.md "The map's
+  screen"). A dialog the script takes down again is a message of its own (`DialogMessage.gone`).
+
+What the player does to a script goes the other way through `rulesAsked`: keys, arrows, trackables,
+the selection, the camera and the size of the window. The traps, each of them met:
+
+- **The two ends number what they make apart.** An effect made after `main()` has one id there and
+  another here, so the page keeps a table (`idOf`). Destructibles take the thread's ids.
+- **A unit out of sight has no body here.** Its look (scale, tint, height) is kept and put on again
+  when it comes back; a clip waits for the body and is played once.
+- **The camera has two hands on it.** What the page says of its camera counts only once it has
+  carried out the script's last move of it (`ScreenRecorder.newer`), or the two chase each other.
+- **A script waits on sounds.** The thread's board is deaf but keeps time, off the files' own
+  headers (`src/audio/soundLength.ts`).
+- **The thread decodes no picture nobody sees.** Legion TD's load was 26 s longer for one minimap image.
+
+Not carried: a frame's size and text where the script changes one of the game's OWN frames. A map
+whose `main()` depends on something other than the seed would part the two ends.
 
 ## What differs from a LAN game
 
@@ -72,6 +98,9 @@ about 70 ms behind the rules, except that a unit of one's own sets off at once.
 |---|---|---|---|
 | rules on the page | 43–61 | 38–48 ms | 52–61 ms |
 | rules on the thread | 93–109 | 17–20 ms | 29–43 ms |
+
+Bleach vs One Piece with insane computers (about 160 units, dev build, one run each) gained much
+less: 267 → 293 frames a second, the slowest 5 % 10.1 → 6.1 ms, the slowest 1 % no better.
 
 The figures are of separate runs and swing by a third, so read the gap and not the digits. A quiet
 match gains nothing: there was nothing in the way.

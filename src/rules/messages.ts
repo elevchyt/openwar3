@@ -4,6 +4,7 @@
 
 import type { MeleeConfig } from "../ui/lobby";
 import type { Edition } from "../data/edition";
+import type { MapDataFile } from "../game/mapDataSink";
 
 /** The relay peers the two ends stand for in the match's own wire. */
 export const RULES_PEER = 0;
@@ -33,12 +34,18 @@ export interface RulesStart {
   /** What a replay and the log name the match by (`MapViewerScene.setReplayMap`). */
   file: { map: { path: string; name: string; hash: string; size: number }; install: string };
   storage: Record<string, string>;
+  /** The page's window, and the height of the map's picture in it: a script lays its frames out by them. */
+  window: [width: number, height: number, canvas: number];
   /** The page's own query string: the developer's flags (`?dev&simhz=…`) reach both halves. */
   search: string;
 }
 
+export type RulesFiles = Extract<ToRules, { k: "files" }>;
+
 export type ToRules =
   | RulesStart
+  /** What takes a moment to read: the maps' preload files, and the names of the saved games. */
+  | { k: "files"; preload: MapDataFile[]; saves: string[] }
   | { k: "wire"; data: unknown }
   /** The page is up: the match begins. */
   | { k: "go" }

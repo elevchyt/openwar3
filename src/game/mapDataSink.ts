@@ -27,6 +27,11 @@ interface NativeMapData {
 
 let cached: MapDataSink | undefined;
 
+/** The rules thread's: the page's folder, read before the match and written through the page. */
+export function setMapDataSink(sink: MapDataSink): void {
+  cached = sink;
+}
+
 /** The folder this build has: the desktop shell's, the dev server's, or the page's own. */
 export function mapDataSink(): MapDataSink {
   if (cached) return cached;

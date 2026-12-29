@@ -88,8 +88,6 @@ import { SoundBoard } from "./audio/sounds";
 import type { DataSource } from "./vfs/types";
 import type { MeleeConfig, SlotConfig } from "./ui/lobby";
 import { RulesThread } from "./rules/rulesThread";
-import { plainMeleeScript } from "./rules/eligible";
-import { readMapScript } from "./world/triggers";
 import { mobilePerf } from "./render/mobilePerf";
 import { resolveRace } from "./data/races";
 import { mountedInstall } from "./vfs/loader";
@@ -1411,12 +1409,12 @@ async function startGame(
   // A HEADLESS instance shows no screen and so waits on none (src/headlessBoot.ts).
   const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
   let rules: RulesThread | null = null;
-  const onPage = alone ? rulesStayBecause(info, config, mapBytes) : "not a match played alone";
+  const onPage = alone ? rulesStayBecause(config) : "not a match played alone";
   if (onPage) console.info(`[rules] on the page: ${onPage}`);
   else {
     const path = mapPath ?? (map instanceof File ? [...installMaps].find(([, f]) => f === map)?.[0] : undefined) ?? config.mapName ?? info.name;
     config = settled(config);
-    rules = RulesThread.start(mountedInstall()!, mapBytes, path, config, { map: { path, name: info.name, hash: fnv64(mapBytes), size: mapBytes.length }, install: installFlavour });
+    rules = RulesThread.start(mountedInstall()!, mapBytes, path, config, { map: { path, name: info.name, hash: fnv64(mapBytes), size: mapBytes.length }, install: installFlavour }, mapCanvas.clientHeight);
   }
   if (gate && loading) {
     gate.onReady = (peer) => loading.setPeerReady(peer);
@@ -1617,17 +1615,17 @@ function previewOf(bytes: Uint8Array): MapPreview | null {
 let rulesThread: RulesThread | null = null;
 
 /**
- * Do this match's rules go on a thread of their own? One person against computers on a plain melee
- * map (rules/eligible.ts), on a machine with the cores and the memory for a second copy of the
+ * Do this match's rules go on a thread of their own? One person, alone or with
+ * computers, on any map but a campaign's, on a machine with the cores and the memory for a second copy of the
  * world. `?rules=thread` and `?rules=page` say so outright, and a `?dev` boot stays on the page:
  * its tools reach straight into the world. Null when they do, else why they stay on the page.
  */
-function rulesStayBecause(info: MapInfo, config: MeleeConfig, map: Uint8Array): string | null {
+function rulesStayBecause(config: MeleeConfig): string | null {
   const flags = new URLSearchParams(location.search);
   const said = flags.get("rules");
   if (said === "page") return "asked for";
   if (!mountedInstall() || typeof OffscreenCanvas === "undefined") return "nothing to start a thread with";
-  if (!info.isMelee || config.campaign) return "not a melee map";
+  if (config.campaign) return "a campaign chapter";
   if (config.observer || !config.slots.some((s) => s.controller === "user")) return "nobody plays";
   if (said !== "thread") {
     const { hardwareConcurrency, deviceMemory } = navigator as Navigator & { deviceMemory?: number };
@@ -1638,18 +1636,15 @@ function rulesStayBecause(info: MapInfo, config: MeleeConfig, map: Uint8Array): 
       return `the machine (${hardwareConcurrency} cores, ${deviceMemory ?? "?"} GB, heap ${Math.round(heap / 1048576)} MB)`;
     }
   }
-  try {
-    const script = readMapScript(new MpqDataSource("map", map));
-    return script.language === "jass" && plainMeleeScript(script.source) ? null : "the map's script does more than a melee map's";
-  } catch {
-    return "the map's script cannot be read"; // the page will say what is wrong with it
-  }
+  return null;
 }
 
 /** The config with every roll in it made, so that two copies of the match make the same ones. */
 function settled(config: MeleeConfig): MeleeConfig {
+  const seat = config.slots.find((s) => s.id === config.localPlayer) ?? config.slots.find((s) => s.controller === "user");
   return {
     ...config,
+    localPlayer: seat?.id,
     seed: config.seed ?? randomSeed(),
     slots: config.slots.map((s) => (s.race === "random" ? { ...s, race: resolveRace(s.race), random: true } : s)),
   };

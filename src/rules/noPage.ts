@@ -141,18 +141,18 @@ const FRAME_MS = 5;
 /** Lay the missing page over the worker's global scope. `storage` is the page's localStorage as it
  *  stood when the match started: the options are read out of it, and what is written here goes
  *  nowhere, since the page keeps the real one. */
-export function installNoPage(storage: Record<string, string>): void {
+export function installNoPage(storage: Record<string, string>, size: [number, number, number], stored: (key: string, value: string) => void): void {
   const g = globalThis as unknown as Record<string, unknown>;
   const put = (k: string, v: unknown): void => void Object.defineProperty(g, k, { value: v, configurable: true, writable: true });
   const store = new Map(Object.entries(storage));
   put("localStorage", {
-    getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, String(v)),
+    getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => (store.set(k, String(v)), stored(k, String(v))),
     removeItem: (k: string) => void store.delete(k), key: (i: number) => [...store.keys()][i] ?? null, clear: () => store.clear(),
     get length() { return store.size; },
   });
   put("sessionStorage", g.localStorage);
   put("document", nothing({
-    hidden: false, visibilityState: "visible", readyState: "complete", cookie: "", fonts: nothing({ ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]) }),
+    hidden: false, visibilityState: "visible", readyState: "complete", cookie: "", fonts: g.fonts ?? nothing({ ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]) }),
     createElement: (tag: string) => (tag === "canvas" ? canvas() : nothing({ tagName: tag.toUpperCase() })),
     createElementNS: (_ns: string, tag: string) => nothing({ tagName: tag }),
   }));
@@ -173,8 +173,8 @@ export function installNoPage(storage: Record<string, string>): void {
   });
   put("cancelAnimationFrame", (id: number) => void frames.delete(id));
   put("screen", { width: 1280, height: 720, availWidth: 1280, availHeight: 720 });
-  put("innerWidth", 1280);
-  put("innerHeight", 720);
+  put("innerWidth", size[0]);
+  put("innerHeight", size[1]);
   put("devicePixelRatio", 1);
   put("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   put("getComputedStyle", () => nothing());

@@ -6080,8 +6080,8 @@ export class SimWorld {
   }
 
   /** `life` is the destructable's own (its row's `HP`, a map's edit of it, its placed share). */
-  addTree(x: number, y: number, life = TREE_HP, blockRadius = 64): SimTree {
-    const tree: SimTree = { id: this.nextNodeId++, x, y, hp: life, blockRadius };
+  addTree(x: number, y: number, life = TREE_HP, blockRadius = 64, id = this.nextNodeId++): SimTree {
+    const tree: SimTree = { id, x, y, hp: life, blockRadius };
     this.trees.set(tree.id, tree);
     return tree;
   }
