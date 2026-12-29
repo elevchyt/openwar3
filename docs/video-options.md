@@ -444,7 +444,7 @@ its own, its matrix, tint and clip colours in uniforms, and a draw call for ever
 geoset — about 1,750 draws and twenty GL calls each in a 500-unit fight. `mdx/ow3crowd.js` (in the
 viewer patch) draws them together. Every skeleton in view goes into one float texture, sent in one
 upload; matrix, colour, texture animation and "my bones begin here" are per-instance attributes
-(`ANGLE_instanced_arrays`, 24 floats a record); and one instanced draw is made for each part of a
+(`ANGLE_instanced_arrays`, one record a body); and one instanced draw is made for each part of a
 model, split only by what is really state: the texture (a team colour is one) and the detail level.
 The same fight takes **49 draws**. GTX 1650, 1080p, alternating runs: **58 → 74 fps**.
 
@@ -472,6 +472,33 @@ is where one body's glow crosses another's, whose order was never exact. 380 of 
 each drawn both ways in a random clip, agree. `render-crowd-test.cjs` holds what every draw is
 handed. `ow3Flags.nocrowd` turns it off in a running match, for a measurement. A phone keeps its
 older grouping of identical props (docs/android.md): nobody has measured this on one.
+
+### Clips on the graphics card
+
+What a clip makes of a skeleton never changes, yet a crowd composed it and sent it again every frame.
+`mdx/ow3clips.js` (viewer patch) composes it ONCE, at 120 samples a second, into a float texture that
+stays on the card. A body in the middle of a clip then costs the page one lookup: its record (28
+floats now) says which sample it is on and how far into the next, and `sd.vert`'s `fetchMatrix` reads
+the two and mixes them. No pose buckets, no distance LOD, no bones in the frame's upload.
+
+- **What is still the page's**: a cross-fade (it mixes two clips), a billboarded or own-clock part
+  (composed per body as before; the texture holds a MARK in its place that sends the shader to the
+  few matrices the body brought), and whatever acts on the world. An emitter that emits, a model hung
+  on a hand and a click work out only the bones they ask about (`ow3Need`, `ow3BonesAt`), exactly.
+- **Pieces**: a clip goes up 128 intervals at a time, when first worn; the work is rationed a frame
+  (`WORK`), and a body whose piece is not there yet is posed the old way. A piece whose in-between
+  samples are what mixing makes of their neighbours keeps every second or fourth (`thin`, 0.15 units).
+- **A jump is not mixed**: an interval with a stepped key, or two keys closer than the sampling can
+  show, snaps (`jumpsOf`), or an arrow would be seen flying back to the quiver.
+- **Memory**: 12 MB, doubling to 96, then the piece unworn for longest goes.
+- **Exactness**: over ten of the game's models 99 bones in 100 are within 0.2 of a world unit of the
+  track and 999 in 1000 within 1.1; the page's own answers are exact (`render-clips-test.cjs`).
+  In one stopped frame of a 170-unit fight 1.8 % of the pixels change at all and 0.07 % by much:
+  the old way showed the clip at a 1/240 s bucket, this one at the moment itself.
+
+GTX 1650, 1080p, 250 units fighting, the two switched every four seconds in one match: **51 → 67
+fps**, median 18.3 → 14.5 ms, p99 52 → 41. `ow3Flags.noclips` turns it off in a running match. It
+needs the crowd's program, so a phone and a card with 12 vertex attributes keep the shared poses.
 
 ### One that was tried at FULL quality and taken back out
 

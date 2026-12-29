@@ -11017,7 +11017,7 @@ export class MapViewerScene {
    * `VideoBridge.sharedPoses`; docs/video-options.md) a model whose pose can be shared hangs its
    * root off an identity instead of the instance (`ow3LocalPose`): the composed matrices are in
    * the instance's OWN space, and an instance wearing a bucket somebody else composed does no
-   * node work at all — its matrices are the bucket's, in `ow3SharedBones` (node order, 16 per
+   * node work at all — its matrices are asked of it with `ow3BonesAt` (node order, 16 per
    * node), and its nodes keep whatever they last held. `ImpaleHitTarget.mdx` qualifies, so its
    * node was read in model space and the instance's world position subtracted from it: the
    * body was drawn ~(−x, −y) of where it stood and sunk into the ground — "Impale moves units
@@ -11025,7 +11025,7 @@ export class MapViewerScene {
    * the read that `modelPickVolumes` already makes for a click.
    */
   private carrierNodeWorld(r: { inst: SpawnInstance; node: { pivot: ArrayLike<number>; worldLocation: ArrayLike<number>; worldRotation: ArrayLike<number> }; nodeIndex?: number }, loc: Float32Array, rot: Float32Array): boolean {
-    const inst = r.inst as SpawnInstance & { ow3LocalPose?: boolean; ow3SharedBones?: Float32Array | null; nodes?: ArrayLike<unknown>; worldMatrix?: Float32Array; worldRotation?: Float32Array };
+    const inst = r.inst as SpawnInstance & { ow3LocalPose?: boolean; ow3BonesAt?(i: number): Float32Array | null; nodes?: ArrayLike<unknown>; worldMatrix?: Float32Array; worldRotation?: Float32Array };
     const n = r.node as typeof r.node & { worldMatrix?: Float32Array };
     if (inst.ow3LocalPose !== true || !inst.worldMatrix) {
       // …once the viewer has posed it. A carrier that has only just been spawned has never been
@@ -11038,9 +11038,9 @@ export class MapViewerScene {
     }
     // Instance space: the bucket's matrix for this node if the instance wears one, else the
     // node's own (it composed the bucket, or this is the frame the mode flipped on).
-    const bones = inst.ow3SharedBones;
     if (r.nodeIndex === undefined) r.nodeIndex = inst.nodes ? Array.prototype.indexOf.call(inst.nodes, r.node) : -1;
     const i = r.nodeIndex;
+    const bones = i >= 0 ? inst.ow3BonesAt?.(i) : null;
     if (bones && i >= 0 && bones.length >= (i + 1) * 16) this.rideLocalM.set(bones.subarray(i * 16, i * 16 + 16));
     else if (n.worldMatrix) this.rideLocalM.set(n.worldMatrix);
     else return false;
@@ -22970,6 +22970,8 @@ export class MapViewerScene {
     // A desktop draws every body in view together, whatever pose each is in (docs/video-options.md,
     // "Drawing a crowd"). A phone keeps the instancing above: nobody has measured this on one.
     (this.viewer as unknown as { ow3Crowd?: boolean }).ow3Crowd = !mobilePerf() && !perfFlag("nocrowd");
+    // …and a clip that plays by itself is read off the graphics card (the patch's mdx/ow3clips.js).
+    (this.viewer as unknown as { ow3NoClips?: boolean }).ow3NoClips = perfFlag("noclips");
 
     this.clampTarget(); // keep the focus on the map, whatever moved it (pan/edge-scroll/minimap/follow)
     if (autoCamOn) this.autoCam.confirm({ x: this.target[0], y: this.target[1] });

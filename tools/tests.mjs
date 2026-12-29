@@ -48,6 +48,7 @@ export const SUITES = {
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
     "render-faded-prop-test.cjs",
+    "render-clips-test.cjs",
     "render-crowd-test.cjs",
     "render-splats-test.cjs",
     "render-furniture-walk-test.cjs",

@@ -96,7 +96,7 @@ function stubGl() {
       vertexAttribDivisorANGLE: (i, d) => void (attrib(i).divisor = d),
       drawElementsInstancedANGLE: (_m, count, _t, offset, n) => { gl.calls++; emit(n, offset, count); },
     } : {},
-    getParameter: (p) => p === C.MAX_VERTEX_ATTRIBS ? 16 : 0,
+    getParameter: () => 4096,
     createShader: (type) => ({ type }), shaderSource: (s, source) => void (s.source = source),
     createProgram: () => ({ shaders: [], values: {}, bound: [] }), attachShader: (p, s) => void p.shaders.push(s),
     bindAttribLocation: (p, i, name) => void (p.bound[i] = name),

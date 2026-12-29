@@ -54,6 +54,9 @@ export interface CollisionHost {
    */
   ow3LocalPose?: boolean;
   ow3SharedBones?: ArrayLike<number> | null;
+  /** …and since a clip may live on the graphics card alone (the patch's mdx/ow3clips.js), the way
+   *  to ask for one node's matrix: an array with it at `i * 16`, good until the next is asked. */
+  ow3BonesAt?(i: number): ArrayLike<number> | null;
   worldMatrix?: ArrayLike<number>;
 }
 
@@ -108,13 +111,14 @@ export function modelPickVolumes(inst: CollisionHost, out: PickVolume[]): number
   // Animation Quality: Low's shared skeleton (see `CollisionHost`): the shape's matrix is the
   // bucket's pose, and this body's own matrix has to be multiplied back in — the same product
   // the vertex shader forms, done here for two shapes rather than for every vertex.
-  const shared = inst.ow3LocalPose === true && inst.ow3SharedBones ? inst.ow3SharedBones : null;
+  const local = inst.ow3LocalPose === true;
   const instWorld = inst.worldMatrix;
   let n = 0;
   for (let i = 0; i < shapes.length; i++) {
     const s = shapes[i];
     const node = nodes[s.index];
     if (!node) continue;
+    const shared = !local ? null : inst.ow3BonesAt ? inst.ow3BonesAt(s.index) : inst.ow3SharedBones;
     const m = shared && instWorld ? compose(instWorld, shared, s.index) : node.worldMatrix;
     const v0 = s.vertices[0];
     if (s.type === SHAPE_SPHERE) {
