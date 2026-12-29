@@ -3,17 +3,21 @@
 // and the command card stays reachable for whatever was just made. Three tabs — Spawn, Cheats,
 // Overlays — replace the old stack of corner buttons.
 //
-// None of this is the game's: WC3 has no debug UI. It wears the tooltip frame the observer
-// panels wear (`.obs-panel`'s recipe) so it reads as part of the HUD rather than a web page,
-// and it draws no cursor of its own (the game cursor is the only cursor — see ui/cursor.ts).
+// None of this is the game's: WC3 has no debug UI. What it is BUILT from is: the in-game (Esc)
+// menu's own frame, buttons, check boxes, edit box and scroll bar, in the local player's race
+// (`applySkin`; the frames are `EscMenuTemplates.fdf`'s, the art `war3skins.txt`'s). A button does
+// something, a held-in button is the one picked of its row, a check box is a switch. It draws no
+// cursor of its own (the game cursor is the only cursor — see ui/cursor.ts).
 //
 // SINGLE PLAYER ONLY, as the panel it replaces was: the HUD hides it while `cheatsAllowed` is
 // false, a click on it is swallowed in that case, and every driver call it makes refuses on its
 // own in a networked match — three doors, so no one of them has to be the only one.
 
 import type { CheatKind } from "../game/rts";
+import { buildScrollBar } from "./fdf/widgets";
 import { setGameTip } from "./gameTip";
 import type { HudDriver, SpawnEntry, SpawnOwner } from "./hud";
+import { ninePatch } from "./ninePatch";
 import { wc3StripMarkup } from "./wc3Text";
 
 type Tab = "spawn" | "cheats" | "overlays";
@@ -68,7 +72,11 @@ export class DevToolsDrawer {
   private readonly kindRow = el("div", "dev-seg");
   private readonly search = el("input", "dev-search");
   private readonly groupRow = el("div", "dev-chips");
+  private readonly listBox = el("div", "dev-list-box");
   private readonly list = el("div", "dev-list");
+  private scrollBar: { sync(): void } | null = null;
+  private listResize: ResizeObserver | null = null;
+  private skinned = false;
   private readonly ownerRow = el("div", "dev-row");
   private readonly ownerLabel = el("span", "dev-owner-label");
   private readonly levelRow = el("div", "dev-row");
@@ -122,7 +130,7 @@ export class DevToolsDrawer {
       this.tabButtons.set(t, b);
       tabs.append(b);
     }
-    const close = el("button", "dev-close", "✕");
+    const close = el("button", "dev-close", "X");
     setGameTip(close, "Collapse the dev tools");
     close.onclick = () => this.setExpanded(false);
     tabs.append(close);
@@ -143,6 +151,7 @@ export class DevToolsDrawer {
     window.clearInterval(this.concedeTimer);
     window.clearTimeout(this.seedFlash);
     this.iconObserver.disconnect();
+    this.listResize?.disconnect();
     this.disarm();
   }
 
@@ -151,10 +160,63 @@ export class DevToolsDrawer {
     if (this.root.hidden === !shown) return;
     this.root.hidden = !shown;
     if (shown) {
+      this.applySkin();
       this.setExpanded(true);
     } else {
       this.disarm();
     }
+  }
+
+  /**
+   * The Esc menu's art, handed to the stylesheet the first time the drawer is asked for: a player
+   * who never types `/dev` decodes none of it. Every key is the race's own where it has one.
+   */
+  private applySkin(): void {
+    if (this.skinned) return;
+    this.skinned = true;
+    const d = this.driver;
+    const s = this.root.style;
+    const url = (name: string, key: string): void => {
+      const u = d.blpUrl(d.skinPath(key));
+      if (u) s.setProperty(name, `url(${u})`);
+    };
+    const edge = (name: string, key: string): boolean => {
+      const e = ninePatch(d.blpCanvas(d.skinPath(key)));
+      if (!e) return false;
+      s.setProperty(name, `url(${e.url})`);
+      s.setProperty(`${name}-cut`, String(e.tile));
+      return true;
+    };
+    const framed = edge("--dev-frame", "EscMenuBorder");
+    edge("--dev-up", "EscMenuButtonBorder");
+    edge("--dev-down", "EscMenuButtonPushedBorder");
+    edge("--dev-edit", "EscMenuEditBoxBorder");
+    edge("--dev-track", "EscMenuSliderBorder");
+    url("--dev-frame-fill", "EscMenuBackground");
+    url("--dev-up-fill", "EscMenuButtonBackground");
+    url("--dev-down-fill", "EscMenuButtonPushedBackground");
+    url("--dev-dead-fill", "EscMenuButtonDisabledBackground");
+    url("--dev-lit", "EscMenuButtonMouseOverHighlight");
+    url("--dev-edit-fill", "EscMenuEditBoxBackground");
+    url("--dev-track-fill", "EscMenuSliderBackground");
+    url("--dev-knob", "EscMenuSliderThumbButton");
+    url("--dev-check", "EscMenuCheckBoxBackground");
+    url("--dev-check-down", "EscMenuCheckBoxPushedBackground");
+    url("--dev-tick", "EscMenuCheckBoxCheckHighlight");
+    this.root.classList.toggle("skinned", framed);
+  }
+
+  /** The list's scroll bar: `EscMenuScrollBarTemplate`'s track and bead (it has no arrows). The
+   *  behaviour is every other list's (ui/fdf/widgets.ts); the stylesheet dresses it, because the
+   *  drawer grows and shrinks with the window and a baked track would not. */
+  private syncScroll(): void {
+    if (!this.list.clientHeight) return;
+    if (!this.scrollBar) {
+      this.scrollBar = buildScrollBar(this.listBox, this.list, { width: 14, arrow: 0, knob: 18, track: () => null, thumb: () => null }, 4);
+      this.listResize = new ResizeObserver(() => this.scrollBar?.sync());
+      this.listResize.observe(this.list);
+    }
+    this.scrollBar.sync();
   }
 
   /** Light a toggle's button when it was flipped from somewhere else (a typed cheat). */
@@ -287,7 +349,8 @@ export class DevToolsDrawer {
     actions.append(now, this.placeBtn);
     foot.append(this.ownerRow, this.levelRow, this.countRow, actions);
 
-    page.append(this.kindRow, this.search, this.groupRow, this.list, foot);
+    this.listBox.append(this.list);
+    page.append(this.kindRow, this.search, this.groupRow, this.listBox, foot);
     return page;
   }
 
@@ -363,7 +426,7 @@ export class DevToolsDrawer {
     };
     chip("all", "All", pool.length);
     for (const g of groups) chip(g, RACE_LABEL[g] ?? g, pool.filter((e) => e.group === g).length);
-    const melee = el("button", "dev-chip dev-chip-end" + (this.meleeOnly ? " on" : ""), "Melee only");
+    const melee = el("button", "dev-check dev-chip-end" + (this.meleeOnly ? " on" : ""), "Melee only");
     setGameTip(melee, "Hide the campaign-only types (a search always finds them)");
     melee.onclick = () => {
       this.meleeOnly = !this.meleeOnly;
@@ -404,6 +467,7 @@ export class DevToolsDrawer {
       row.ondblclick = () => this.spawnAt(null);
       this.list.append(row);
     }
+    this.syncScroll();
   }
 
   private pick(e: SpawnEntry): void {
@@ -444,7 +508,7 @@ export class DevToolsDrawer {
     // LEVEL — heroes only.
     this.levelRow.hidden = kind !== "hero";
     this.levelRow.replaceChildren(this.levelRow.firstChild!, this.steps(LEVELS, this.level, (v) => (this.level = v)));
-    const learn = el("button", "dev-chip" + (this.learnAll ? " on" : ""), "Learn all");
+    const learn = el("button", "dev-check" + (this.learnAll ? " on" : ""), "Learn all");
     setGameTip(learn, "Every skill at its top rank, and a full mana bar");
     learn.onclick = () => {
       this.learnAll = !this.learnAll;
@@ -511,11 +575,12 @@ export class DevToolsDrawer {
 
   private buildCheats(): HTMLElement {
     const page = el("div", "dev-page");
+    const SWITCHES: ReadonlySet<CheatKind> = new Set<CheatKind>(["fastbuild", "godmode", "nodefeat", "controlall"]);
     const mk = (label: string, kind: CheatKind) => {
-      const b = el("button", "dev-btn", label);
+      const b = el("button", SWITCHES.has(kind) ? "dev-check" : "dev-btn", label);
       b.onclick = () => {
         const on = this.driver.cheat(kind);
-        if (kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall") b.classList.toggle("active", on);
+        if (SWITCHES.has(kind)) b.classList.toggle("active", on);
       };
       this.cheatButtons.set(kind, b);
       return b;
@@ -531,7 +596,7 @@ export class DevToolsDrawer {
       this.section("Economy", [mk("+5000 Gold", "gold"), mk("+5000 Lumber", "lumber"), mk("+Food", "food")]),
       // `whosyourdaddy`, `riseandshine`, `lightsout`, `sharpandshiny`, `allyourbasearebelongtous`
       // `somebodysetupusthebomb` and `strengthandhonor` — the original game's cheats.
-      this.section("Cheats", [mk("Fast Build", "fastbuild"), mk("God Mode", "godmode"), mk("Set Day", "day"), mk("Set Night", "night"), mk("All Upgrades", "upgrades"), mk("Instant Victory", "victory"), mk("Instant Defeat", "defeat"), mk("No Defeat", "nodefeat"), mk("Control All", "controlall")]),
+      this.section("Cheats", [mk("Fast Build", "fastbuild"), mk("God Mode", "godmode"), mk("No Defeat", "nodefeat"), mk("Control All", "controlall"), mk("Set Day", "day"), mk("Set Night", "night"), mk("All Upgrades", "upgrades"), mk("Instant Victory", "victory"), mk("Instant Defeat", "defeat")]),
       this.section("Selection", [sel("Full HP", "hp"), sel("Full MP", "mp"), sel("Reset Cooldown", "cooldown"), kill]),
       this.buildSpeed(),
     );
@@ -592,7 +657,7 @@ export class DevToolsDrawer {
       grid.append(b);
     }
     show(1);
-    box.append(el("div", "dev-label", "Sim Speed"), row, grid);
+    box.append(el("div", "dev-title", "Sim Speed"), row, grid);
     return box;
   }
 
@@ -613,7 +678,7 @@ export class DevToolsDrawer {
       return box;
     };
     const toggle = (label: string, flip: () => boolean, box?: HTMLElement) => {
-      const b = el("button", "dev-btn", label);
+      const b = el("button", "dev-check", label);
       b.onclick = () => {
         const on = flip();
         b.classList.toggle("active", on);
@@ -715,7 +780,7 @@ export class DevToolsDrawer {
     const box = el("div", "dev-section");
     const grid = el("div", "dev-grid");
     grid.append(...buttons);
-    box.append(el("div", "dev-label", title), grid);
+    box.append(el("div", "dev-title", title), grid);
     return box;
   }
 }

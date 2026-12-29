@@ -865,7 +865,7 @@ export function buildScrollFrame(el: HTMLElement, bar: ScrollBarStyle | null): {
 
 /** Draw the FDF's scrollbar down the right of `rows` and drive it: the arrows step, the
  *  knob drags, and scrolling the rows any other way (wheel, keyboard) moves the knob back. */
-function buildScrollBar(
+export function buildScrollBar(
   el: HTMLElement,
   rows: HTMLElement,
   bar: ScrollBarStyle,
