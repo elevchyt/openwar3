@@ -4,8 +4,8 @@
 > [`sim-kernel.md`](sim-kernel.md), which is the document to read for how it works. Two things
 > went differently from this plan: the grids are MIRRORED into the kernel rather than moved into
 > its memory (the TypeScript arrays stay the state, so saves needed one hook and nothing else),
-> and `prepare` stayed TypeScript. Stage 4 (vision) and stage 5 (target searches) are not started;
-> the profile after stage 2 says stage 5's spatial index comes first.
+> and `prepare` stayed TypeScript. Stage 5 (target searches) is done too, as a spatial index in TypeScript
+> (`src/sim/nearUnits.ts`); stage 4 (vision) is not started.
 
 The goal is sim-step time. Every stage is gated on a measured number, and a stage that does not
 pay is dropped rather than shipped.

@@ -119,12 +119,57 @@ Worker from falling behind in a large fight, which is what makes units stutter. 
 where the sim shares the page's thread (a LAN host), and wall time in a fast-forwarded replay and
 the headless test tool.
 
+## The target searches (TypeScript)
+
+The third part of issue #499 is not in the kernel, and is not Rust: `src/sim/nearUnits.ts`.
+
+`nearestEnemy`, `attackMoveTarget`, `acquireTarget`, `acquireOrAssist` and `bestCreepTarget` each
+walked every unit in the world, for every unit, twice a second. `NearIndex` files every unit by
+the 256-unit cell it stands in, and a search now walks only the units that can be in reach.
+
+It must give the same answer, and the searches are not symmetric (a tie goes to whichever unit
+the walk met first, and "nearer" is decided by a running bound). So **the index decides nothing**:
+it hands over CANDIDATES, a superset of what is in reach, in the world's own order, and each
+search runs its unchanged loop over them (`…In(pool, …)`). A unit left out is one the loop's
+first clause would have turned away.
+
+- **It is true only inside `tick`'s units pass.** Filed as the pass begins, dropped as it ends, so
+  the collision pass, a script between steps and a loaded save owe it nothing. Outside the pass
+  (and in a phone's sliced step) every search walks the world as before.
+- **Inside the pass, whoever writes a unit's position says so**: `this.near.moved(u)` after the
+  write (35 places in world.ts, and the two that write `radius`). A unit made or removed changes
+  `unitsInOrder()`'s list, and the next search files everything again.
+- Two nets under that. Every question reaches 64 units farther than it needs, so a small move
+  nobody reported cannot hide a unit. And `TargetScan.verify` (`OW3_SCAN=verify`) runs every
+  search both ways and, as each pass ends, checks every unit is filed where it stands: a writer
+  that forgot throws there, naming the unit. The whole sim suite passes that way.
+- `TargetScan.indexed = false` (`OW3_SCAN=off`) is the old walk.
+
+`tools/tests/sim-near-index-test.cjs` tests the index alone (8,000 questions over bodies that
+walk, jump, resize, come and go) and the searches in three matches under `verify`.
+
+What it measured (`--bench`, one core, 30 s of sim, the same match both ways):
+
+| | whole world | indexed |
+|---|---|---|
+| 520 units in 20 skirmishes across a 384-cell map | ~1.64 s | ~1.49 s |
+| 1000 units in 40 skirmishes | ~3.04 s | ~2.56 s |
+| 480 units in ONE battle | ~3.45 s | ~3.28 s |
+
+It pays by how spread out the world is: 9–16% of the sim where the units are in many places, 5%
+in one great brawl, where everybody is in everybody's reach and there is nobody to leave out.
+`attackMoveTarget` also turns a farther soldier away before its predicates now (exact: the same
+test squared, with a unit of margin), which is where most of the brawl's 5% comes from.
+
 ## Not done
 
-- **Vision and the target searches** (the other two parts of issue #499) are not ported. After
-  this change the three target scans (`nearestEnemy`, `attackMoveTarget`, `acquireTarget`) and the
-  unit tick round them are the largest thing left in a big fight, and they walk every unit for
-  every unit: a spatial index in TypeScript is the next step there, before any Rust.
+- **Vision** is not ported. The headless fights have no height field, so they cannot say what a
+  sight cast costs; measure it in a real match first (`SightStamps` already made it ~3% of a frame).
+- **The rest of the unit tick.** `recomputeStats` is run for every unit every step and was ~12%
+  of the sim in a 500-unit fight; the per-pair `hostile` test is most of what a search in a brawl
+  still costs. Neither is a search, and both are plain TypeScript work.
+- **A phone's sliced step** (`beginSlicedTick`) does not use the index: its units pass spans
+  frames, so what can move a unit between two slices would have to report too.
 - **Old Chromium is unchecked.** In Chrome 159 the kernel is made on the page's own thread and
   in a module Worker, and answers a search as the TypeScript does (checked headless, through the
   dev server's own modules). `kernel.ts` compiles the module SYNCHRONOUSLY, which older Chromium
