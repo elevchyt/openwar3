@@ -277,6 +277,24 @@ async function room(peersOf = { 1: [2, 3], 2: [1, 3], 3: [1, 2] }) {
     check("a lane that never drains holds it no longer than it is given", relay.get(3).left && Date.now() - from < 2000);
   }
 
+  // ---- 7. a lane gone dead without a word ---------------------------------------------------
+  // The client dials the relay again (`hostSilent`), the host hears it drop and come back, and must
+  // not go on talking into the dead lane.
+  {
+    const { relay, ch, got } = await room();
+    await sleep(100);
+    let asked = 0;
+    relay.get(2).hostSilent = () => asked++;
+    ch[2].hostSilent();
+    relay.get(1).onPeerDrop(2, 1000);
+    check("a silent host: both ends let the lane go, and the relay is dialled", asked === 1 && !ch[1].isDirect(2) && !ch[2].isDirect(1));
+    got[2].length = 0;
+    ch[1].send({ k: "snap", n: 1 }, 2);
+    await sleep(RELAY_MS * 2);
+    check("…so the host's next word arrives, over the relay", got[2].some((m) => m.data.n === 1));
+    for (const c of Object.values(ch)) c.close();
+  }
+
   console.log(failed === 0 ? "\ndirect-link: all checks passed" : `\ndirect-link: ${failed} FAILED`);
   process.exit(failed === 0 ? 0 : 1);
 })();

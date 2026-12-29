@@ -160,7 +160,13 @@ export class DirectChannel implements MatchChannel {
     // The connection news a dropped player turns on ("Waiting for players..."), passed straight
     // through: it is the RELAY's word on who is connected to it, which a direct lane neither
     // knows nor changes.
-    inner.onPeerDrop = (peer, holdMs) => this.onPeerDrop(peer, holdMs);
+    // One thing is ours to do about it: a peer that is dialling back in may be doing so because the
+    // lane itself went dead without a word (`hostSilent`), and what is sent on that is lost. The
+    // relay carries it until they offer a new one.
+    inner.onPeerDrop = (peer, holdMs) => {
+      this.drop(peer);
+      this.onPeerDrop(peer, holdMs);
+    };
     inner.onLinkLost = () => this.onLinkLost();
     inner.onRejoined = () => this.onRejoined();
     inner.onDisconnected = () => {
@@ -224,6 +230,12 @@ export class DirectChannel implements MatchChannel {
       };
       poll();
     });
+  }
+
+  hostSilent(): void {
+    const link = this.links.get(this.setup.hostPeer);
+    if (link) this.fail(link);
+    this.inner.hostSilent?.();
   }
 
   dropPeer(peer: number): void {

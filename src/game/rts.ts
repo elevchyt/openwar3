@@ -11779,7 +11779,6 @@ export class RtsController {
       const newest = link.latest();
       this.compareIn -= dt;
       if (this.compareIn > 0 || newest === this.compared) {
-        link.tickPing(dt);
         this.matchLinkHeartbeat(link, 0);
         return;
       }
@@ -11798,7 +11797,6 @@ export class RtsController {
         console.info("[sync] divergence checking stopped: a command has been applied, so the local sim and the authority are no longer running the same inputs (docs/multiplayer.md F5).");
       }
     }
-    link.tickPing(dt);
     this.matchLinkHeartbeat(link, drift);
   }
 

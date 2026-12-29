@@ -77,6 +77,8 @@ export interface MatchChannel {
   onPeerDrop?: (peer: number, holdMs?: number) => void;
   /** HOST: let a dropped peer's held seat go now — the countdown ran out. */
   dropPeer?(peer: number): void;
+  /** CLIENT: the host has gone quiet on a wire that looks open — dial it again and find out. */
+  hostSilent?(): void;
   /** OUR connection dropped; we are dialling back. */
   onLinkLost?: () => void;
   /** …and we got back into our seat. */
@@ -466,6 +468,8 @@ function fromBase64(text: string): Uint8Array {
 export interface PingMessage {
   k: "ping";
   at: number;
+  /** This sender's probe runs on through a pause, so its silence is news (`MatchLink.hostBeats`). */
+  beat?: boolean;
 }
 export interface PongMessage {
   k: "pong";
@@ -713,7 +717,19 @@ export class MatchLink {
   private readonly rtts = new Map<number, number>();
   private pingAccum = PING_EVERY; // the first probe goes out on the first tick
 
-  /** Send the periodic probe. Called every sim step on host and client alike — a link is
+  /** CLIENT: how many messages the host has sent — and whether it is one whose probe never stops, so
+   *  that silence MEANS something (`PingMessage.beat`; an older host's stops with the world). */
+  hostWords = 0;
+  hostBeats = false;
+
+  /** CLIENT: the host has gone quiet (MapViewerScene.watchHost). False if the wire cannot be dialled. */
+  hostSilent(): boolean {
+    this.channel.hostSilent?.();
+    return this.channel.hostSilent !== undefined;
+  }
+
+  /** Send the periodic probe. Called every FRAME on host and client alike, in real seconds, and
+   *  through a pause too: it is also how a client knows the host is still there. A link is
    *  measured from both ends, since both are waiting on it. A CLIENT probes the host alone: every
    *  order it gives and every payload it draws travels that one link, and a link to another
    *  client stays on the relay (src/net/directLink.ts), where its round trip says nothing about
@@ -723,7 +739,7 @@ export class MatchLink {
     if (this.pingAccum < PING_EVERY) return;
     this.pingAccum = 0;
     const host = this.seats.find((s) => s.id === this.localPlayer)?.peer === this.hostPeer;
-    this.channel.send({ k: "ping", at: nowMs() } satisfies PingMessage, host ? undefined : this.hostPeer);
+    this.channel.send({ k: "ping", at: nowMs(), beat: true } satisfies PingMessage, host ? undefined : this.hostPeer);
   }
 
   /** The slowest link this machine is on, in ms, or null before the first echo has come home. */
@@ -807,6 +823,10 @@ export class MatchLink {
       // another client a forged world, raise a forged dialog or freeze it with a forged pause.
       // `suspend` and `replaypart` were already gated this way; this is the same rule for all.
       const fromHost = from === this.hostPeer;
+      if (fromHost) {
+        this.hostWords++;
+        if (isPingMessage(data) && data.beat) this.hostBeats = true;
+      }
       if (isWireSnapshotMessage(data)) { if (fromHost) this.receive(decodeSnapshot(data.snap)); }
       else if (isSnapshotMessage(data)) { if (fromHost) this.receive(data.snap); }
       else if (isCommandMessage(data)) {

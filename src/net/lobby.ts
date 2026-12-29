@@ -82,6 +82,8 @@ interface RemoteRelay {
   connected: boolean;
   retry: ReturnType<typeof setTimeout> | null;
   source: RelaySource;
+  /** The server runs inside a player's own game (its `hello` carried a `HostInfo`). */
+  playerRun?: boolean;
 }
 
 export interface ListedRoom extends RoomInfo {
@@ -158,6 +160,9 @@ export function normalizeRelayUrl(input: string): string | null {
   return `ws://${host}:${port ?? DEFAULT_RELAY_PORT}${RELAY_PATH}`;
 }
 
+/** What a relay says of a host that left (server/rooms.mjs), said here for one that cannot. */
+const HOST_LEFT = "The host left the game.";
+
 /** Close a connection we are done with WITHOUT hearing about it: its handlers are unhooked
  *  first, because a socket closed on purpose still fires its close event, and whatever is
  *  listening would take that for a dropped connection (see `LanLobby.promote`). */
@@ -225,6 +230,9 @@ export class LanLobby {
    *  the default (our own origin — `defaultRelayUrl`), which is what it is until we join a
    *  game on somebody else's machine. */
   private primaryUrl: string | undefined;
+  /** …and whether it runs inside a player's own game, so that it dies with that game (`giveUp`). A
+   *  shared server says nothing about itself in its `hello`. */
+  private playerRun = false;
   /**
    * Other machines' relays, open for BROWSING only (`addRelay`).
    *
@@ -356,7 +364,7 @@ export class LanLobby {
 
   /** Open the game list. Rejects with a human-readable reason if no relay is running —
    *  the LAN screen shows that text verbatim, since "start the relay" is the fix. */
-  async connect(url?: string): Promise<void> {
+  async connect(url?: string, withinMs?: number): Promise<void> {
     if (this.transport) return;
     const t = this.newTransport();
     t.onMessage = (m) => this.handle(m);
@@ -366,7 +374,7 @@ export class LanLobby {
     t.onClose = (reason) => {
       if (this.transport === t) this.onLost(reason);
     };
-    await t.connect(url ?? this.primaryUrl);
+    await this.answered(t, t.connect(url ?? this.primaryUrl), withinMs);
     this.transport = t;
     this.primaryUrl = url ?? this.primaryUrl;
     // A fresh connect lands on the game list. A RECONNECT keeps its "Reconnecting…" state
@@ -374,6 +382,34 @@ export class LanLobby {
     // socket opening and the rejoin completing (item 11a-client). `tryRejoin` takes it from here.
     if (!this.reconnecting) this.set({ phase: "browsing", error: null });
     this.flushReports();
+  }
+
+  /** `dial`, or a refusal once `withinMs` is up: a machine that lost its power answers a dial with
+   *  nothing at all, and the browser would sit on it for minutes. */
+  private async answered(t: LobbyTransport, dial: Promise<void>, withinMs?: number): Promise<void> {
+    if (withinMs === undefined) return dial;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([dial, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          letGo(t);
+          reject(new Error("The server did not answer."));
+        }, withinMs);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * CLIENT: nothing has come from the host for a while, though the wire looks open — which is all a
+   * power cut or a frozen machine looks like from here. Let go of the wire and dial again: whether
+   * that is answered is the one thing that tells a dead host from a dead wire.
+   */
+  hostSilent(): void {
+    if (!this.transport || this.reconnecting || this.isHost) return;
+    letGo(this.transport);
+    this.onLost("The host stopped answering.");
   }
 
   /**
@@ -405,7 +441,8 @@ export class LanLobby {
     // go anyway (its countdown is shorter), so give up cleanly.
     const giveUpAt = Date.now() + LanLobby.REJOIN_PATIENCE_MS;
     const attempt = (): void => {
-      void this.connect(this.primaryUrl).catch(() => {
+      const left = Math.max(1, giveUpAt - Date.now());
+      void this.connect(this.primaryUrl, Math.min(LanLobby.DIAL_MS, left)).catch(() => {
         if (!this.reconnecting) return; // closed (or rejoined) while this dial was in flight
         if (Date.now() < giveUpAt) {
           this.redial = setTimeout(attempt, LanLobby.REDIAL_MS);
@@ -414,7 +451,7 @@ export class LanLobby {
         // Out of patience, but not refused: in a TEAM game the host holds the seat a good while
         // longer (server/rooms.mjs HOLD_MS), so the session is KEPT for the main menu's
         // "Reconnect?" prompt. Whether the seat is really still there is the relay's to say then.
-        this.giveUp(reason, true);
+        this.giveUp(reason, true, this.hostIsGone());
       });
     };
     attempt();
@@ -426,6 +463,9 @@ export class LanLobby {
   private static readonly REJOIN_PATIENCE_MS = 15_000;
   /** The pause between two re-dials that failed (ours). */
   private static readonly REDIAL_MS = 1_000;
+  /** How long one re-dial waits for an answer (ours): a dip in the wifi swallows a dial whole, and
+   *  the next one must not wait behind it. */
+  private static readonly DIAL_MS = 4_000;
   /** `close()` leaves the stored session alone: the match ended because we could not get back,
    *  not because anybody chose to go, and the menu may yet offer the way back in. */
   private keepSession = false;
@@ -436,9 +476,21 @@ export class LanLobby {
   /** The pending re-dial, so `close()` can stop it. */
   private redial: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * The server cannot be reached: is that the HOST's end? It is where the server runs inside the
+   * host's own game, which is every LAN game: nobody there means that game is gone, crashed or
+   * switched off, and a host who is gone has left. Not when this machine is off the network itself,
+   * and not for a shared server, which tells us of a host that dropped (`room-closed`).
+   */
+  private hostIsGone(): boolean {
+    if (!this.playerRun || this.isHost) return false;
+    const here = /^wss?:\/\/(localhost|127\.|\[::1\])/.test(this.primaryUrl ?? "");
+    return here || globalThis.navigator?.onLine !== false;
+  }
+
   /** The reconnect is over and we are not back in. The match hears it as "You were
-   *  disconnected."; the LAN screen as `reason`. */
-  private giveUp(reason: string, keepSession = false): void {
+   *  disconnected." — or, with the host gone, as the room closing — and the LAN screen as `reason`. */
+  private giveUp(reason: string, keepSession = false, hostGone = false): void {
     this.report("reconnect-failed", { reason, keptSeat: keepSession, awayMs: this.lostAt ? Date.now() - this.lostAt.at : null }, "error");
     this.lostAt = null;
     this.reconnecting = false;
@@ -446,7 +498,8 @@ export class LanLobby {
     if (!keepSession) this.store.save(null);
     this.state = { ...EMPTY, error: reason };
     this.onChange(this.state);
-    this.onDisconnected();
+    if (hostGone) this.onRoomClosed(HOST_LEFT);
+    else this.onDisconnected();
   }
 
   /**
@@ -602,6 +655,7 @@ export class LanLobby {
       // A browse connection understands exactly one message. Everything else a relay can say is
       // about a room we are in, and we are not in one — until we join, at which point this
       // connection has been promoted and `handle` is the listener.
+      if (m.t === "hello") entry.playerRun = !!m.host;
       if (m.t === "rooms" && this.remotes.get(url) === entry) { entry.rooms = cleanRooms(m.rooms); this.mergeRooms(); }
     };
     t.onClose = again;
@@ -684,6 +738,7 @@ export class LanLobby {
     t.onClose = (reason) => this.onLost(reason);
     this.transport = t;
     this.primaryUrl = url;
+    this.playerRun = entry.playerRun === true;
     // What our old relay said about this machine's reachability (`HostInfo`) is not true of a
     // room held somewhere else: the game lobby would print our LAN address beside a game hosted
     // on a server, and a cloud relay has nothing to say in its place.
@@ -981,6 +1036,7 @@ export class LanLobby {
     this.officialList = [];
     this.ownRooms = [];
     this.primaryUrl = undefined;
+    this.playerRun = false;
     this.reconnecting = false;
     this.handedToMatch = false;
     this.mapSent.clear();
@@ -1104,6 +1160,7 @@ export class LanLobby {
       case "hello":
         // The version check is the transport's (it must fail before a lobby exists). What the
         // screen wants from the handshake is the reachability report beside it.
+        this.playerRun = !!m.host;
         return this.set({ host: m.host ?? null });
     }
   }
@@ -1115,10 +1172,13 @@ export class LanLobby {
     if (plan) {
       this.transport?.send({ t: "join", roomId: plan.roomId, playerName: plan.playerName, token: plan.token });
     } else {
+      // A player's own server that is back WITHOUT the game: the host started theirs again.
+      const hostGone = this.hostIsGone();
       this.reconnecting = false;
       this.store.save(null);
       this.set({ ...EMPTY, phase: "browsing", error: "The game has ended." });
-      this.onDisconnected();
+      if (hostGone) this.onRoomClosed(HOST_LEFT);
+      else this.onDisconnected();
     }
   }
 }

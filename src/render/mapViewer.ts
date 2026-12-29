@@ -5733,6 +5733,8 @@ export class MapViewerScene {
     this.heldUntil.clear();
     this.relayLetsGo.clear();
     this.linkDownAt = null;
+    this.watchedAt = this.hostWords = this.quietFor = 0;
+    this.hostQuiet = this.wireBack = false;
     // A client turns the authority's payload back into the same `DialogObj` its own script
     // would have built, so `GameDialog` renders the real screen off the game's own FDF and the
     // two engine button behaviours (any click closes; a quit button leaves) work unchanged.
@@ -16083,6 +16085,7 @@ export class MapViewerScene {
    */
   private tickSuspend(): void {
     const now = performance.now();
+    this.watchHost(now);
     if (this.waitingFor.size && !this.rts?.frozenClient && !this.matchEnded) {
       const due = [...this.waitingFor].filter(([, at]) => now >= at).map(([seat]) => seat);
       if (due.length) {
@@ -16151,15 +16154,67 @@ export class MapViewerScene {
     return { name: this.colouredName(seat), color: teamColorCss(this.vfs, this.rts?.playerColor(seat) ?? seat) };
   }
 
+  /**
+   * Every frame: keep the probe going, and on a client notice a host that has STOPPED TALKING.
+   *
+   * A host that crashes closes its wire and is heard of at once. One that loses its power, its
+   * cable or its mind closes nothing: the wire stays open with nobody on it, and the match stood
+   * still for ever. So after `HOST_QUIET_S` without a word we wait on the host as for any dropped
+   * wire, and dial it again. No answer is the lobby's to rule on (`LanLobby.hostIsGone`); a server
+   * that lets us back in to a host who STILL says nothing is ours: the host is gone.
+   */
+  private watchHost(now: number): void {
+    const dt = (now - (this.watchedAt || now)) / 1000;
+    this.watchedAt = now;
+    const link = this.rts?.matchLinkHandle;
+    if (!link) return;
+    link.tickPing(dt);
+    if (!this.rts?.frozenClient || this.rules || !link.hostBeats || this.matchEnded || this.startHeld) return;
+    if (link.hostWords !== this.hostWords) {
+      this.hostWords = link.hostWords;
+      this.quietFor = 0;
+      if (this.hostQuiet) this.linkDownAt = null;
+      this.hostQuiet = false;
+      return;
+    }
+    // Our wire is known to be down: its silence says nothing about the host.
+    if (this.linkDownAt !== null && !this.hostQuiet) return void (this.quietFor = 0);
+    // Counted in frames, each worth little: a page that was itself asleep has mail waiting.
+    this.quietFor += Math.min(dt, 0.25);
+    if (!this.hostQuiet) {
+      if (this.quietFor < MapViewerScene.HOST_QUIET_S) return;
+      this.hostQuiet = true;
+      this.quietFor = 0;
+      this.linkDownAt = now;
+      this.wireBack = !link.hostSilent();
+    } else if (!this.wireBack) this.quietFor = 0;
+    else if (this.quietFor >= MapViewerScene.WAIT_FOR_DROPPED_S) {
+      this.showMatchOver();
+      link.endMatch();
+    }
+  }
+  /** Seconds without a word from the host before the match stops to ask after it. Ours: it speaks
+   *  at least once a second. */
+  private static readonly HOST_QUIET_S = 5;
+  private watchedAt = 0;
+  private hostWords = 0;
+  private quietFor = 0;
+  /** We are waiting on a host that went quiet, and have got back to its server since. */
+  private hostQuiet = false;
+  private wireBack = false;
+
   /** OUR connection dropped (LanLobby `onLinkLost`): stop, and say why, while it re-dials. */
   linkLost(): void {
     if (this.matchEnded) return;
     this.linkDownAt = performance.now();
+    this.wireBack = false;
   }
 
-  /** …and it is back: carry on. The host's catch-up snapshot puts the world right. */
+  /** …and it is back: carry on — at the host's first word, if it is the host we lost
+   *  (`watchHost`). Its catch-up snapshot puts the world right. */
   linkRestored(): void {
-    this.linkDownAt = null;
+    this.wireBack = true;
+    if (!this.hostQuiet) this.linkDownAt = null;
   }
 
   /**

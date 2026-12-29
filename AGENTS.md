@@ -267,7 +267,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and
-  is immediate; a lost CONNECTION pauses everybody 10 s behind WC3's own SuspendDialog (no Drop
+  is immediate; the HOST gone, quit or crashed or gone silent, is a win for who stays
+  (`LanLobby.hostIsGone`, `watchHost`); a lost CONNECTION pauses everybody 10 s behind WC3's own SuspendDialog (no Drop
   button). At zero a player with no side still playing has LEFT (a 1v1 ends), while a team
   player's seat is HELD for the relay's 120 s with "X has lost connection (Time to reconnect
   87s...)", and the main menu offers "Reconnect?" off the session the client keeps. Holding and

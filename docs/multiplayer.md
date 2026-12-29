@@ -549,6 +549,26 @@ as `suspend`, so a client never freezes on a drop the host has already answered.
 dropped client meanwhile re-dials for `REJOIN_PATIENCE_MS` behind "Waiting for host..." — one
 re-dial used to be all it got, and a two-second dip lost the game.
 
+**The HOST going is a win for whoever stays**, a crash the same as a quit (the developer's rule). On
+a shared server the relay says so (`room-closed`). A LAN game's relay runs inside the host's own
+game and dies with it, so there the client has to conclude it:
+
+- **The wire closes and nobody answers** for the whole of `REJOIN_PATIENCE_MS`: `LanLobby.hostIsGone`.
+  The server is known to be the host's by the `HostInfo` in its `hello`, which a shared one does not
+  send. The same if it answers without the room: the host started their game again. Two answers are
+  NOT a win and stay "You were disconnected.": the host's machine refusing the rejoin (it is there,
+  and let US go), and this machine being off the network (`navigator.onLine`).
+- **Nothing closes, and the host just stops talking**: no power, a pulled cable, a frozen game. The
+  match used to stand still for ever. The probe (`MatchLink.tickPing`) now runs in real seconds and
+  through a pause, so silence means something: after `HOST_QUIET_S` (5 s) `MapViewerScene.watchHost`
+  stops the match behind the same panel and dials again (`hostSilent`). A re-dial waits `DIAL_MS` and
+  no longer, because a machine without power never refuses one. If the server lets us back in and the
+  host still says nothing for ten seconds, only its game is hung, and that is gone too. A host from
+  before this says its probe stops with the world (no `beat` in it), and its silence is not judged.
+
+What a client cannot tell apart is a LAN cable cut somewhere between the two while both machines are
+up: each then sees the other leave, and each is given the win.
+
 **At zero the answer depends on whether the player has a side** (`hasAllyPlaying`):
 
 - **Nobody on their side still playing** (a 1v1, a free-for-all) — they have LEFT. The host sends

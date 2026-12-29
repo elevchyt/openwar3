@@ -204,6 +204,50 @@ const ME = { id: 2, name: "Joiner", host: false };
     menu.close();
   }
 
+  console.log("\na LAN host that crashes takes its server with it: to the player who stays, the host has left");
+  {
+    LanLobby.DIAL_MS = 30;
+    // `hello` is what tells a player's own server from a shared one; `answer` is what a re-dial meets.
+    const crash = async (hello, answer, play = (lobby, made) => made[0].drop("lost")) => {
+      const made = [];
+      const store = memoryStore();
+      const lobby = new LanLobby(() => {
+        const t = fakeTransport(made.length > 0 && answer === "refused");
+        if (made.length > 0 && answer === "silence") t.connect = () => new Promise(() => {});
+        made.push(t);
+        return t;
+      }, store);
+      const heard = [];
+      lobby.onLinkLost = () => heard.push("lost");
+      lobby.onRejoined = () => heard.push("back");
+      lobby.onRoomClosed = () => heard.push("host left");
+      lobby.onDisconnected = () => heard.push("disconnected");
+      await lobby.connect("ws://192.168.1.7:8787/relay");
+      made[0].onMessage({ t: "hello", protocol: 14, ...hello });
+      made[0].onMessage({ t: "joined", room: ROOM, you: { ...ME, host: false }, peers: [ME], token: "tok" });
+      play(lobby, made);
+      await new Promise((r) => setTimeout(r, 60));
+      if (typeof answer === "object") for (const m of answer) made.at(-1).onMessage(m);
+      await new Promise((r) => setTimeout(r, 300));
+      lobby.close();
+      return { heard, dials: made.length };
+    };
+    const own = { host: { kind: "app", lan: true, addresses: [] } };
+    check("nobody at the host's address any more", (await crash(own, "refused")).heard, ["lost", "host left"]);
+    const dark = await crash(own, "silence");
+    check("a machine without power answers nothing at all, and the dials still end", dark.heard, ["lost", "host left"]);
+    check("…each in its own time", dark.dials > 3, true);
+    check("a host that started its game again without the room", (await crash(own, [{ t: "rooms", rooms: [] }])).heard, ["lost", "host left"]);
+    check("a SHARED server out of reach says nothing about the host", (await crash({}, "refused")).heard, ["lost", "disconnected"]);
+    check("a host that let the seat go is still there: we were the ones dropped",
+      (await crash(own, [{ t: "rooms", rooms: [ROOM] }, { t: "error", message: "You were dropped." }])).heard, ["lost", "disconnected"]);
+    check("a quiet host is dialled again, and may be back", (await crash(own, [{ t: "rooms", rooms: [ROOM] }, { t: "joined", room: ROOM, you: { ...ME, host: false }, peers: [ME], token: "tok" }], (lobby) => lobby.hostSilent())).heard, ["lost", "back"]);
+    const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });
+    check("this machine off the network is no win", (await crash(own, "refused")).heard, ["lost", "disconnected"]);
+    if (real) Object.defineProperty(globalThis, "navigator", real); else delete globalThis.navigator;
+  }
+
   console.log("\na rejoin REFUSED because the host let the seat go ends the match for us");
   {
     const store = memoryStore();
