@@ -1,10 +1,11 @@
-// The viewer patch's POSE KERNEL (`ow3FillSkeleton`, handlers/mdx/modelinstance.js) against the
-// walk it replaced: a shared pose is composed in one flat pass over the nodes a clip moves, and
-// must put every bone where the node-by-node walk did. docs/video-options.md, "The pose kernel".
+// The viewer patch's POSE KERNEL (`ow3WearSkeleton`, handlers/mdx/modelinstance.js) against the
+// viewer's own node-by-node walk: on the shared path a body's whole pose — the bucket's skeleton,
+// a cross-fade into it, its billboards and own-clock parts — is composed over flat arrays, and
+// must put every bone where the walk does. docs/video-options.md, "The pose kernel".
 //
-// Two copies of each model are played side by side, one with `__OW3_VIDEO__.noPoseKernel` (the
-// old walk), through its clips, a turn, a move, a scale and the cross-fades between clips; what
-// is compared is what the SHADER draws and what an emitter or an attached model is placed by.
+// Two copies of each model are played side by side, one with sharing off (the walk), through its
+// clips, a turn, a move, a scale, the cross-fades between clips and fades cut short by the next;
+// what is compared is what the SHADER draws and what an emitter or an attached model is placed by.
 //
 // The models are made up here (every interpolation, a moving parent over a still child, a
 // billboard, a node on its own clock, keys out of order); with the install in `Warcraft III/`
@@ -17,7 +18,7 @@ const REPO = join(__dirname, "..", "..");
 const CJS = join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs");
 const Parser = require(join(CJS, "parsers", "mdlx", "model")).default;
 const MdxModel = require(join(CJS, "viewer", "handlers", "mdx", "model")).default;
-// `POSE_CONTROL=<a dist/cjs folder>` plays the old walk out of another copy of the viewer.
+// `POSE_CONTROL=<a dist/cjs folder>` plays the walk out of another copy of the viewer.
 const Control = process.env.POSE_CONTROL ? require(join(process.env.POSE_CONTROL, "viewer", "handlers", "mdx", "model")).default : MdxModel;
 // Each copy wants a parser of its own: MdxModel asks `instanceof`.
 const ControlParser = process.env.POSE_CONTROL ? require(join(process.env.POSE_CONTROL, "parsers", "mdlx", "model")).default : Parser;
@@ -29,12 +30,12 @@ const check = (what, ok, detail = "") => {
 };
 
 const gl = new Proxy({}, { get: (_, n) => (/^[A-Z_0-9]+$/.test(String(n)) ? 1 : () => ({})) });
-const video = (globalThis.__OW3_VIDEO__ = { sharedPoses: true, poseBucket: 1000 / 240, poseLod: null });
+const video = (globalThis.__OW3_VIDEO__ = { sharedPoses: true, poseBucket: 1, poseLod: null });
 const camera = {
   inverseRotation: new Float32Array([0.27, -0.11, 0.35, 0.89]),
   billboardedVectors: Array.from({ length: 7 }, () => new Float32Array([0.3, -0.8, 0.52])),
 };
-const DT = 1 / 97; // no divisor of a bucket
+const DT = 0.011; // whole milliseconds, so a bucket's frame IS the walk's and the two must agree exactly
 
 function make(parse, Model = MdxModel) {
   const viewer = { gl, frame: 1, ow3SharePoses: true, load: async () => undefined, promise: () => () => {}, sharedCache: new Map([["mdx", { teamColors: [], teamGlows: [], eventObjectTables: {} }]]) };
@@ -64,24 +65,27 @@ function drawn(inst, i, out) {
   return out;
 }
 
-/** Play both; the worst gap seen, in world units, and where. A node on its OWN CLOCK is left out
- *  of a cross-fade's frames: the old walk faded from the value the bucket was first sampled with,
- *  on whatever clock that body had (section 2 checks what it fades from now). */
+/** Play both; the worst gap seen, in world units, and where. */
 function compare(parse, secs = 0.5) {
   const a = make(parse), b = make(parse, Control);
   const clips = a.model.sequences.length;
-  let worst = 0, at = "", shared = 0, frames = 0, flat = 0, walked = 0;
+  let worst = 0, at = "", shared = 0, frames = 0, fades = 0;
   const ma = new Float32Array(16), mb = new Float32Array(16);
   const gap = (x, y, where) => {
     const d = Math.abs(x - y);
     if (Number.isNaN(x) !== Number.isNaN(y)) { worst = Infinity; at = `${where}: ${x} / ${y}`; }
     else if (d > worst) { worst = d; at = where; }
   };
-  for (let s = 0; s < Math.min(clips, 12); s++) {
+  // Every clip in turn; then the first few again, each cut off in the middle of its fade.
+  const plays = [];
+  for (let s = 0; s < Math.min(clips, 12); s++) plays.push([s, secs]);
+  for (let s = 0; s < Math.min(clips, 5); s++) plays.push([s, 0.06]);
+  if (clips > 1) plays.push([0, 0.3]);
+  for (const [s, long] of plays) {
     for (const p of [a, b]) { p.inst.setSequence(s); p.inst.setSequenceLoopMode(2); }
-    for (let t = 0, f = 0; t < secs; t += DT, f++) {
+    for (let t = 0, f = 0; t < long; t += DT, f++) {
       for (const p of [a, b]) {
-        video.noPoseKernel = p === b;
+        video.sharedPoses = p === a;
         p.viewer.frame++;
         const yaw = s + f * 0.05;
         p.inst.setRotation([0, 0, Math.sin(yaw / 2), Math.cos(yaw / 2)]);
@@ -91,11 +95,9 @@ function compare(parse, secs = 0.5) {
       }
       frames++;
       if (a.inst.ow3LocalPose) shared++;
-      if (a.inst.ow3WornPose?.partial) flat++; // composed by the kernel…
-      if (b.inst.ow3LodPose?.filled && !b.inst.ow3LodPose.partial) walked++; // …and by the walk
-      const fading = a.inst.blendRemaining > 0 && a.model.ow3OwnClock;
+      if (a.inst.blendRemaining > 0) fades++;
+      if (b.inst.ow3LocalPose) shared = NaN; // the control has to be the walk
       for (let i = 0; i < a.inst.nodes.length; i++) {
-        if (fading && a.model.ow3Billboards?.inSubtree[i]) continue;
         drawn(a.inst, i, ma); drawn(b.inst, i, mb);
         // Where the matrix puts the node's own pivot (a far-off origin would say nothing), and its axes.
         const p = a.inst.nodes[i].pivot;
@@ -114,7 +116,7 @@ function compare(parse, secs = 0.5) {
       }
     }
   }
-  return { worst, at, shared, frames, flat, walked };
+  return { worst, at, ok: (shared === frames || (a.model.ow3DontInherit && shared === 0)) && (clips < 2 || fades > 0), frames, fades };
 }
 
 // --- 1. made-up models -------------------------------------------------------------------------
@@ -147,17 +149,17 @@ function madeUp({ type = "Linear", billboard = false, clock = false, still = fal
 const LIMIT = 0.002; // world units, as the shared path itself was accepted at (0.0011)
 for (const type of ["DontInterp", "Linear", "Hermite", "Bezier"]) {
   const r = compare(madeUp({ type }), 1.3);
-  check(`${type} tracks`, r.worst < LIMIT && r.flat > r.frames / 2 && (r.walked > r.frames / 2 || Control !== MdxModel), `worst ${r.worst.toExponential(2)} ${r.at}, ${r.flat} flat, ${r.walked} walked of ${r.frames}`);
+  check(`${type} tracks`, r.ok && r.worst < LIMIT, `worst ${r.worst.toExponential(2)} ${r.at}, ${r.fades} fading of ${r.frames}`);
 }
 for (const [what, o] of [["a billboarded subtree", { billboard: true }], ["a node on its own clock", { clock: true }], ["both, under a root that never moves", { billboard: true, clock: true, still: true }]]) {
   const r = compare(madeUp(o), 1.3);
-  check(what, r.worst < LIMIT && r.flat > r.frames / 2 && (r.walked > r.frames / 2 || Control !== MdxModel), `worst ${r.worst.toExponential(2)} ${r.at}, ${r.flat} flat, ${r.walked} walked of ${r.frames}`);
+  check(what, r.ok && r.worst < LIMIT, `worst ${r.worst.toExponential(2)} ${r.at}, ${r.fades} fading of ${r.frames}`);
 }
 
 // --- 2. a fade starts from what was drawn --------------------------------------------------------
 {
   const p = make(madeUp({ clock: true }));
-  video.noPoseKernel = false;
+  video.sharedPoses = true;
   p.inst.setSequence(0);
   p.inst.setSequenceLoopMode(2);
   for (let t = 0; t < 2.5; t += DT) { p.viewer.frame++; p.inst.updateAnimations(DT); } // round the clip twice
@@ -203,7 +205,7 @@ for (const [what, o] of [["a billboarded subtree", { billboard: true }], ["a nod
       const parse = (P) => { const p = new P(); p.load(bytes.slice()); return p; };
       const r = compare(parse, 0.35);
       ran++;
-      check(n.split("\\").pop(), r.worst < 0.01, `worst ${r.worst.toExponential(2)} ${r.at}, ${r.flat} flat, ${r.walked} walked of ${r.frames}`);
+      check(n.split("\\").pop(), r.ok && r.worst < 0.01, `worst ${r.worst.toExponential(2)} ${r.at}, ${r.fades} fading of ${r.frames}`);
     }
     check("most of them were found", ran > names.length * 0.7, `${ran} of ${names.length}`);
   } else console.log("  --    no install: the game's own models skipped");

@@ -3117,10 +3117,17 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c9d447bae 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..61f8c5bcd081d51c24b1b0f207a0f9f325c26eec 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,18 +15,990 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -9,24 +9,1082 @@ const attachmentinstance_1 = require("./attachmentinstance");
+ const particleemitter_1 = require("./particleemitter");
+ const particleemitter2_1 = require("./particleemitter2");
+ const ribbonemitter_1 = require("./ribbonemitter");
++const eventobjectemitter_1 = require("./eventobjectemitter");
+ const eventobjectspnemitter_1 = require("./eventobjectspnemitter");
+ const eventobjectsplemitter_1 = require("./eventobjectsplemitter");
+ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
@@ -3258,7 +3265,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * (`Origin Ref`, `OverHead Ref`, `Chest Ref`) with a global-sequence scale track — 80% of every
 + * skeleton node composed in a 287-unit scene. Those nodes are now REDONE PER INSTANCE, exactly as
 + * billboarded ones are (`ow3Billboards` puts them and everything under them in the plan, and
-+ * `ow3FixBillboards` samples them on the instance's own clock) — but that only happens on the
++ * `ow3RedoNodes` samples them on the instance's own clock) — but that only happens on the
 + * SHARED-SKELETON path. A model that cannot share its skeleton (`dontInherit*`) replays the pose's
 + * locals as they are, so for one of those an own-clock node still says no.
 + */
@@ -3273,14 +3280,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        model.ow3OwnClock = ownClock;
 +        model.ow3DontInherit = dontInherit;
 +    }
-+    if (!model.ow3OwnClock) {
-+        return true;
-+    }
-+    // `__OW3_VIDEO__.noOwnClockShare` shuts the own-clock models out again, as they were, so what
-+    // redoing those nodes per instance is WORTH can be measured in a real match (the
-+    // `noBillboardShare` idea). Read live, not cached.
-+    const v = globalThis.__OW3_VIDEO__;
-+    return !model.ow3DontInherit && !(v !== undefined && v.noOwnClockShare);
++    return !model.ow3OwnClock || !model.ow3DontInherit;
 +}
 +/**
 + * May this model's composed SKELETON be shared, not just the pose it is composed from?
@@ -3295,16 +3295,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * through the instance's own inverse world rotation — but they are far too common to step around
 + * (a Footman has six, a grunt two, a Demon Hunter fifty-five: 21 of 69 unit models), and shutting
 + * them out left the bread-and-butter soldiers on the slow path. They are REDONE PER INSTANCE
-+ * instead — see `ow3FixBillboards` — which costs the handful of nodes in those subtrees and a
++ * instead — see `ow3RedoNodes` — which costs the handful of nodes in those subtrees and a
 + * bone texture of this instance's own, and still skips the whole sampling-and-composing walk.
 + */
 +function ow3SkeletonShareable(model) {
-+    // `__OW3_VIDEO__.noBillboardShare` shuts the billboarded models out again, so what handling
-+    // them per instance is WORTH can be measured in a real match rather than argued — the same
-+    // reason `TerrainCull.enabled` and `SightStamps.enabled` exist. Read live, not cached.
-+    if (globalThis.__OW3_VIDEO__ && globalThis.__OW3_VIDEO__.noBillboardShare && ow3Billboards(model)) {
-+        return false;
-+    }
 +    if (model.ow3SkeletonShareable === undefined) {
 +        let ok = ow3Shareable(model);
 +        for (const object of model.sortedGenericObjects) {
@@ -3321,63 +3315,113 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * CLOCK (`ow3OwnClock` — a global-sequence track), AND everything hanging under either, because
 + * a child's matrix is composed off its parent's.
 + *
-+ * All three lists are in NODE order (`instance.nodes`, which is what the skeleton is laid out
-+ * in); `subtree` is additionally ordered parents-first, so composing down it never reads a matrix
-+ * that has not been written yet. `parents` are the nodes just ABOVE the subtree roots: they are
-+ * not redone, but they have to hold TRUE world values for the moment the roots are composed, and
-+ * are put back afterwards.
++ * Marked by NODE (`instance.nodes`, which is what the skeleton is laid out in); null for none.
 + */
 +function ow3Billboards(model) {
 +    if (model.ow3Billboards === undefined) {
 +        const generic = model.genericObjects;
-+        const count = generic.length;
-+        const inSubtree = new Uint8Array(count);
-+        const subtree = [];
-+        const parents = [];
++        const redone = new Uint8Array(generic.length);
++        let any = false;
 +        // Hierarchy order, so a node is decided after its parent is.
 +        for (const index of model.hierarchy) {
 +            const object = generic[index];
-+            const parentId = object.parentId;
-+            const inherited = parentId >= 0 && inSubtree[parentId] === 1;
-+            if (object.anyBillboarding || ow3OwnClock(object) || inherited) {
-+                inSubtree[index] = 1;
-+                subtree.push(index);
-+                if (!inherited && parentId >= 0 && parents.indexOf(parentId) < 0) {
-+                    parents.push(parentId);
-+                }
++            if (object.anyBillboarding || ow3OwnClock(object) || object.parentId >= 0 && redone[object.parentId] === 1) {
++                redone[index] = 1;
++                any = true;
 +            }
 +        }
-+        model.ow3Billboards = subtree.length > 0 ? { subtree, parents, inSubtree } : null;
++        model.ow3Billboards = any ? redone : null;
 +    }
 +    return model.ow3Billboards;
 +}
-+/** The nodes of this instance carrying an emitter, an event object or an attachment — the only
-+ *  ones that still need TRUE world matrices while the skeleton is shared, because what they do
-+ *  happens in the world (a particle is spawned there, a sound is played there, an attached model
-+ *  is parented there). Everything else in the model exists only to be drawn. */
++/**
++ * What of this instance acts on the WORLD while it wears a skeleton in its own space: the nodes
++ * with an emitter, an event object or an attachment, and the ones a model has been hung on
++ * (render/mapViewer.ts parents a buff's art to a bone). Everything else exists only to be drawn.
++ *
++ * Kept until a child list changes (`ow3Hangs`, counted by Node.setParent), and in two lists:
++ *   · `placed` — asked every frame, because something reads where the node IS every frame: an
++ *     attached or hung model, a ribbon, particles that live in the model's own space;
++ *   · `emitters` — particle emitters whose particles leave the node behind. Those are asked only
++ *     whether they emit, and the node is placed when one does (`ow3WorkObjectNodes`).
++ * An event object is in neither: `ow3EventsOf` knows which of them this clip can fire.
++ *
++ * Indices are NODE order — `instance.nodes`, which a skeleton is laid out in — and not the
++ * hierarchy order `sortedNodes` walks in.
++ */
 +function ow3ObjectNodes(instance) {
-+    let list = instance.ow3ObjectNodes;
-+    if (list === undefined) {
-+        list = instance.ow3ObjectNodes = [];
++    const stamp = instance.ow3Hangs || 0;
++    let lists = instance.ow3ObjectNodes;
++    if (lists !== undefined && lists.stamp === stamp) {
++        return lists;
 +    }
-+    // Rebuilt every frame rather than cached: OpenWar3 PARENTS a buff or spell model onto a
-+    // unit's bone at runtime (render/mapViewer.ts `inst.setParent(node)`), so a node grows
-+    // children long after the instance was built, and a cached list would leave that model
-+    // hanging at the world origin. Two property reads a node, against the matrix work it saves.
-+    //
-+    // The indices are NODE order — `instance.nodes`, which is what `worldMatrices` and so the
-+    // cached skeleton are laid out in — and NOT the hierarchy order `sortedNodes` walks in
-+    // (`sortedNodes[i] = nodes[hierarchy[i]]`). Mixing the two hands a node somebody else's
-+    // matrix on every model whose file does not happen to list its objects parents-first.
-+    list.length = 0;
++    lists = instance.ow3ObjectNodes = { stamp, placed: [], emitters: [] };
 +    const nodes = instance.nodes;
 +    for (let i = 0, l = nodes.length; i < l; i++) {
 +        const node = nodes[i];
-+        if (node.object || node.children.length > 0) {
-+            list.push(i);
++        const object = node.object;
++        if (node.children.length > 0) {
++            lists.placed.push(i);
++        }
++        else if (object instanceof particleemitter2_1.default && !object.emitterObject.modelSpace) {
++            lists.emitters.push(i);
++        }
++        else if (object && !(object instanceof eventobjectemitter_1.default)) {
++            lists.placed.push(i);
 +        }
 +    }
-+    return list;
++    return lists;
++}
++/**
++ * The event emitters this instance's clip can fire: the ones that PRODUCE something (a spawned
++ * model, a splat, an ubersplat; a sound only where the viewer has audio, which the game's world
++ * has not) and have a KEY inside the clip. An event track's value is 1 once the frame has passed
++ * a key within the sequence's own interval and 0 otherwise (EventObjectEmitterObject
++ * .getValueAtTime), so an emitter with no key in this clip answers 0 on every frame of it — and
++ * asking was most of what an off-screen frame cost: 870 instances standing about in a Stand clip
++ * on Angel Arena Allstars, each asking its death splat "now?" every frame. One on a global
++ * sequence keeps its own clock and is always asked. A silent one is left at the 0 it would have
++ * been handed, so nothing is left over to fire later. Listed once per clip.
++ */
++function ow3EventsOf(instance) {
++    // The producers once per instance, after its model has loaded (the emitters are made then).
++    const emitters = instance.eventObjectEmitters;
++    let producers = instance.ow3Producers;
++    if (producers === null || instance.ow3ProducersOf !== emitters.length) {
++        producers = instance.ow3Producers = emitters.filter((e) => ow3EventProduces(e.emitterObject.type, instance));
++        instance.ow3ProducersOf = emitters.length;
++    }
++    if (producers.length === 0) {
++        return producers;
++    }
++    const sequence = instance.sequence;
++    let active = instance.ow3ActiveProducers;
++    if (active === undefined || instance.ow3ActiveSeq !== sequence || instance.ow3ActiveOf !== producers) {
++        const interval = instance.model.sequences[sequence].interval;
++        active = [];
++        for (const emitter of producers) {
++            const object = emitter.emitterObject;
++            let keyed = object.globalSequence !== -1;
++            if (!keyed) {
++                for (const t of object.tracks) {
++                    if (t >= interval[0] && t <= interval[1]) {
++                        keyed = true;
++                        break;
++                    }
++                }
++            }
++            if (keyed) {
++                active.push(emitter);
++            }
++            else {
++                emitter.lastValue = 0;
++            }
++        }
++        instance.ow3ActiveProducers = active;
++        instance.ow3ActiveSeq = sequence;
++        instance.ow3ActiveOf = producers;
++    }
++    return active;
 +}
 +/**
 + * The shared pose for (model, sequence, bucket), minted empty on the first ask.
@@ -3404,7 +3448,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        // handful of nodes carrying an emitter or an attachment, which need true world values.
 +        pose = {
 +            trs: new Float32Array(nodes * 10), dirty: new Uint8Array(nodes),
-+            frame: bucket * span, filled: false, partial: false,
++            frame: bucket * span, filled: false, clip: null,
 +            bones: null, rot: null, scl: null, texture: null, skeleton: false,
 +            // The eviction list's half: whose it is, what it holds, when it was last asked for.
 +            cache, key, bytes: 0, used: 0, dead: false, newer: null, older: null,
@@ -3494,9 +3538,6 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        list.evicted++;
 +    }
 +}
-+/** OpenWar3 (issue #161): stand-in for a node's child list while the pose is in instance space. */
-+const EMPTY_CHILDREN = [];
-+const ow3Mat = gl_matrix_1.mat4.create();
 +/**
 + * OpenWar3: one CLIP of a model made ready for `ow3FillSkeleton` — which nodes it moves, the
 + * tracks that move them, and the composed skeleton of everything it does not.
@@ -3505,7 +3546,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * of its other clips), and a node with no moving track under a parent that does not move has one
 + * matrix for the whole clip. Those are composed once, here, in the instance's own space, and
 + * copied; only `steps` is sampled and multiplied for a pose. Billboarded and own-clock subtrees
-+ * (`ow3Billboards`) are left out altogether: every instance redoes those (ow3FixBillboards).
++ * (`ow3Billboards`) are left out altogether: every instance redoes those (ow3RedoNodes).
 + */
 +function ow3ClipPlan(model, sequence) {
 +    const clips = model.ow3ClipPlans || (model.ow3ClipPlans = []);
@@ -3521,31 +3562,36 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +    const track = (object, name, variant) => variant[sequence] ? object.animations.get(name).sequences[sequence] : null;
 +    clip = clips[sequence] = {
 +        bones: new Float32Array(count * 16), rot: new Float32Array(count * 4), scl: new Float32Array(count * 3), steps: [], redo: [],
++        // For a cross-fade: every node there is to compose, and where each stands while it is
++        // still (`trs` layout, ow3PoseFor).
++        all: [], locals: new Float32Array(count * 10),
 +    };
-+    // The redone nodes' locals: what the clip holds still, and the tracks to ask for the rest.
-+    for (const i of redone === null ? [] : redone.subtree) {
-+        const object = generic[i];
-+        const { translation, rotation, scale } = object.variants;
-+        const redo = {
-+            loc: gl_matrix_1.vec3.create(), quat: gl_matrix_1.quat.create(), scale: gl_matrix_1.vec3.create(),
-+            t: translation[sequence] ? object.animations.get('KGTR') : null,
-+            r: rotation[sequence] ? object.animations.get('KGRT') : null,
-+            s: scale[sequence] ? object.animations.get('KGSC') : null,
-+        };
-+        object.getTranslation(redo.loc, sequence, start, 0);
-+        object.getRotation(redo.quat, sequence, start, 0);
-+        object.getScale(redo.scale, sequence, start, 0);
-+        clip.redo.push(redo);
-+    }
 +    const moves = new Uint8Array(count);
 +    for (let k = 0; k < count; k++) {
 +        const i = hierarchy[k];
 +        const object = generic[i];
-+        if (redone !== null && redone.inSubtree[i] === 1) {
-+            continue;
-+        }
 +        const parent = object.parentId;
 +        const variants = object.variants;
++        if (redone !== null && redone[i] === 1) {
++            // Redone by every body for itself: what the clip holds still, and the tracks to ask
++            // for the rest. On the instance's clock, so these are the animations and not the clip's
++            // own keys (a global sequence has none of those).
++            const moving = (name, variant) => variant[sequence] ? object.animations.get(name) : null;
++            const redo = {
++                node: i, parent, trs: k * 10, pivot: object.pivot,
++                full: object.billboarded, x: object.billboardedX, y: object.billboardedY, z: object.billboardedZ,
++                t: moving('KGTR', variants['translation']),
++                r: moving('KGRT', variants['rotation']),
++                s: moving('KGSC', variants['scale']),
++                stillLoc: gl_matrix_1.vec3.create(), stillQuat: gl_matrix_1.quat.create(), stillScale: gl_matrix_1.vec3.create(),
++                loc: gl_matrix_1.vec3.create(), quat: gl_matrix_1.quat.create(), scale: gl_matrix_1.vec3.create(),
++            };
++            object.getTranslation(redo.stillLoc, sequence, start, 0);
++            object.getRotation(redo.stillQuat, sequence, start, 0);
++            object.getScale(redo.stillScale, sequence, start, 0);
++            clip.redo.push(redo);
++            continue;
++        }
 +        const step = {
 +            node: i, parent, trs: k * 10, pivot: object.pivot,
 +            own: variants['generic'][sequence] === 1,
@@ -3560,6 +3606,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        object.getRotation(step.quat, sequence, start, 0);
 +        object.getScale(step.scale, sequence, start, 0);
 +        ow3ComposeStep(step, clip.bones, clip.rot, clip.scl);
++        ow3PutLocals(clip.locals, step.trs, step.loc, step.quat, step.scale);
++        clip.all.push(step);
 +        if (step.own || (parent >= 0 && moves[parent] === 1)) {
 +            moves[i] = 1;
 +            clip.steps.push(step);
@@ -3579,6 +3627,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        out[at + c + 2] = x * a2 + y * a6 + z * a10 + (last ? a[14] : 0);
 +        out[at + c + 3] = last ? 1 : 0;
 +    }
++}
++function ow3PutLocals(trs, s, t, r, c) {
++    trs[s] = t[0]; trs[s + 1] = t[1]; trs[s + 2] = t[2];
++    trs[s + 3] = r[0]; trs[s + 4] = r[1]; trs[s + 5] = r[2]; trs[s + 6] = r[3];
++    trs[s + 7] = c[0]; trs[s + 8] = c[1]; trs[s + 9] = c[2];
 +}
 +/** `parent * local` for one node, in place in the skeleton's arrays: what
 + *  SkeletalNode.recalculateTransformation does for a node that is neither billboarded nor
@@ -3645,15 +3698,12 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * and writing a dozen small typed arrays of its own, and the result copied out. At High's 240
 + * poses a second nearly every body on screen opens a bucket nearly every frame, and in a big
 + * fight (Test of Balance, a replayed one) that walk was half the main thread.
-+ *
-+ * `__OW3_VIDEO__.noPoseKernel` is the old walk again, for measuring and comparing the two
-+ * (tools/tests/render-pose-kernel-test.cjs).
 + */
 +function ow3FillSkeleton(instance, pose, sequence) {
 +    const model = instance.model;
 +    const clip = ow3ClipPlan(model, sequence);
 +    ow3OwnSkeleton(model, pose);
-+    const bones = pose.bones, rot = pose.rot, scl = pose.scl, trs = pose.trs, dirty = pose.dirty;
++    const bones = pose.bones, rot = pose.rot, scl = pose.scl, trs = pose.trs;
 +    bones.set(clip.bones);
 +    rot.set(clip.rot);
 +    scl.set(clip.scl);
@@ -3672,19 +3722,15 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +            if (step.s !== null) {
 +                step.s.getValue(c, frame);
 +            }
-+            // The locals too: what a cross-fade out of this pose starts from (captureBlendSnapshot).
-+            const s = step.trs;
-+            trs[s] = t[0]; trs[s + 1] = t[1]; trs[s + 2] = t[2];
-+            trs[s + 3] = r[0]; trs[s + 4] = r[1]; trs[s + 5] = r[2]; trs[s + 6] = r[3];
-+            trs[s + 7] = c[0]; trs[s + 8] = c[1]; trs[s + 9] = c[2];
-+            dirty[s / 10] = 1;
++            // The locals too: what a cross-fade into or out of this pose mixes.
++            ow3PutLocals(trs, step.trs, t, r, c);
 +        }
 +        ow3ComposeStep(step, bones, rot, scl);
 +    }
-+    // Filled for a body that WEARS the skeleton; one that replays the locals node by node would
-+    // miss the redone subtrees, which are not in it (`noBillboardShare`, a measuring switch).
++    // …with the redone subtrees left out: `clip` is what says so to whoever reads the locals.
 +    pose.filled = true;
-+    pose.partial = true;
++    pose.clip = clip;
++    pose.skeleton = true;
 +    ow3SendSkeleton(instance, pose);
 +}
 +/** The arrays a composed skeleton is kept in, made on first use. */
@@ -3700,7 +3746,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +/** A skeleton just composed, given to the GPU: the texture every wearer binds. */
 +function ow3SendSkeleton(instance, pose) {
 +    const model = instance.model;
-+    // A model with billboarded subtrees sends a texture of each instance's own (ow3FixBillboards),
++    // A model with billboarded subtrees sends a texture of each instance's own (ow3RedoNodes),
 +    // so the bucket's would be filled for nobody — one upload per bucket that nothing ever binds.
 +    if (ow3Billboards(model) === null) {
 +        if (pose.texture === null && instance.boneTexture) {
@@ -3711,103 +3757,308 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +            pose.texture.bindAndUpdate(pose.bones);
 +        }
 +    }
-+    pose.skeleton = true;
++}
++/** What an instance composes for ITSELF, laid out as a pose is: a cross-fade, and a body whose
++ *  billboarded or own-clock parts are its own. `redo` is where those last stood (`trs` layout, one
++ *  row per ow3ClipPlan `redo`), for a cross-fade to start from. */
++function ow3OwnPose(instance) {
++    let own = instance.ow3OwnPose;
++    if (own === null) {
++        const nodes = instance.nodes.length;
++        own = instance.ow3OwnPose = {
++            trs: null, bones: new Float32Array(nodes * 16), rot: new Float32Array(nodes * 4), scl: new Float32Array(nodes * 3),
++            redo: null,
++        };
++    }
++    return own;
++}
++const ow3Moved = [];
++const ow3Mix = { node: 0, parent: 0, pivot: null, loc: gl_matrix_1.vec3.create(), quat: gl_matrix_1.quat.create(), scale: gl_matrix_1.vec3.create() };
++/** `mix`'s locals taken `amount` of the way back to the snapshot row at `s`: the cross-fade. */
++function ow3FadeLocals(loc, quat, scale, snapshot, s, amount) {
++    loc[0] += (snapshot[s] - loc[0]) * amount;
++    loc[1] += (snapshot[s + 1] - loc[1]) * amount;
++    loc[2] += (snapshot[s + 2] - loc[2]) * amount;
++    blendRotationHeap[0] = snapshot[s + 3];
++    blendRotationHeap[1] = snapshot[s + 4];
++    blendRotationHeap[2] = snapshot[s + 5];
++    blendRotationHeap[3] = snapshot[s + 6];
++    gl_matrix_1.quat.slerp(quat, quat, blendRotationHeap, amount);
++    scale[0] += (snapshot[s + 7] - scale[0]) * amount;
++    scale[1] += (snapshot[s + 8] - scale[1]) * amount;
++    scale[2] += (snapshot[s + 9] - scale[2]) * amount;
 +}
 +/**
-+ * Keep the skeleton this instance just composed, as the bucket's.
++ * OpenWar3: one frame of a CROSS-FADE, composed over the same flat arrays as a shared pose.
 + *
-+ * `worldMatrices` is instance-local here (skeletalnode.js hangs the root off an identity), so
-+ * what is copied out is a pose and not a position — which is exactly what makes it shareable.
-+ * The bone texture is filled once, here, instead of once per instance per frame.
++ * A fade belongs to one body — it mixes in the pose that body was leaving — and it used to throw
++ * the body off the shared path for its 150 ms: every node walked, every track sampled, and the
++ * change of path paid for twice. In a fight that is one body in six at any moment. But only the
++ * MIX is its own: the pose it is fading INTO is the bucket's, sampled already or about to be, so
++ * what is left is a lerp and a slerp a node and the matrices under them. A node that stands the
++ * same in both clips, under one that does too, is copied.
 + */
-+function ow3CaptureSkeleton(instance, pose) {
++function ow3FadeSkeleton(own, pose, clip, snapshot, amount) {
++    const bones = own.bones, rot = own.rot, scl = own.scl;
++    if (own.trs === null) {
++        own.trs = new Float32Array(clip.locals.length);
++    }
++    const trs = own.trs;
++    bones.set(clip.bones);
++    rot.set(clip.rot);
++    scl.set(clip.scl);
++    const moved = ow3Moved;
++    const mix = ow3Mix;
++    const { loc, quat, scale } = mix;
++    const all = clip.all;
++    for (let k = 0, l = all.length; k < l; k++) {
++        const step = all[k];
++        const s = step.trs;
++        const into = step.own ? pose.trs : clip.locals;
++        let still = !step.own && (step.parent < 0 || moved[step.parent] === false);
++        for (let c = 0; still && c < 10; c++) {
++            still = into[s + c] === snapshot[s + c];
++        }
++        moved[step.node] = !still;
++        if (still) {
++            for (let c = 0; c < 10; c++) {
++                trs[s + c] = into[s + c];
++            }
++            continue;
++        }
++        loc[0] = into[s]; loc[1] = into[s + 1]; loc[2] = into[s + 2];
++        quat[0] = into[s + 3]; quat[1] = into[s + 4]; quat[2] = into[s + 5]; quat[3] = into[s + 6];
++        scale[0] = into[s + 7]; scale[1] = into[s + 8]; scale[2] = into[s + 9];
++        ow3FadeLocals(loc, quat, scale, snapshot, s, amount);
++        ow3PutLocals(trs, s, loc, quat, scale);
++        mix.node = step.node;
++        mix.parent = step.parent;
++        mix.pivot = step.pivot;
++        ow3ComposeStep(mix, bones, rot, scl);
++    }
++}
++/**
++ * OpenWar3: the parts of a body no crowd can share — its billboarded and own-clock subtrees
++ * (`ow3Billboards`) — composed into this instance's own copy of the skeleton.
++ *
++ * A billboarded node faces the CAMERA, and it gets there through its parent's inverse world
++ * rotation, so at one frame of one clip two instances facing different ways hold different
++ * matrices (tried shared, and photographed: a white halo around every Footman's shield, the quads
++ * turning with the body instead of facing the camera). An own-clock node is sampled on `counter`,
++ * which is this body's age.
++ *
++ * All of it in the INSTANCE's space, where the rest of the skeleton is. The camera reaches a node
++ * only through its ROTATION, and the parent's world rotation is the instance's times the one the
++ * skeleton holds; the matrix is then `parent * local` like any other's. (It is
++ * SkeletalNode.recalculateTransformation's arithmetic: the world matrix it makes is the
++ * instance's times this one.)
++ */
++function ow3RedoNodes(instance, own, clip, sequence, frame, counter, snapshot, amount) {
++    const redo = clip.redo;
++    const camera = instance.scene.camera;
++    const ir = instance.worldRotation;
++    const bones = own.bones, rot = own.rot, scl = own.scl;
++    if (own.redo === null) {
++        own.redo = new Float32Array(redo.length * 10);
++    }
++    const mix = ow3Mix;
++    const { loc, quat, scale } = mix;
++    for (let k = 0, l = redo.length; k < l; k++) {
++        const node = redo[k];
++        // Every channel, held still or asked for: the last body through here left its own values.
++        if (node.t !== null) {
++            node.t.getValue(loc, sequence, frame, counter);
++        }
++        else {
++            loc[0] = node.stillLoc[0]; loc[1] = node.stillLoc[1]; loc[2] = node.stillLoc[2];
++        }
++        if (node.r !== null) {
++            node.r.getValue(quat, sequence, frame, counter);
++        }
++        else {
++            quat[0] = node.stillQuat[0]; quat[1] = node.stillQuat[1]; quat[2] = node.stillQuat[2]; quat[3] = node.stillQuat[3];
++        }
++        if (node.s !== null) {
++            node.s.getValue(scale, sequence, frame, counter);
++        }
++        else {
++            scale[0] = node.stillScale[0]; scale[1] = node.stillScale[1]; scale[2] = node.stillScale[2];
++        }
++        if (amount > 0) {
++            ow3FadeLocals(loc, quat, scale, snapshot, node.trs, amount);
++        }
++        ow3PutLocals(own.redo, k * 10, loc, quat, scale);
++        if (node.full || node.x || node.y || node.z) {
++            // The parent's inverse world rotation.
++            if (node.parent < 0) {
++                ow3Quat[0] = ir[0]; ow3Quat[1] = ir[1]; ow3Quat[2] = ir[2]; ow3Quat[3] = ir[3];
++            }
++            else {
++                const p = node.parent * 4;
++                ow3Quat[0] = rot[p]; ow3Quat[1] = rot[p + 1]; ow3Quat[2] = rot[p + 2]; ow3Quat[3] = rot[p + 3];
++                gl_matrix_1.quat.mul(ow3Quat, ir, ow3Quat);
++            }
++            ow3Quat[0] = -ow3Quat[0]; ow3Quat[1] = -ow3Quat[1]; ow3Quat[2] = -ow3Quat[2];
++            if (node.full) {
++                gl_matrix_1.quat.mul(ow3Quat, ow3Quat, camera.inverseRotation);
++                gl_matrix_1.quat.rotateY(ow3Quat, ow3Quat, -Math.PI / 2); // MdxNode.convertBasis
++                gl_matrix_1.quat.rotateX(ow3Quat, ow3Quat, -Math.PI / 2);
++                gl_matrix_1.quat.mul(quat, ow3Quat, quat);
++            }
++            else {
++                if (node.x) {
++                    scale[2] *= -1; // …as Warsmash found it needs (skeletalnode.js)
++                }
++                ow3Turn[0] = -quat[0]; ow3Turn[1] = -quat[1]; ow3Turn[2] = -quat[2]; ow3Turn[3] = quat[3];
++                gl_matrix_1.quat.mul(ow3Turn, ow3Turn, ow3Quat);
++                gl_matrix_1.vec3.transformQuat(ow3Ray, camera.billboardedVectors[6], ow3Turn);
++                const half = (node.x ? Math.atan2(ow3Ray[2], ow3Ray[1]) : node.y ? Math.atan2(-ow3Ray[2], ow3Ray[0]) : Math.atan2(ow3Ray[1], ow3Ray[0])) / 2;
++                const sin = Math.sin(half);
++                ow3Turn[0] = node.x ? sin : 0;
++                ow3Turn[1] = node.y && !node.x ? sin : 0;
++                ow3Turn[2] = node.z && !node.x && !node.y ? sin : 0;
++                ow3Turn[3] = Math.cos(half);
++                gl_matrix_1.quat.mul(quat, quat, ow3Turn);
++            }
++        }
++        mix.node = node.node;
++        mix.parent = node.parent;
++        mix.pivot = node.pivot;
++        ow3ComposeStep(mix, bones, rot, scl);
++    }
++}
++/**
++ * OpenWar3: pose this instance for the frame on the shared path: the bucket's skeleton, a
++ * cross-fade into it, its own billboards on top. No node of the instance is walked, whatever its
++ * clip has just done; the nodes that act on the world are placed by `ow3WorkObjectNodes`.
++ */
++function ow3WearSkeleton(instance, dt, sequence, frame, counter, fade) {
 +    const model = instance.model;
-+    const nodes = model.sortedGenericObjects.length;
-+    ow3OwnSkeleton(model, pose);
-+    pose.bones.set(instance.worldMatrices);
-+    const instNodes = instance.nodes; // node order, like `worldMatrices` — see ow3ObjectNodes
-+    for (let i = 0; i < nodes; i++) {
-+        const node = instNodes[i];
-+        const r = i * 4;
-+        const c = i * 3;
-+        pose.rot[r] = node.worldRotation[0];
-+        pose.rot[r + 1] = node.worldRotation[1];
-+        pose.rot[r + 2] = node.worldRotation[2];
-+        pose.rot[r + 3] = node.worldRotation[3];
-+        pose.scl[c] = node.worldScale[0];
-+        pose.scl[c + 1] = node.worldScale[1];
-+        pose.scl[c + 2] = node.worldScale[2];
++    const pose = ow3PoseFor(model, sequence, ow3SteadyFrame(instance, frame));
++    if (!pose.skeleton) {
++        ow3FillSkeleton(instance, pose, sequence);
 +    }
-+    ow3SendSkeleton(instance, pose);
++    const clip = ow3ClipPlan(model, sequence);
++    let worn = pose;
++    if (fade > 0) {
++        worn = ow3OwnPose(instance);
++        ow3FadeSkeleton(worn, pose, clip, instance.blendSnapshot, fade);
++    }
++    else if (clip.redo.length > 0) {
++        worn = ow3OwnPose(instance);
++        worn.bones.set(pose.bones);
++        worn.rot.set(pose.rot);
++        worn.scl.set(pose.scl);
++    }
++    if (clip.redo.length > 0) {
++        ow3RedoNodes(instance, worn, clip, sequence, pose.frame, counter, instance.blendSnapshot, fade);
++    }
++    instance.ow3LocalPose = true;
++    instance.ow3SharedBones = worn.bones;
++    instance.ow3SharedTexture = worn === pose ? pose.texture : null;
++    instance.ow3BonesDirty = true;
++    ow3WorkObjectNodes(instance, worn, dt, sequence, pose.frame, counter);
++    // What the next fade starts from (captureBlendSnapshot)…
++    instance.ow3WornPose = pose;
++    instance.ow3Fading = fade > 0;
++    // …and what a frame that skips the refresh goes on wearing (`ow3LodSkip`): never a fade.
++    instance.ow3LodPose = fade > 0 ? null : pose;
++    instance.ow3LodWorn = worn;
++    instance.ow3LodSeq = sequence;
++    instance.ow3LodFrame = pose.frame;
++    instance.ow3LodAt = counter;
++    instance.ow3LodRaw = frame;
++    instance.ow3PoseReset = false;
++    instance.ow3Posed = true;
 +}
-+/**
-+ * Give the nodes that act on the WORLD their true matrices back.
-+ *
-+ * A shared skeleton is a pose, and a pose has no position — but a particle is spawned somewhere,
-+ * a footstep is heard somewhere and an attached model hangs somewhere, so those nodes (and only
-+ * those) get `instance.worldMatrix * local` composed into them. A Footman has two or three of
-+ * them against sixteen bones, which is why this is still most of the saving.
-+ */
-+function ow3ComposeObjectNodes(instance, pose, dt, sequence, frame, counter, plan) {
-+    const indices = ow3ObjectNodes(instance);
-+    if (indices.length === 0) {
-+        return;
-+    }
-+    const nodes = instance.nodes;
-+    const genericObjects = instance.model.genericObjects; // node order, beside `nodes`
-+    // With billboarded subtrees redone, this instance's own array is the truth and the bucket's
-+    // is not — and those nodes' rotation and scale are already TRUE world, so they are left as
-+    // `recalculateTransformation` wrote them rather than re-derived from the shared pose.
-+    const inSubtree = plan === null || plan === undefined ? null : plan.inSubtree;
-+    const bones = inSubtree === null ? pose.bones : instance.ow3LocalBones;
-+    const iw = instance.worldMatrix;
++/** Put one node where it is in the WORLD: the instance's own matrix times the skeleton's. */
++function ow3PlaceNode(instance, pose, i) {
++    const node = instance.nodes[i];
 +    const ir = instance.worldRotation;
 +    const is = instance.worldScale;
-+    const written = ow3WorldWritten(instance);
-+    for (let k = 0; k < indices.length; k++) {
-+        const i = indices[k];
-+        written[i] = 1; // this node's matrix is about to stop being a pose — see `cleanObjects`
-+        const node = nodes[i];
-+        ow3MulAffine(node.worldMatrix, 0, iw, bones, i * 16);
-+        const r = i * 4;
-+        ow3Quat[0] = pose.rot[r];
-+        ow3Quat[1] = pose.rot[r + 1];
-+        ow3Quat[2] = pose.rot[r + 2];
-+        ow3Quat[3] = pose.rot[r + 3];
-+        const c = i * 3;
-+        if (inSubtree === null || inSubtree[i] === 0) {
-+            gl_matrix_1.quat.mul(node.worldRotation, ir, ow3Quat);
-+            node.worldScale[0] = is[0] * pose.scl[c];
-+            node.worldScale[1] = is[1] * pose.scl[c + 1];
-+            node.worldScale[2] = is[2] * pose.scl[c + 2];
++    ow3MulAffine(node.worldMatrix, 0, instance.worldMatrix, pose.bones, i * 16);
++    const r = i * 4;
++    ow3Quat[0] = pose.rot[r];
++    ow3Quat[1] = pose.rot[r + 1];
++    ow3Quat[2] = pose.rot[r + 2];
++    ow3Quat[3] = pose.rot[r + 3];
++    gl_matrix_1.quat.mul(node.worldRotation, ir, ow3Quat);
++    const c = i * 3;
++    node.worldScale[0] = is[0] * pose.scl[c];
++    node.worldScale[1] = is[1] * pose.scl[c + 1];
++    node.worldScale[2] = is[2] * pose.scl[c + 2];
++    const m = node.worldMatrix;
++    const pivot = node.pivot;
++    const x = pivot[0];
++    const y = pivot[1];
++    const z = pivot[2];
++    node.worldLocation[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
++    node.worldLocation[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
++    node.worldLocation[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
++    node.inverseWorldLocation[0] = -node.worldLocation[0];
++    node.inverseWorldLocation[1] = -node.worldLocation[1];
++    node.inverseWorldLocation[2] = -node.worldLocation[2];
++    node.inverseWorldRotation[0] = -node.worldRotation[0];
++    node.inverseWorldRotation[1] = -node.worldRotation[1];
++    node.inverseWorldRotation[2] = -node.worldRotation[2];
++    node.inverseWorldRotation[3] = node.worldRotation[3];
++    node.inverseWorldScale[0] = 1 / node.worldScale[0];
++    node.inverseWorldScale[1] = 1 / node.worldScale[1];
++    node.inverseWorldScale[2] = 1 / node.worldScale[2];
++}
++/** Is this node's visibility track on? What hangs off a hidden node is not updated. */
++function ow3NodeShown(instance, i, sequence, frame, counter) {
++    instance.model.genericObjects[i].getVisibility(visibilityHeap, sequence, frame, counter);
++    return visibilityHeap[0] > 0;
++}
++/** An emitter's frame (Emitter.update), with its node placed only if something comes out. */
++function ow3Emit(instance, pose, i, emitter, dt) {
++    if (!emitter.emitterObject.ok) {
++        return;
++    }
++    emitter.updateEmission(dt);
++    const emission = emitter.currentEmission;
++    if (emission >= 1) {
++        ow3PlaceNode(instance, pose, i);
++        for (let n = 0; n < emission; n += 1) {
++            emitter.emit();
 +        }
-+        const m = node.worldMatrix;
-+        const pivot = node.pivot;
-+        const x = pivot[0];
-+        const y = pivot[1];
-+        const z = pivot[2];
-+        node.worldLocation[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
-+        node.worldLocation[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-+        node.worldLocation[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-+        node.inverseWorldLocation[0] = -node.worldLocation[0];
-+        node.inverseWorldLocation[1] = -node.worldLocation[1];
-+        node.inverseWorldLocation[2] = -node.worldLocation[2];
-+        node.inverseWorldRotation[0] = -node.worldRotation[0];
-+        node.inverseWorldRotation[1] = -node.worldRotation[1];
-+        node.inverseWorldRotation[2] = -node.worldRotation[2];
-+        node.inverseWorldRotation[3] = node.worldRotation[3];
-+        node.inverseWorldScale[0] = 1 / node.worldScale[0];
-+        node.inverseWorldScale[1] = 1 / node.worldScale[1];
-+        node.inverseWorldScale[2] = 1 / node.worldScale[2];
-+        if (node.object) {
-+            genericObjects[i].getVisibility(visibilityHeap, sequence, frame, counter);
-+            if (visibilityHeap[0] > 0) {
-+                node.object.update(dt);
-+            }
++    }
++}
++/**
++ * The nodes that act on the WORLD (`ow3ObjectNodes`), for an instance wearing a skeleton in its
++ * own space: a particle is spawned somewhere, a splat lands somewhere and an attached model hangs
++ * somewhere. A unit has a dozen of them and almost none does anything on a given frame, so a node
++ * nobody reads this frame is not placed.
++ */
++function ow3WorkObjectNodes(instance, pose, dt, sequence, frame, counter) {
++    const nodes = instance.nodes;
++    const { placed, emitters } = ow3ObjectNodes(instance);
++    for (let k = 0; k < placed.length; k++) {
++        const i = placed[k];
++        const node = nodes[i];
++        ow3PlaceNode(instance, pose, i);
++        const object = node.object;
++        if (object && !(object instanceof eventobjectemitter_1.default) && ow3NodeShown(instance, i, sequence, frame, counter)) {
++            object.update(dt);
 +        }
 +        for (const child of node.children) {
 +            child.recalculateTransformation();
 +            child.update(dt);
++        }
++    }
++    for (let k = 0; k < emitters.length; k++) {
++        const i = emitters[k];
++        if (ow3NodeShown(instance, i, sequence, frame, counter)) {
++            ow3Emit(instance, pose, i, nodes[i].object, dt);
++        }
++    }
++    if (instance.eventObjectEmitters.length > 0) {
++        for (const emitter of ow3EventsOf(instance)) {
++            const i = emitter.emitterObject.index;
++            if (ow3NodeShown(instance, i, sequence, frame, counter)) {
++                ow3Emit(instance, pose, i, emitter, dt);
++            }
 +        }
 +    }
 +}
@@ -3820,7 +4071,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 + * (`u_instance`), so a pose that is not refreshed is a clip that steps, never a unit that stops
 + * moving — the trap that kept every earlier attempt off the skeletons (docs/video-options.md).
 + * What it still owes the world this frame — emitters, sounds, attached models, all placed off
-+ * the instance's NEW matrix — `ow3Pose` pays through `ow3ComposeObjectNodes` as a replay does.
++ * the instance's NEW matrix — `ow3Pose` pays through `ow3WorkObjectNodes` as a refresh does.
 + *
 + * Two things ask for it, and the slower rate wins:
 + *
@@ -3888,148 +4139,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +    return frame >= interval[1] ? frame : Math.max(interval[0], Math.floor(frame / ms) * ms);
 +}
 +const ow3Quat = gl_matrix_1.quat.create();
-+const ow3Inverse = gl_matrix_1.mat4.create();
-+/**
-+ * Redo this body's billboarded subtrees, which no crowd can share.
-+ *
-+ * A billboarded node faces the CAMERA, and it gets there through its parent's inverse world
-+ * rotation — so at one frame of one clip, two instances facing different ways hold genuinely
-+ * different matrices, and a shared skeleton has the wrong one in it (tried, and photographed: a
-+ * white halo around every Footman's shield, the quads turning with the body instead of facing the
-+ * camera). What is still shared is everything else — the sampling and the composing of every
-+ * other bone, which is nearly all of both.
-+ *
-+ * So this instance takes the bucket's skeleton as its own, then composes the billboarded subtrees
-+ * for itself in TRUE WORLD space (the space the billboard maths is defined in) and converts just
-+ * those back into instance space, where the rest of the skeleton already is and where
-+ * `u_instance` expects to find it. It pays for a bone texture of its own; a Footman redoes six
-+ * nodes of fifty-seven and samples none.
-+ */
-+function ow3FixBillboards(instance, pose, plan, sequence, frame, counter) {
-+    const nodes = instance.nodes;
-+    const genericObjects = instance.model.genericObjects; // node order, beside `nodes`
-+    const bones = pose.bones;
-+    const iw = instance.worldMatrix;
-+    const ir = instance.worldRotation;
-+    const is = instance.worldScale;
-+    // A second array of this instance's own, because the two things cannot share one: the TEXTURE
-+    // wants the skeleton in instance space, while `node.worldMatrix` — which is a window onto
-+    // `worldMatrices` — is where an emitter reads its position in the WORLD. Composing the object
-+    // nodes into the same memory the texture is sent from would draw the model inside out.
-+    let local = instance.ow3LocalBones;
-+    if (!local || local.length !== bones.length) {
-+        local = instance.ow3LocalBones = new Float32Array(bones.length);
-+    }
-+    local.set(bones);
-+    // The nodes just above the subtrees have to read as world for the moment their children are
-+    // composed off them.
-+    //
-+    // Every node this writes a WORLD matrix into is marked in `ow3WorldWritten`, the same as an
-+    // object node, and for the same reason: `node.worldMatrix` is a window onto this instance's
-+    // `worldMatrices`, and when this instance next COMPOSES a bucket its walk only recomputes the
-+    // nodes that are dirty. A static node above a subtree (the Town Hall's `Upgrade0 Townhall`,
-+    // the Priest's `Staff-hide`) is not, so without the mark its world matrix was captured into
-+    // the shared skeleton and every instance wearing it drew that part of itself thousands of
-+    // units off — found by comparing the two paths' matrices, as the object-node case was.
-+    const written = ow3WorldWritten(instance);
-+    for (let k = 0; k < plan.parents.length; k++) {
-+        written[plan.parents[k]] = 1;
-+        ow3WorldFromPose(nodes[plan.parents[k]], plan.parents[k], pose, iw, ir, is);
-+    }
-+    // The subtree nodes' LOCAL values are this instance's to sample, at the bucket's frame and on
-+    // this instance's own clock: an instance wearing somebody else's skeleton walked no nodes this
-+    // frame, so without this they would still hold whatever it last sampled for itself — and an
-+    // own-clock node's value was never the bucket's to begin with. Every channel, as a forced
-+    // pass samples them, since which ones the clip animates is exactly what may not be assumed.
-+    //
-+    // …which the clip's plan has worked out (ow3ClipPlan): the channels it holds still are
-+    // copied, and only the moving ones are asked for.
-+    const redo = globalThis.__OW3_VIDEO__.noPoseKernel === true ? null : ow3ClipPlan(instance.model, sequence).redo;
-+    for (let k = 0; k < plan.subtree.length; k++) {
-+        const i = plan.subtree[k];
-+        const node = nodes[i];
-+        if (redo !== null) {
-+            const { loc, quat, scale, t, r, s } = redo[k];
-+            const l = node.localLocation, q = node.localRotation, c = node.localScale;
-+            if (t !== null) {
-+                t.getValue(l, sequence, frame, counter);
-+            }
-+            else {
-+                l[0] = loc[0]; l[1] = loc[1]; l[2] = loc[2];
-+            }
-+            if (r !== null) {
-+                r.getValue(q, sequence, frame, counter);
-+            }
-+            else {
-+                q[0] = quat[0]; q[1] = quat[1]; q[2] = quat[2]; q[3] = quat[3];
-+            }
-+            if (s !== null) {
-+                s.getValue(c, sequence, frame, counter);
-+            }
-+            else {
-+                c[0] = scale[0]; c[1] = scale[1]; c[2] = scale[2];
-+            }
-+            continue;
-+        }
-+        const object = genericObjects[i];
-+        object.getTranslation(node.localLocation, sequence, frame, counter);
-+        object.getRotation(node.localRotation, sequence, frame, counter);
-+        object.getScale(node.localScale, sequence, frame, counter);
-+    }
-+    // …then the subtrees, by the engine's own routine, in world space.
-+    instance.ow3LocalPose = false;
-+    for (let k = 0; k < plan.subtree.length; k++) {
-+        written[plan.subtree[k]] = 1;
-+        nodes[plan.subtree[k]].recalculateTransformation(instance);
-+    }
-+    instance.ow3LocalPose = true;
-+    // …and back into instance space, which is where the rest of this instance's skeleton is and
-+    // where `u_instance` expects to find all of it.
-+    gl_matrix_1.mat4.invert(ow3Inverse, iw);
-+    for (let k = 0; k < plan.subtree.length; k++) {
-+        const i = plan.subtree[k];
-+        ow3MulAffine(local, i * 16, ow3Inverse, nodes[i].worldMatrix, 0);
-+    }
-+    // The borrowed parents go back to the rotation and scale they hold for everybody else; their
-+    // matrices are the pose's again on the next frame's copy, and nothing reads them before it.
-+    for (let k = 0; k < plan.parents.length; k++) {
-+        ow3PoseRotScale(nodes[plan.parents[k]], plan.parents[k], pose);
-+    }
-+}
-+/** Write TRUE world values onto a node from the shared pose — the product `u_instance` forms. */
-+function ow3WorldFromPose(node, i, pose, iw, ir, is) {
-+    ow3MulAffine(node.worldMatrix, 0, iw, pose.bones, i * 16);
-+    const r = i * 4;
-+    ow3Quat[0] = pose.rot[r];
-+    ow3Quat[1] = pose.rot[r + 1];
-+    ow3Quat[2] = pose.rot[r + 2];
-+    ow3Quat[3] = pose.rot[r + 3];
-+    gl_matrix_1.quat.mul(node.worldRotation, ir, ow3Quat);
-+    const c = i * 3;
-+    node.worldScale[0] = is[0] * pose.scl[c];
-+    node.worldScale[1] = is[1] * pose.scl[c + 1];
-+    node.worldScale[2] = is[2] * pose.scl[c + 2];
-+    const m = node.worldMatrix;
-+    const pivot = node.pivot;
-+    const x = pivot[0];
-+    const y = pivot[1];
-+    const z = pivot[2];
-+    node.worldLocation[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
-+    node.worldLocation[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-+    node.worldLocation[2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-+    node.inverseWorldLocation[0] = -node.worldLocation[0];
-+    node.inverseWorldLocation[1] = -node.worldLocation[1];
-+    node.inverseWorldLocation[2] = -node.worldLocation[2];
-+    node.inverseWorldRotation[0] = -node.worldRotation[0];
-+    node.inverseWorldRotation[1] = -node.worldRotation[1];
-+    node.inverseWorldRotation[2] = -node.worldRotation[2];
-+    node.inverseWorldRotation[3] = node.worldRotation[3];
-+    node.inverseWorldScale[0] = 1 / node.worldScale[0];
-+    node.inverseWorldScale[1] = 1 / node.worldScale[1];
-+    node.inverseWorldScale[2] = 1 / node.worldScale[2];
-+}
-+/** Which of this instance's nodes have ever had a WORLD matrix composed into them — the set the
-+ *  composer of a bucket has to redo before its matrices become everybody's. Grown once. */
++const ow3Turn = gl_matrix_1.quat.create();
++const ow3Ray = gl_matrix_1.vec3.create();
 +/**
 + * OpenWar3 (issue #376): `SetUnitLookAt` — turn ONE bone to face a world point, `amount` of the
 + * way (0..1, eased over the instance's blend time by updateNodes). Called on the bone right after
@@ -4075,25 +4186,6 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +    gl_matrix_1.quat.mul(node.localRotation, ow3LookParent, ow3LookWant);
 +    node.recalculateTransformation(instance);
 +}
-+function ow3WorldWritten(instance) {
-+    let flags = instance.ow3WorldWritten;
-+    if (flags === undefined || flags.length < instance.nodes.length) {
-+        flags = instance.ow3WorldWritten = new Uint8Array(instance.nodes.length);
-+    }
-+    return flags;
-+}
-+/** Put a node's rotation and scale back to the bucket's (instance-space) pose. */
-+function ow3PoseRotScale(node, i, pose) {
-+    const r = i * 4;
-+    node.worldRotation[0] = pose.rot[r];
-+    node.worldRotation[1] = pose.rot[r + 1];
-+    node.worldRotation[2] = pose.rot[r + 2];
-+    node.worldRotation[3] = pose.rot[r + 3];
-+    const c = i * 3;
-+    node.worldScale[0] = pose.scl[c];
-+    node.worldScale[1] = pose.scl[c + 1];
-+    node.worldScale[2] = pose.scl[c + 2];
-+}
  /**
   * An MDX model instance.
   */
@@ -4111,7 +4203,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +1020,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +1106,65 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -4156,6 +4248,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        // null. Wearing one, it walks no nodes, so its locals still hold the frame its clip
 +        // started on; `captureBlendSnapshot` reads the pose it was actually drawn in from here.
 +        this.ow3WornPose = null;
++        this.ow3Fading = false; // …and whether it was in the middle of a cross-fade into it
++        this.ow3OwnPose = null; // what it composes for itself on the shared path (ow3OwnPose)
++        this.ow3LocalPose = false; // are its bone matrices in its own space (`u_instance`)?
++        this.ow3SharedBones = null;
++        this.ow3SharedTexture = null;
          this.geosetColors = [];
          this.layerAlphas = [];
          this.layerTextures = [];
@@ -4172,7 +4269,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -179,6 +1199,9 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +1290,9 @@ class MdxModelInstance extends modelinstance_1.default {
       * Initialize a skeletal node.
       */
      initNode(nodes, node, genericObject, object) {
@@ -4182,7 +4279,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
          if (genericObject.parentId === -1) {
              node.parent = this;
-@@ -216,45 +1239,226 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1330,187 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -4237,76 +4334,38 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +                blendInv = this.blendTime > 0 ? this.blendRemaining / this.blendTime : 0;
 +            }
 +        }
-+        // OpenWar3 (issue #161): the shared pose for this (model, sequence, bucket), or null when
-+        // this instance has to sample for itself. A blending instance never shares — the fade is
-+        // per instance, mixing in a snapshot only it has — and neither does a forced update,
-+        // which is the one pass that must write every node whatever the tracks say.
-+        let pose = null;
-+        if (!this.ow3PoseReset && !blending && ow3LookNode < 0 && sequence !== -1 && ow3SharePoses(model) && ow3Shareable(model)) {
-+            pose = ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame));
++        // OpenWar3 (issue #161): on the shared path nothing below runs at all — the whole pose is
++        // the bucket's, with this body's own fade and billboards on it (ow3WearSkeleton).
++        const shares = ow3LookNode < 0 && sequence !== -1 && ow3SharePoses(model) && ow3Shareable(model);
++        if (shares && ow3SkeletonShareable(model)) {
++            ow3WearSkeleton(this, dt, sequence, frame, counter, blendInv);
++            return;
 +        }
-+        // OpenWar3 (issue #161): …and whether the COMPOSED skeleton is shared too, which is the
-+        // half that takes the per-instance node walk away entirely. It means this instance's node
-+        // matrices are in ITS OWN space (see skeletalnode.js), so the switch is a change of
-+        // meaning and every node has to be recomposed on the frame it flips.
-+        const wantLocal = pose !== null && ow3SkeletonShareable(model);
-+        if (wantLocal !== (this.ow3LocalPose === true)) {
-+            this.ow3LocalPose = wantLocal;
-+            this.forced = forced = true;
++        // The walk: this instance samples and composes every node for itself, in the world. A body
++        // coming off the shared path (a look-at lock, the setting turned off) has nodes nobody has
++        // written since it took it, so all of them are.
++        if (this.ow3LocalPose) {
++            this.ow3LocalPose = false;
++            forced = true;
 +            this.ow3PoseReset = true;
-+            this.ow3BonesUploaded = false;
-+            pose = wantLocal ? ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame)) : null;
 +        }
-+        const skeleton = wantLocal && pose !== null && !this.ow3PoseReset ? pose : null;
-+        // OpenWar3: a bucket nobody has opened is composed in one flat pass, and worn.
-+        if (skeleton !== null && !skeleton.skeleton && globalThis.__OW3_VIDEO__.noPoseKernel !== true) {
-+            ow3FillSkeleton(this, skeleton, sequence);
-+        }
-+        const replaySkeleton = skeleton !== null && skeleton.skeleton;
-+        // The instance that COMPOSES a bucket has one trap to clear first. A node whose clip says
-+        // nothing is not rewritten, so it still holds whatever was last written there — and for a
-+        // node carrying an emitter or an event object that is the WORLD matrix
-+        // `ow3ComposeObjectNodes` left at the end of the previous frame. Captured, that entry is
-+        // a body's POSITION baked into a shared pose, and every instance wearing it draws that
-+        // part of itself where the composer stood. (Caught by comparing the two paths' matrices:
-+        // a Footman's node 49, a root-parented event object, was out by 19,192 units.)
-+        //
-+        // So the composer redoes exactly those nodes — `cleanObjects` below — rather than the
-+        // whole skeleton. Forcing the whole pass fixed it too and cost a full 57-node walk with
-+        // every channel sampled for every bucket that opens, which measured as a third of the
-+        // saving handed back.
-+        //
-+        // The set is every node this instance has EVER had composed into (`ow3WorldWritten`), not
-+        // the ones carrying something right now, and the difference is a real bug that shows up
-+        // once in a while: OpenWar3 parents a buff model onto a bone and takes it away again, and
-+        // between the two the node keeps the world matrix the compose left in it while no longer
-+        // looking like a node anybody writes. Marked on the write, it is always cleaned.
-+        const cleanObjects = skeleton !== null && !replaySkeleton;
-+        const written = cleanObjects ? ow3WorldWritten(this) : null;
-+        // `written` is in NODE order and this walk is in HIERARCHY order (`sortedNodes[i] =
-+        // nodes[hierarchy[i]]`) — the trap `ow3ObjectNodes` names. Read as `written[i]` it asked
-+        // about somebody else's node; object nodes survived it only because the clause after it
-+        // looks at the node itself, and a static node above a billboarded or own-clock subtree
-+        // (which is no object) came through with a world matrix in it about one bucket in three.
-+        const hierarchy = model.hierarchy;
++        // What a model that cannot share its composed skeleton (`dontInherit*`) still shares: the
++        // LOCALS, sampled once a bucket. A fading instance never does — the fade is its own,
++        // mixing in a snapshot only it has — and neither does the pass after a change of clip,
++        // which is the one that must write every node whatever the tracks say.
++        const pose = shares && !this.ow3PoseReset && !blending ? ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame)) : null;
 +        // What the tracks are sampled AT: the bucket's time while sharing (so every instance in
 +        // the bucket gets one pose), the instance's own frame otherwise.
 +        const poseFrame = pose === null ? frame : pose.frame;
-+        const fillPose = pose !== null && (!pose.filled || pose.partial && !replaySkeleton);
++        const fillPose = pose !== null && !pose.filled;
 +        const replayPose = pose !== null && !fillPose;
          // Update the nodes
--        for (let i = 0, l = sortedNodes.length; i < l; i++) {
 +        let anyDirty = forced; // OpenWar3: see updateBoneTexture
-+        // OpenWar3 (issue #161): ZERO laps when this instance is wearing a skeleton somebody else
-+        // composed — the whole point of the cache. What it still owes the world (emitters,
-+        // sounds, attached models) is paid by `ow3ComposeObjectNodes` below.
-+        for (let i = 0, l = replaySkeleton ? 0 : sortedNodes.length; i < l; i++) {
+         for (let i = 0, l = sortedNodes.length; i < l; i++) {
              const genericObject = sortedGenericObjects[i];
              const node = sortedNodes[i];
              const parent = node.parent;
--            let wasDirty = forced || parent.wasDirty || genericObject.anyBillboarding;
-+            let wasDirty = forced || parent.wasDirty || genericObject.anyBillboarding
-+                || (cleanObjects && (written[hierarchy[i]] === 1 || node.object !== null && node.object !== undefined || node.children.length > 0));
+             let wasDirty = forced || parent.wasDirty || genericObject.anyBillboarding;
              const variants = genericObject.variants;
 +            // OpenWar3 (issue #161): a pose somebody already sampled is COPIED rather than
 +            // sampled again — ten floats a node against a keyframe search and a slerp per
@@ -4378,7 +4437,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +                        sc[1] += (snapshot[s + 8] - sc[1]) * blendInv;
 +                        sc[2] += (snapshot[s + 9] - sc[2]) * blendInv;
 +                    }
-                 }
++                }
 +                // OpenWar3 (issue #161): this instance is the one sampling this bucket, so what
 +                // it sampled becomes the bucket's pose for everybody else in it.
 +                if (fillPose) {
@@ -4397,11 +4456,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +                    trs[s + 8] = sc[1];
 +                    trs[s + 9] = sc[2];
 +                    pose.dirty[i] = 1;
-+                }
-+            }
+                 }
+             }
 +            if (i === ow3LookNode) {
 +                wasDirty = true; // OpenWar3 (issue #376): aimed every frame, the target moves
-             }
++            }
              node.wasDirty = wasDirty;
              // If this is a forced update, or this node's local data was updated, or the parent node was updated, do a full world update.
              if (wasDirty) {
@@ -4412,80 +4471,30 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +                }
              }
              // If there is an instance object associated with this node (emitter/attachment), and it is visible, update it.
--            if (node.object) {
+             if (node.object) {
 -                genericObject.getVisibility(visibilityHeap, sequence, frame, counter);
-+            // OpenWar3 (issue #161): …unless the pose is being composed in INSTANCE space, where
-+            // this node's matrix is not yet the world's. `ow3ComposeObjectNodes` does it below,
-+            // once the instance's own matrix has been multiplied back in.
-+            if (node.object && !this.ow3LocalPose) {
 +                genericObject.getVisibility(visibilityHeap, sequence, poseFrame, counter);
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1466,61 @@ class MdxModelInstance extends modelinstance_1.default {
-             }
-             // Recalculate and update child nodes.
-             // Note that this only affects normal nodes such as instances, and not skeletal nodes.
--            for (const child of node.children) {
-+            // OpenWar3 (issue #161): deferred with the objects above while in instance space.
-+            for (const child of this.ow3LocalPose ? EMPTY_CHILDREN : node.children) {
-                 if (wasDirty) {
-                     child.recalculateTransformation();
-                 }
+@@ -269,6 +1525,16 @@ class MdxModelInstance extends modelinstance_1.default {
                  child.update(dt);
              }
          }
 +        if (fillPose) {
-+            pose.partial = false;
 +            pose.filled = true; // OpenWar3 (issue #161): every node of this bucket is now sampled
 +        }
-+        // OpenWar3 (issue #161): the composed half of the cache. This instance either just
-+        // composed the bucket's skeleton — in its own space, so it is everybody's — or it wore
-+        // one, in which case it did no node work at all this frame.
-+        let plan = null;
-+        if (skeleton !== null) {
-+            if (!replaySkeleton) {
-+                ow3CaptureSkeleton(this, skeleton);
-+            }
-+            plan = ow3Billboards(model);
-+            if (plan === null) {
-+                // Nothing in this model faces the camera: the bucket's texture IS this instance's,
-+                // and it sends nothing of its own.
-+                this.ow3SharedTexture = skeleton.texture;
-+                this.ow3SharedBones = skeleton.bones;
-+            }
-+            else {
-+                // Billboarded subtrees are this body's own, so it wears the bucket's pose in an
-+                // array of its own and sends that — still without sampling or composing the rest.
-+                ow3FixBillboards(this, skeleton, plan, sequence, poseFrame, counter);
-+                this.ow3SharedTexture = null;
-+                this.ow3SharedBones = this.ow3LocalBones;
-+                anyDirty = true; // the billboards move with the camera, so this goes up every frame
-+            }
-+            ow3ComposeObjectNodes(this, skeleton, dt, sequence, poseFrame, counter, plan);
-+            // OpenWar3: what a frame that skips the refresh goes on wearing (`ow3LodSkip`).
-+            this.ow3LodPose = skeleton;
-+            this.ow3LodPlan = plan;
-+            this.ow3LodSeq = sequence;
-+            this.ow3LodFrame = poseFrame;
-+            this.ow3LodAt = counter;
-+            this.ow3LodRaw = frame;
-+        }
-+        else if (this.ow3SharedBones) {
-+            this.ow3SharedTexture = null;
-+            this.ow3SharedBones = null;
-+        }
-+        if (skeleton === null) {
-+            this.ow3LodPose = null; // OpenWar3: nothing worn, so nothing to go on wearing
-+        }
++        this.ow3SharedTexture = null;
++        this.ow3SharedBones = null;
++        this.ow3LodPose = null; // OpenWar3: nothing worn, so nothing to go on wearing
++        this.ow3WornPose = null;
 +        this.ow3PoseReset = false; // OpenWar3 (issue #161): the new clip's locals are written
 +        this.ow3BonesDirty = anyDirty; // OpenWar3
 +        this.ow3Posed = true; // OpenWar3: there is now a drawn pose to cross-fade from
-+        this.ow3WornPose = replaySkeleton ? skeleton : null; // OpenWar3: see captureBlendSnapshot
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1614,255 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1628,208 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4508,14 +4517,13 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 -        if (this.boneTexture) {
 -            this.boneTexture.bindAndUpdate(this.worldMatrices);
 +        // OpenWar3 (issue #161): an instance wearing the bucket's skeleton has nothing of its own
-+        // to send — the texture was filled once, by whoever composed it (`ow3CaptureSkeleton`).
++        // to send — the texture was filled once, by whoever opened it (`ow3SendSkeleton`).
 +        if (this.ow3SharedTexture) {
 +            return;
          }
 +        if (this.boneTexture && (this.ow3BonesDirty || !this.ow3BonesUploaded)) {
-+            // …or from `ow3LocalBones` when this instance wears a shared pose with billboarded
-+            // subtrees of its own in it (ow3FixBillboards).
-+            this.boneTexture.bindAndUpdate(this.ow3LocalBones && this.ow3LocalPose ? this.ow3LocalBones : this.worldMatrices);
++            // …or from the pose it wears, when that is one of its own (ow3WearSkeleton).
++            this.boneTexture.bindAndUpdate(this.ow3LocalPose ? this.ow3SharedBones : this.worldMatrices);
 +            this.ow3BonesUploaded = true;
 +            this.ow3BonesDirty = false;
 +        }
@@ -4576,10 +4584,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +                group.render(this);
 +            }
 +        }
-         for (const group of model.translucentGroups) {
-             group.render(this);
-         }
-     }
++        for (const group of model.translucentGroups) {
++            group.render(this);
++        }
++    }
 +    /**
 +     * OpenWar3: a prop the occlusion fade has made see-through (`ow3Fade`), drawn as ONE pane: its
 +     * solid body goes into the depth buffer first, so what is blended after it is the outside of
@@ -4606,10 +4614,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        for (const group of model.opaqueGroups) {
 +            group.render(this);
 +        }
-+        for (const group of model.translucentGroups) {
-+            group.render(this);
-+        }
-+    }
+         for (const group of model.translucentGroups) {
+             group.render(this);
+         }
+     }
 +    /**
 +     * OpenWar3: one frame of an instance the camera cannot see (Scene.update's second pass, and
 +     * the base ModelInstance.update for one in a visible cell but outside the frustum).
@@ -4632,53 +4640,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        if (sequence === -1 || !this.allowParticleSpawn) {
 +            return;
 +        }
-+        // Only the emitters that can put something into the world are asked at all — a unit's
-+        // FOOTPRINT events (FPT) and, without viewer audio, its SOUND events produce nothing,
-+        // and every walking unit off screen would otherwise pay for them every frame. Listed
-+        // once per instance, after its model has loaded (the emitters are made then).
-+        const emitters = this.eventObjectEmitters;
-+        let producers = this.ow3Producers;
-+        if (producers === null || this.ow3ProducersOf !== emitters.length) {
-+            producers = this.ow3Producers = emitters.filter((e) => ow3EventProduces(e.emitterObject.type, this));
-+            this.ow3ProducersOf = emitters.length;
-+        }
-+        if (producers.length === 0) {
-+            return;
-+        }
-+        // …and of those, only the ones with a KEY inside the clip that is playing. An event
-+        // track's value is 1 once the frame has passed a key lying within the sequence's own
-+        // interval and 0 otherwise (EventObjectEmitterObject.getValueAtTime), so an emitter with
-+        // no key in this clip answers 0 on every frame of it — and asking was most of what an
-+        // off-screen frame cost: 870 instances standing about in a Stand clip on Angel Arena
-+        // Allstars, each asking its death splat "now?" every frame. Listed once per clip. One
-+        // on a global sequence keeps its own clock and is always asked. A silent one is left
-+        // at the 0 it would have been handed, so nothing is left over to fire on first sight.
-+        let active = this.ow3ActiveProducers;
-+        if (active === undefined || this.ow3ActiveSeq !== sequence || this.ow3ActiveOf !== producers) {
-+            const interval = this.model.sequences[sequence].interval;
-+            active = [];
-+            for (const emitter of producers) {
-+                const object = emitter.emitterObject;
-+                let keyed = object.globalSequence !== -1;
-+                if (!keyed) {
-+                    for (const t of object.tracks) {
-+                        if (t >= interval[0] && t <= interval[1]) {
-+                            keyed = true;
-+                            break;
-+                        }
-+                    }
-+                }
-+                if (keyed) {
-+                    active.push(emitter);
-+                }
-+                else {
-+                    emitter.lastValue = 0;
-+                }
-+            }
-+            this.ow3ActiveProducers = active;
-+            this.ow3ActiveSeq = sequence;
-+            this.ow3ActiveOf = producers;
-+        }
++        const active = ow3EventsOf(this);
 +        if (active.length === 0) {
 +            return;
 +        }
@@ -4743,7 +4705,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1888,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1855,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4758,14 +4720,14 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        // object-node pass below already take fresh — the sequence-change kind of forced is
 +        // `ow3PoseReset`, and that one does.
 +        if (sequenceId !== -1 && ow3LodSkip(this)) {
-+            ow3ComposeObjectNodes(this, this.ow3LodPose, dt, sequenceId, this.ow3LodFrame, this.counter, this.ow3LodPlan);
++            ow3WorkObjectNodes(this, this.ow3LodWorn, dt, sequenceId, this.ow3LodFrame, this.counter);
 +            this.forced = false;
 +            return;
 +        }
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1918,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1885,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4778,7 +4740,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          return this;
      }
      /**
-@@ -436,6 +1939,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1906,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4791,7 +4753,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1954,87 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1921,84 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -4815,8 +4777,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
          this.forced = true;
 +        this.ow3PoseReset = true; // OpenWar3 (issue #161): a new clip rewrites every local
 +        this.ow3PoseMs = 0; // OpenWar3: a slower pose rate is asked for per CLIP (ow3LodSkip)
-+        return this;
-+    }
+         return this;
+     }
 +    /**
 +     * OpenWar3: set this instance's animation cross-fade duration, in seconds.
 +     * Fed from each unit's UnitUI.slk `blend` value (0.15s for most WC3 units).
@@ -4827,8 +4789,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        if (this.blendTime === 0) {
 +            this.blendRemaining = 0;
 +        }
-         return this;
-     }
++        return this;
++    }
 +    /**
 +     * OpenWar3: snapshot every node's current local TRS into the flat blend
 +     * buffer, laid out as [loc.x,loc.y,loc.z, rot.x,rot.y,rot.z,rot.w, sc.x,sc.y,sc.z]
@@ -4841,39 +4803,36 @@ index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c
 +        if (snapshot === null || snapshot.length < l * 10) {
 +            snapshot = this.blendSnapshot = new Float32Array(l * 10);
 +        }
-+        for (let i = 0; i < l; i++) {
-+            const node = sortedNodes[i];
-+            const loc = node.localLocation;
-+            const rot = node.localRotation;
-+            const sc = node.localScale;
-+            const s = i * 10;
-+            snapshot[s] = loc[0];
-+            snapshot[s + 1] = loc[1];
-+            snapshot[s + 2] = loc[2];
-+            snapshot[s + 3] = rot[0];
-+            snapshot[s + 4] = rot[1];
-+            snapshot[s + 5] = rot[2];
-+            snapshot[s + 6] = rot[3];
-+            snapshot[s + 7] = sc[0];
-+            snapshot[s + 8] = sc[1];
-+            snapshot[s + 9] = sc[2];
-+        }
-+        // OpenWar3 (issue #161): an instance wearing a shared skeleton walked no nodes, so for
-+        // every node its clip animates the locals above are stale — the frame the clip STARTED
-+        // on, when the last forced pass wrote them. What it was drawn in is the bucket's pose,
-+        // whose `trs` holds exactly the animated nodes (`dirty`), in this same layout and order.
-+        const worn = this.ow3WornPose;
-+        if (worn !== null && worn.filled) {
-+            const trs = worn.trs;
-+            const dirty = worn.dirty;
-+            for (let i = 0; i < l; i++) {
-+                if (dirty[i]) {
-+                    const s = i * 10;
-+                    for (let k = 0; k < 10; k++) {
-+                        snapshot[s + k] = trs[s + k];
++        // OpenWar3 (issue #161): an instance on the shared path walks no nodes, so their locals
++        // say nothing. What it was drawn in is the fade it was in the middle of, or the bucket's
++        // pose — the nodes its clip moves over the ones it holds still — and its own redone parts.
++        const worn = this.ow3LocalPose ? this.ow3WornPose : null;
++        if (worn !== null) {
++            const clip = worn.clip;
++            const own = this.ow3OwnPose;
++            if (this.ow3Fading) {
++                snapshot.set(own.trs);
++            }
++            else {
++                snapshot.set(clip.locals);
++                for (const step of clip.steps) {
++                    if (step.own) {
++                        for (let s = step.trs, end = s + 10; s < end; s++) {
++                            snapshot[s] = worn.trs[s];
++                        }
 +                    }
 +                }
 +            }
++            for (let k = 0; k < clip.redo.length; k++) {
++                for (let c = 0; c < 10; c++) {
++                    snapshot[clip.redo[k].trs + c] = own.redo[k * 10 + c];
++                }
++            }
++            return;
++        }
++        for (let i = 0; i < l; i++) {
++            const node = sortedNodes[i];
++            ow3PutLocals(snapshot, i * 10, node.localLocation, node.localRotation, node.localScale);
 +        }
 +    }
      getBounds() {
@@ -5647,7 +5606,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..9b76d76b94e49ab5b24470e0cbaa4f205db11a17 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..3cd8d5c9119b9eb8e1ac4700a624dd99dcc7a277 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -7426,10 +7385,10 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..b0000af2ed6fbcd50aee99ba7efecc1a
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/node.js b/dist/cjs/viewer/node.js
-index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea644a9f0a 100644
+index 74089bf8fb4d32100e966646a1447b350b850c58..e0d0238a81e50ccd5d511e56f746c78b6aa03a76 100644
 --- a/dist/cjs/viewer/node.js
 +++ b/dist/cjs/viewer/node.js
-@@ -160,6 +160,19 @@ class Node {
+@@ -160,6 +160,28 @@ class Node {
       * Sets the node's parent.
       */
      setParent(parent) {
@@ -7445,6 +7404,15 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea
 +        if (owner) {
 +            owner.ow3Hung = (owner.ow3Hung || 0) + 1;
 +            this.ow3HungOn = owner;
++        }
++        // …and that its child lists have changed (`ow3Hangs`), which is what a body's list of the
++        // nodes to place in the world is kept against (mdx/modelinstance.js ow3ObjectNodes).
++        const left = this.parent && this.parent.ow3Owner;
++        if (left) {
++            left.ow3Hangs = (left.ow3Hangs || 0) + 1;
++        }
++        if (owner) {
++            owner.ow3Hangs = (owner.ow3Hangs || 0) + 1;
 +        }
          // If the node already had a parent, detach from it first.
          if (this.parent) {
@@ -7720,48 +7688,13 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2
      }
      /**
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
-index 2ae99b7f8f6167035bd01cf13339de280c3f402c..e0099cac3fbf35412fdfc418a1ef95e3508ee9a8 100644
+index 2ae99b7f8f6167035bd01cf13339de280c3f402c..83e2196fc04d85bd1d30dce2560bcea6d8c8437b 100644
 --- a/dist/cjs/viewer/skeletalnode.js
 +++ b/dist/cjs/viewer/skeletalnode.js
-@@ -3,6 +3,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
- exports.createSkeletalNodes = exports.SkeletalNode = void 0;
- const gl_matrix_1 = require("gl-matrix");
- const gl_matrix_addon_1 = require("../common/gl-matrix-addon");
-+// OpenWar3 (issue #161): the identity a root bone hangs off while a pose is being composed in
-+// instance space. Shaped like a SkeletalNode as far as `recalculateTransformation` reads one.
-+const OW3_IDENTITY_PARENT = {
-+    worldMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-+    worldRotation: new Float32Array([0, 0, 0, 1]),
-+    worldScale: new Float32Array([1, 1, 1]),
-+    inverseWorldLocation: new Float32Array([0, 0, 0]),
-+    inverseWorldRotation: new Float32Array([0, 0, 0, 1]),
-+    inverseWorldScale: new Float32Array([1, 1, 1]),
-+    wasDirty: true,
-+};
- const locationHeap = gl_matrix_1.vec3.create();
- const rotationHeap = gl_matrix_1.quat.create();
- const scalingHeap = gl_matrix_1.vec3.create();
-@@ -54,6 +65,14 @@ class SkeletalNode {
-      */
-     recalculateTransformation(instance) {
-         const scene = instance.scene;
-+        // OpenWar3 (issue #161): Low Performance Mode composes a model's pose ONCE per
-+        // (model, clip, 1/30 s) and every instance wearing it shares the result — which is only
-+        // possible if the matrices are the INSTANCE's own space rather than the world's. A root
-+        // bone's parent is the instance itself, so that is the one link to cut: with
-+        // `ow3LocalPose` set, the root hangs off an identity instead, the composed matrices come
-+        // out instance-local, and the vertex shader multiplies the instance's own matrix back in
-+        // (`u_instance`, sd.vert.js). See the pose cache at the top of mdx/modelinstance.js.
-+        const ow3Parent = instance.ow3LocalPose === true && this.parent === instance ? OW3_IDENTITY_PARENT : this.parent;
-         const localMatrix = this.localMatrix;
-         const localLocation = this.localLocation;
-         const localRotation = this.localRotation;
-@@ -66,7 +85,53 @@ class SkeletalNode {
-         const inverseWorldLocation = this.inverseWorldLocation;
+@@ -67,6 +67,52 @@ class SkeletalNode {
          const inverseWorldRotation = this.inverseWorldRotation;
          const inverseWorldScale = this.inverseWorldScale;
--        const parent = this.parent;
-+        const parent = ow3Parent;
+         const parent = this.parent;
 +        // OpenWar3: the ordinary node — not billboarded, inheriting everything, which is nearly
 +        // all of them — composed in one go. The same arithmetic as the general case below, which
 +        // goes through seven calls and a local matrix nothing else reads.
@@ -7811,7 +7744,7 @@ index 2ae99b7f8f6167035bd01cf13339de280c3f402c..e0099cac3fbf35412fdfc418a1ef95e3
          let computedLocation;
          let computedRotation;
          let computedScaling;
-@@ -108,6 +173,9 @@ class SkeletalNode {
+@@ -108,6 +154,9 @@ class SkeletalNode {
                  rotationHeap2[0] = -localRotation[0];
                  rotationHeap2[1] = -localRotation[1];
                  rotationHeap2[2] = -localRotation[2];

@@ -369,25 +369,25 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   space, a whole bucket then shares ONE bone texture, and the vertex shader multiplies each
   body's own matrix back in (`u_instance`). **2.1× on a mixed human army, 3.1× where every model
   qualifies**, 259 units at 6× CPU throttle. Three things stay the instance's and are composed
-  for it: the nodes that act on the WORLD (emitters, event objects, attached models — listed
-  fresh every frame, because a buff model is PARENTED to a bone at runtime), the click ray's
-  collision shapes (`src/render/modelCollision.ts`), and the frame the mode flips on. A
+  for it: the nodes that act on the WORLD (emitters, event objects, attached models — placed only
+  when something reads them, the list kept against `ow3Hangs` because a buff model is PARENTED to a
+  bone at runtime), the click ray's collision shapes (`src/render/modelCollision.ts`), and its own
+  CROSS-FADE (`ow3FadeSkeleton`: the pose it fades into is the bucket's, only the mix is its own;
+  a fade used to leave the path, one body in six in a fight, and keeping it on took a 500-unit
+  fight from 36.7 to 54.6 fps). A
   BILLBOARDED node cannot be IN a shared pose — it faces the camera through the instance's own
   rotation, and putting it there drew a white halo around every Footman's shield — so those
-  SUBTREES are redone per instance in world space and converted back (`ow3FixBillboards`: six of
+  SUBTREES are redone per instance (`ow3RedoNodes`, in instance space like the rest: six of
   a Footman's 57 nodes, worth 16–29% of the frame against shutting those 21-of-69 models out).
   A node with its OWN CLOCK (a global-sequence TRS track, sampled on the instance's `counter`) is
   redone the same way — it used to shut its whole model out, which was the Knight's 214 nodes for
   three leaf attachments and 80% of all skeleton work in a 287-unit scene — and only
   `dontInherit*` still disqualifies a model. **Verify a change here NUMERICALLY,
   never in pixels** — two frames of a living match differ by 6% of their pixels on their own, and
-  both bugs this path had were invisible in a screenshot: compare `instance.worldMatrix ×
-  local[i]` against the per-instance path's `nodes[i].worldMatrix` at the same clip and frame
-  (they agree to ≤0.0011 world units). Those two were that `worldMatrices` is in NODE order while
-  `sortedNodes` is in HIERARCHY order, and that a node which ACTS ON THE WORLD holds a world
-  matrix the next composer captures into a shared pose unless it is redone (`ow3WorldWritten`,
-  which must include nodes that merely USED to carry something — a buff model is parented to a
-  bone and taken away again). The `forced` insight looks like it should pay at FULL quality too —
+  the bugs this path had were invisible in a screenshot: `render-pose-kernel-test.cjs` compares
+  `instance.worldMatrix × local[i]` against the walk's `nodes[i].worldMatrix` through every clip
+  and fade (they agree to ≤0.0002 world units). The standing trap is that a skeleton is in NODE
+  order while `sortedNodes` is in HIERARCHY order. The `forced` insight looks like it should pay at FULL quality too —
   a moving unit re-samples every channel of every node, including the ones its clip is silent
   about — and that was built, proved EXACT (bit-for-bit across 19 models) and **taken back out**,
   because interleaved it is worth nothing and the sign flips between runs: a silent node's sample

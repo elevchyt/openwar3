@@ -153,7 +153,7 @@ const POSE_BUCKET_MS: Record<Quality, number> = { high: 1000 / 240, medium: 1000
  * it, at 15 Hz. It can skip the skeleton outright because on the shared path a unit's POSITION is
  * not in its bones (the instance matrix places it, in the shader), so a skipped refresh steps a
  * clip and never stops a body; its emitters, sounds and attached models are still placed every
- * frame (`ow3LodSkip` / `ow3ComposeObjectNodes` in the viewer patch). Measured in a 300-unit brawl
+ * frame (`ow3LodSkip` / `ow3WorkObjectNodes` in the viewer patch). Measured in a 300-unit brawl
  * on Bleach vs One Piece (~430 models on screen): Low 7.4 ms of animation a frame, 4.7 ms with the
  * outer half refreshed every 4th frame, 3.2 ms with everything past 400 units every 4th.
  */

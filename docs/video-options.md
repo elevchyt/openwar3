@@ -207,17 +207,25 @@ recomposed every frame (the `forced` trap below). Finer buckets only cost cache 
 cheap. And the path is exact up to the bucket: parked on a bucket boundary, the shader's product
 `instance.worldMatrix × bones[i]` agrees with the old walk's `worldMatrices[i]` to ≤0.00024 world
 units on the brawl's 16 models and ≤0.001 on the stock heroes and buildings (the method is
-"How to verify a change here" below). A cross-fade between two clips still samples for itself, as
-it always did, so transitions are untouched.
+"How to verify a change here" below).
 
-**The pose kernel.** Composing a bucket's skeleton no longer walks the model's nodes. Each clip of a
-model gets a flat PLAN once (`ow3ClipPlan`): the nodes the clip never moves are composed then, and a
-new pose runs only the moving ones, straight into the bone array (`ow3FillSkeleton`). The subtrees an
-instance redoes for itself (billboards, own clocks) sample only their moving channels. Key search is
-binary. `render-pose-kernel-test.cjs` holds it against the old walk (gap 0 on 27 models), and
-`__OW3_VIDEO__.noPoseKernel = true` puts the walk back for a measurement. In a 300-body Test of
-Balance fight on a GTX 1650 (alternate frames, one page) animation went from 5.8 / 5.7 / 7.4 ms to
-5.1 / 5.0 / 6.2, and with the GL state cache the fight went from 76 to 84 fps.
+**The pose kernel.** On the shared path no node of an instance is ever walked. Each clip of a model
+gets a flat PLAN once (`ow3ClipPlan`): the nodes the clip never moves are composed then, and a new
+pose runs only the moving ones, straight into the bone array (`ow3FillSkeleton`). What belongs to
+one body alone is composed over the same arrays, into a copy of its own (`ow3WearSkeleton`):
+
+- **a CROSS-FADE** (`ow3FadeSkeleton`). It mixes in the pose that body was leaving, and it used to
+  throw the body off the shared path for its 150 ms: every node walked, every track sampled, and
+  both changes of path paid for with a full pass. About one body in six is fading at any moment of
+  a fight. But only the MIX is its own — the pose it fades INTO is the bucket's — so what is left
+  is a lerp and a slerp a node. The slerp stays on the CPU: blending the two poses' MATRICES in the
+  vertex shader is cheaper still, and shrinks a limb that turns far between two clips.
+- **its billboards and own-clock parts** (`ow3RedoNodes`, below).
+
+`render-pose-kernel-test.cjs` holds all of it against the node-by-node walk (sharing off), through
+every clip, every fade and fades cut short by the next: ≤0.0002 world units on 27 models. In a
+500-unit fight at 1080p (GTX 1650, Ryzen 5 7600; alternating builds) taking the fades, billboards
+and object nodes off the walk went from **36.7 to 54.6 fps**.
 
 Writing it found a fault upstream: an AXIS-billboarded node left the `w` of its scratch rotation as
 the last node had set it, so its facing depended on what was composed before it. It is set now.
@@ -230,7 +238,7 @@ the stride the section below says cannot be done — and it can here, because on
 unit's POSITION is not in its bones: the instance matrix places it in the shader, so a skipped
 refresh steps a clip and never stops a body. What it still owes the world every frame (emitters,
 event objects, attached models) is placed off the instance's new matrix through
-`ow3ComposeObjectNodes`, exactly as a replay does; checked live on walking units, those points
+`ow3WorkObjectNodes`, exactly as a refresh does; checked live on walking units, those points
 land where the refreshed path puts them. It never skips through a cross-fade, a change of clip or
 of pose space, or into a pose the cache has let go (`pose.dead`, see the budget below). Measured on the 300-unit brawl (~380 models on screen): High 7.9 ms, Low 6.3,
 **Low with the LOD 3.5**. Because the interval is TIME, a machine already under 15 fps skips
@@ -293,7 +301,7 @@ exactly the pose it fell into. That needed its own rule — a clip that has play
 the instance's clocks (`ow3AdvanceClock` takes the frame time back off `counter`), so a skip timed
 on them waited for ever, a step short of the end; `ow3LodSkip` refreshes once on arrival. What is
 NOT stepped: where the body stands (the instance matrix), its particles, sounds and whatever hangs
-on it (`ow3ComposeObjectNodes`, every frame). A carrier — Cyclone, Impale — is left at full rate,
+on it (`ow3WorkObjectNodes`, every frame). A carrier — Cyclone, Impale — is left at full rate,
 because a unit hangs from its bones. `__OW3_VIDEO__.noSteadyPose` turns it off for an A/B.
 
 Measured the same way, paused at one moment and the scene's own update timed with
@@ -357,13 +365,16 @@ Three things still belong to the instance and are done for it:
 
 - **Nodes that act on the world** — a particle emitter, an event object (a footstep sound, a
   blood splat), an attached model — get `instance.worldMatrix × local` composed into them, and
-  only them. A Footman has two or three against fifty-seven bones. The list is rebuilt every
-  frame rather than cached, because OpenWar3 PARENTS a buff or spell model onto a bone at
-  runtime (`inst.setParent(node)`), and a cached list would leave that model at the world origin.
+  only them (`ow3WorkObjectNodes`). A unit has about a dozen and almost none does anything on a given
+  frame, so a node is placed only when something reads where it is: every frame for a hung or
+  attached model, a ribbon and model-space particles; when a particle comes out for the other
+  emitters; and an event object is asked only if its clip holds a key of its own (`ow3EventsOf`).
+  OpenWar3 PARENTS a buff or spell model onto a bone at runtime (`inst.setParent(node)`), so the
+  list is kept against a count of those changes (`ow3Hangs`).
 - **The click ray** (`src/render/modelCollision.ts`) composes the same product for the two or
   three collision shapes it tests, or a click lands on a body standing at the origin.
-- **The flip itself.** Taking or leaving the shared path (`sharedPoses`, or a cross-fade starting) changes what the matrices MEAN, so the instance
-  forces a full pass on that frame and re-uploads its own texture.
+- **The flip itself.** Leaving the shared path (`sharedPoses`, or a look-at lock) changes what the
+  matrices MEAN, so the instance forces a full pass on that frame and re-uploads its own texture.
 
 **BILLBOARDED nodes are redone per instance rather than shut out.** A billboarded node faces the
 CAMERA through the instance's own inverse world rotation, so at one frame of one clip two bodies
@@ -373,14 +384,12 @@ quads turning with the body instead of facing the camera. Shutting those models 
 also tried, and it left the bread-and-butter soldiers on the slow path: 21 of 69 unit models
 sampled have billboarding, Footman, grunt, Archer, Priest and the heroes among them.
 
-So `ow3FixBillboards` takes the bucket's pose as this body's own, recomposes the billboarded
-subtrees in TRUE WORLD space (the space the billboard maths is defined in) and converts just those
-back into instance space, where the rest of the skeleton already is. It costs a bone texture of
-this instance's own and the nodes in those subtrees — a Footman redoes **six of fifty-seven** and
-samples none. Measured interleaved in one match, handling them is worth **16–29%** of the
-low-performance frame against excluding them (62.6 / 61.7 → 42.6 / 45.5 ms on a mixed army;
-`__OW3_VIDEO__.noBillboardShare` shuts them out again so the claim can be re-measured rather than
-argued, as `TerrainCull.enabled` does for the cull).
+So `ow3RedoNodes` recomposes the billboarded subtrees into this body's own copy of the skeleton, in
+instance space like the rest of it. The camera reaches a node only through its ROTATION, and the
+parent's world rotation is the instance's times the one the skeleton holds, so no matrix has to go
+out to world space and back. A Footman redoes **six of fifty-seven**. Handling them was worth
+**16–29%** of the low-performance frame against excluding them (62.6 / 61.7 → 42.6 / 45.5 ms on a
+mixed army).
 
 **OWN-CLOCK nodes are redone per instance the same way.** A translation, rotation or scale track
 driven by a GLOBAL SEQUENCE is sampled on the instance's own `counter`, not the clip's frame, so no
@@ -389,10 +398,8 @@ Knight's case (not `dontInherit*`, as this page once said): **214 nodes** walked
 frame for three leaf attachment points with a global-sequence scale track, which was **80%** of
 every skeleton node composed in a 287-unit scene. The Town Hall's clock hands and flags are the
 same. `ow3Billboards` now puts own-clock nodes and everything under them in the per-instance plan,
-and `ow3FixBillboards` samples every node of that plan at the bucket's frame on the instance's own
-clock before recomposing it. Worth **61.5 → 43–44 ms** (−29%) on a standing mixed army at 6×;
-neutral in a heavy fight, where a clip change per swing starts a per-instance cross-fade anyway.
-`__OW3_VIDEO__.noOwnClockShare` shuts them out again for a re-measurement.
+and `ow3RedoNodes` samples them on the instance's own clock before recomposing them. Worth
+**61.5 → 43–44 ms** (−29%) on a standing mixed army at 6×.
 
 **Only the WORLD shares.** The switch is a global every MDX viewer on the page can read, so
 `ow3SharePoses` also asks the model's viewer (`viewer.ow3SharePoses`, set by `MapViewerScene` on
@@ -405,27 +412,12 @@ parent to the INSTANCE's world scale. Those models keep the shared POSE and comp
 themselves, and an own-clock node in one of them still shuts the pose out too (the pose-only path
 replays the composer's locals as they are).
 
-**Two traps on this path, both found by measurement rather than by reading.**
-
-- **`worldMatrices` is in NODE order, `sortedNodes` is in HIERARCHY order** (`sortedNodes[i] =
-  nodes[hierarchy[i]]`). Everything that indexes the skeleton — the capture, the object-node pass,
-  the click ray — has to use node order. Mixing them hands a node somebody else's matrix on every
-  model whose file does not happen to list its objects parents-first.
-- **A node's matrix is not always a pose.** `ow3ComposeObjectNodes` writes a WORLD matrix into the
-  nodes that act on the world, and a node whose clip says nothing is never rewritten — so the next
-  instance to compose a bucket captures that world matrix into a shared pose, and every body
-  wearing it draws that part of itself where the composer stood. The composer therefore redoes
-  every node that carries something now OR has ever had a world matrix composed into it
-  (`ow3WorldWritten`); the second half is not paranoia, it is OpenWar3 parenting a buff model onto
-  a bone and taking it away again. Forcing the composer's whole pass fixes it too and costs a
-  third of the saving.
-- **…and `ow3FixBillboards` writes world matrices too**, into the plan's PARENTS (the static nodes
-  just above each subtree) and the subtree itself. It never marked them, so a static parent — the
-  Priest's `Staff-hide`, the Town Hall's `Upgrade0 Townhall` — was captured into the next bucket
-  its instance composed, thousands of units off. The composer's walk also read `written` by the
-  HIERARCHY index (`written[i]` beside `sortedNodes[i]`), which is the first trap again: object
-  nodes survived it only because the clause after it looks at the node itself. Both fixed
-  (docs/perf-research.md row 16); the Priest one predates the own-clock work.
+**The trap on this path.** `worldMatrices` and every skeleton are in NODE order, `sortedNodes` is in
+HIERARCHY order (`sortedNodes[i] = nodes[hierarchy[i]]`). Everything that indexes a skeleton — the
+kernel, the object nodes, the click ray — has to use node order. Mixing them hands a node somebody
+else's matrix on every model whose file does not happen to list its objects parents-first. (A second
+one went with the walk that had it: a bucket used to be composed THROUGH an instance's nodes, and
+any that still held a world matrix was captured into the pose everybody wore.)
 
 **How to verify a change here, because pixels cannot.** Two frames of a living match differ by
 6% of their pixels on their own (rain, idle clips, the fps readout), which is larger than the
