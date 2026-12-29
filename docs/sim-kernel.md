@@ -113,6 +113,29 @@ self, `hpop` 11%, and the clearance closures behind them); after it the search i
 and what is left is spread across the unit tick. Two things tried on the way: the per-cell record
 alone measured nothing, and the branch-free heap was worth about 17% of a search.
 
+### In the real game
+
+The real thing, not the headless harness: `?dev&map=EchoIsles` in Chrome on a GTX 1650 at
+1920×1080, vsync off, two armies spawned either side of the middle and attack-moved into each
+other through the trees, 40 s. A `?dev` boot keeps the rules on the page's thread, so a step is
+part of a frame, as it is for a LAN host, a campaign chapter, an observed match and a replay.
+Each row is two runs.
+
+| | kernel off | kernel on |
+|---|---|---|
+| 400 units — frames per second | 74–75 | 85–96 |
+| 400 units — sim step, median / p95 | 13.4 / 22 ms | 8.4–8.7 / 12–13 ms |
+| 400 units — frames over 33 ms | 94–99 | 35–37 |
+| 700 units — frames per second | 23–25 | 49–50 |
+| 700 units — sim step, median / p95 | 27–28 / 54–55 ms | 15.6–15.8 / 27–28 ms |
+| 700 units — frames over 50 ms | 239–257 | 59–70 |
+
+A real map is where the search earns its keep: trees and cliffs make every route longer than on
+the harness's open field, so the saving is ~40% of the sim there against ~25–33% headless. At 700
+units the step no longer fits the 50 ms a 20 Hz match gives it without the kernel, and does with
+it. The target index on its own measured NOTHING here (24 fps with it and without): this is one
+dense brawl, the case it helps least; its numbers are the spread-out ones further down.
+
 **What this is and is not.** It is sim-step time. In a match played alone the rules run in a
 Worker (docs/rules-thread.md), so this does not raise the frame rate there directly: it keeps the
 Worker from falling behind in a large fight, which is what makes units stutter. It is frame time
