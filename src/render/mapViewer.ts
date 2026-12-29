@@ -14963,8 +14963,8 @@ export class MapViewerScene {
         this.rts?.selectSingle(simId);
         this.rts?.selectionAction();
       },
-      tryTargetArmedAt: (simId) => this.rts?.tryTargetArmedAt(simId) ?? false,
-      tryTargetArmedAtHero: (index) => this.rts?.tryTargetArmedAtHero(index) ?? false,
+      tryTargetArmedAt: (simId, queued) => this.rts?.tryTargetArmedAt(simId, queued) ?? false,
+      tryTargetArmedAtHero: (index, queued) => this.rts?.tryTargetArmedAtHero(index, queued) ?? false,
       tryTargetArmedAtPortrait: () => this.rts?.tryTargetArmedAtPortrait() ?? null,
       cycleFocus: (reverse) => this.rts?.cycleFocus(reverse),
       cycleIdleWorker: () => {

@@ -4031,7 +4031,17 @@ export class RtsController {
 
   /** If a spell/attack is armed, apply it to a unit clicked in the HUD group grid
    *  (so skills can be targeted through the console). Returns true if consumed. */
-  tryTargetArmedAt(simId: number): boolean {
+  tryTargetArmedAt(simId: number, queued = false): boolean | "armed" {
+    // Set Rally Point: a flag on the unit the icon stands for, as on its body. Shift keeps the
+    // button armed for the next one (`"armed"`), as it does on the map.
+    if (this.orderMode === "rally") {
+      const t = this.sim.units.get(simId);
+      if (!t || !this.plantRally({ x: t.x, y: t.y, kind: "unit", targetId: simId }, queued)) return false;
+      this.shiftRearmed = queued ? "rally" : null;
+      if (queued) return "armed";
+      this.orderMode = null;
+      return true;
+    }
     if (this.orderMode === "cast" && this.armedCast) {
       const cast = this.armedCast;
       // A point-target spell can't aim at a single icon — nothing to refuse, just disarm.
@@ -4098,10 +4108,10 @@ export class RtsController {
    * Answers false for a dead slot and for nothing armed, so the click falls through to the
    * button's ordinary meanings (hand an item over, select the hero).
    */
-  tryTargetArmedAtHero(index: number): boolean {
+  tryTargetArmedAtHero(index: number, queued = false): boolean | "armed" {
     const hero = this.heroBarUnit(index);
     if (!hero) return false;
-    return this.tryTargetArmedAt(hero.id);
+    return this.tryTargetArmedAt(hero.id, queued);
   }
 
   /**

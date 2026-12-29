@@ -1852,8 +1852,9 @@ export type QueuedOrder = (
   | { kind: "giveitem"; itemId: number; targetId: number }
   // A flag of the rally route a unit was BORN onto (SimWorld.sendToRally), resolved when its turn
   // comes: what it stands on may have died, been felled or walked off by then. Never a player's
-  // own order, so no command can carry one.
-  | { kind: "rally"; leg: RallyLeg; last: boolean; attack: boolean }
+  // own order, so no command can carry one. `at`: the flag is being worked, and this is the tree
+  // cut on its account (goToRally).
+  | { kind: "rally"; leg: RallyLeg; last: boolean; attack: boolean; at?: number }
 ) & {
   /** Not queued behind other orders but WAITING for its unit to be free: given while the unit was
    *  casting (keepCast, keepOrder) or could not act (holdCastWhileStunned). */
@@ -2475,6 +2476,11 @@ export interface SimUnit {
   // the fight is over it returns to trailing instead of going idle. Non-null only
   // while such a follow-and-fight is in flight; a fresh player order clears it.
   followLeaderId: number | null;
+  /** The friend this unit was RALLIED onto (goToRally), for as long as nobody has ordered it to do
+   *  anything else. Following it is what the unit does with itself, in place of standing idle: it
+   *  fights what comes near, casts what it has on autocast, and goes back to following
+   *  (tickFollow, resumeEscort). Null once any order is given (dispatch, clearQueue). */
+  escortId: number | null;
   // Attack-formation slot: a distinct offset from the TARGET's centre this unit
   // stands at to attack, so a group swarming one enemy fans out around it (WC3
   // surround) instead of lining up. atkOffTarget marks which target the slot was
@@ -8328,29 +8334,79 @@ export class SimWorld {
 
   /**
    * One flag of the route: harvest a rallied mine or tree (workers only), follow a rallied unit,
-   * walk up to a building, or move to a plain point. A worker rallied to a tree since FELLED chops
-   * the nearest one left standing. A target that is gone leaves the spot it was on.
+   * walk up to a building, or move to a plain point. A target that is gone leaves the spot it was on.
    *
-   * Only the LAST flag is WORKED. Gathering never ends, so a mine in the middle of a route is a
-   * place to pass through (OURS: nothing we have shows what the game does with one).
+   * A route of trees and mines is a list of JOBS (the developer's rule): each tree is chopped until
+   * it falls and each mine dug until it is empty, and only then does the next flag's turn come
+   * (tickHarvest → leaveNode; the queue pump holds the rest of the route back meanwhile). One
+   * already gone is passed over. The LAST is where the worker stays, so a tree since felled there
+   * means the nearest one left standing.
+   *
+   * A flagged tree BEHIND others has a way cut to it: the harvest order takes the nearest one that
+   * can be walked to in its place (issueHarvest), so the flag stays at the head of the queue and is
+   * asked again when that one falls, until its own tree is down. Asked again with nothing felled
+   * (`at` still standing), the worker could not get at it, and the flag is given up.
    */
-  private goToRally(id: number, leg: RallyLeg, last: boolean, attack: boolean): boolean {
+  private goToRally(id: number, leg: RallyLeg, last: boolean, attack: boolean, at?: number): boolean {
     const u = this.units.get(id);
     if (!u) return false;
-    if (last && leg.kind === "mine" && u.worker?.gold && this.mines.has(leg.targetId)) {
+    if (leg.kind === "mine" && u.worker?.gold && (!last || this.mines.has(leg.targetId))) {
+      if (!this.mines.has(leg.targetId)) return false; // dug out: on to the next flag
       // issueGoldWork, not issueHarvest: an ENTANGLED mine is not mined, it is MANNED, and a
       // wisp rallied at one climbs inside it (see issueGoldWork). Rallied at a bare mine a
       // wisp has no pick and falls through to the move below, as it should.
       if (this.issueGoldWork(id, leg.targetId)) return true;
-    } else if (last && leg.kind === "tree" && u.worker?.lumber) {
-      if (this.trees.has(leg.targetId) ? this.issueHarvest(id, "lumber", leg.targetId) : this.issueHarvestNear(id, leg.x, leg.y)) return true;
+    } else if (leg.kind === "tree" && u.worker?.lumber) {
+      if (!last && (!this.trees.has(leg.targetId) || (at !== undefined && this.trees.has(at)))) return false; // felled: on to the next flag
+      if (this.trees.has(leg.targetId) ? this.issueHarvest(id, "lumber", leg.targetId) : this.issueHarvestNear(id, leg.x, leg.y)) {
+        if (!last) u.orderQueue.unshift({ kind: "rally", leg, last, attack, at: u.resId });
+        return true;
+      }
     } else if (leg.kind === "unit") {
       const t = this.units.get(leg.targetId);
       // By NAME, so a unit that walks is followed (issue #32) and a building is walked UP TO,
       // from whichever side is nearest, rather than aimed at the ground under its middle.
-      if (t && t.id !== id) return this.issueMove(id, t.x, t.y, t.id);
+      if (t && t.id !== id) {
+        const ok = this.issueMove(id, t.x, t.y, t.id);
+        if (ok && last && !t.building && !this.hostile(u, t)) u.escortId = t.id;
+        return ok;
+      }
     }
     return attack && leg.kind === "point" ? this.issueAttackMove(id, leg.x, leg.y) : this.issueMove(id, leg.x, leg.y);
+  }
+
+  /** Is there more of a rally route for this worker once the tree or mine it is on is gone? */
+  private onRoute(u: SimUnit): boolean {
+    return u.orderQueue[0]?.kind === "rally";
+  }
+
+  /** The tree this worker was on has fallen, or its mine has run out, with more flags to come:
+   *  fall idle, which is what starts the next one. Whatever it is carrying goes home first, unless
+   *  the next flag is another tree and the load is lumber it can go on filling. */
+  private leaveNode(u: SimUnit): void {
+    const w = u.worker;
+    const flag = u.orderQueue[0];
+    if (flag?.kind === "rally" && flag.at !== undefined) flag.at = u.resId; // (it may have changed trees on arrival)
+    if (w && (w.carryGold > 0 || w.carryLumber > 0) && !(w.carryLumber > 0 && this.nextFlagIsTree(u))) this.startReturn(u);
+    else this.stop(u.id);
+  }
+
+  private nextFlagIsTree(u: SimUnit): boolean {
+    for (const o of u.orderQueue) {
+      if (o.kind !== "rally") return false;
+      if (o.leg.kind === "tree" && !o.last && !this.trees.has(o.leg.targetId)) continue; // it will be passed over
+      if (o.leg.kind === "mine" && !o.last && !this.mines.has(o.leg.targetId)) continue;
+      return o.leg.kind === "tree";
+    }
+    return false;
+  }
+
+  /** Back to the friend this unit was rallied onto (SimUnit.escortId), after whatever took it off
+   *  him. Forgotten when he is gone, or on the other side by now. */
+  private resumeEscort(u: SimUnit): void {
+    const t = u.escortId !== null ? this.units.get(u.escortId) : undefined;
+    if (!t || this.hostile(u, t)) u.escortId = null;
+    else if (this.issueFollow(u.id, t.id)) u.followPush = 0; // back to its place, not told to close in
   }
 
   /** Assign a worker to construct a building (walk there; progress advances
@@ -8693,6 +8749,7 @@ export class SimWorld {
     // door for it (tickGarrison).
     if (this.garrisonLoad(b) + p.cargoSize > b.garrisonCap) return false;
     if (keep) return this.keepOrder(p.id, { kind: "garrison", hostId }) === true;
+    p.escortId = null;
     const ok = this.boardHost(p, b);
     if (ok && meet && !p.inBurrow && this.isTransport(b) && b.order === "idle" && !this.castLocked(b)) this.approachPassenger(b, p);
     return ok;
@@ -12705,6 +12762,7 @@ export class SimWorld {
       | "followOffY"
       | "followPush"
       | "followLeaderId"
+      | "escortId"
       | "atkOffX"
       | "atkOffY"
       | "atkOffTarget"
@@ -13030,6 +13088,7 @@ export class SimWorld {
       followOffY: 0,
       followPush: 0,
       followLeaderId: null,
+      escortId: null,
       atkOffX: 0,
       atkOffY: 0,
       atkOffTarget: -1,
@@ -15811,15 +15870,27 @@ export class SimWorld {
     // further shift-order goes in front of it, and a gather order the player queues IS the
     // job now, so it replaces the remembered one rather than queueing behind a loop that
     // never ends.
-    const last = u.orderQueue[u.orderQueue.length - 1];
-    if (last?.kind === "harvest" && last.resume) {
-      // …and a queued Stop or Hold Position says the worker is NOT going back to it.
-      if (order.kind === "harvest" || endsJob(order)) u.orderQueue[u.orderQueue.length - 1] = order;
-      else u.orderQueue.splice(u.orderQueue.length - 1, 0, order);
-      return true;
+    //
+    // The rest of a rally route of trees and mines (goToRally) is the same kind of end: work that
+    // comes after everything the player has asked for since.
+    if (order.kind !== "rally") {
+      const q = u.orderQueue;
+      let job = q.findIndex((o) => o.kind === "harvest" && o.resume);
+      if (job < 0) job = q.findIndex((o) => o.kind === "rally" && (this.gathering(u) || (o.leg.kind === "tree" ? u.worker?.lumber : o.leg.kind === "mine" && u.worker?.gold)));
+      if (job >= 0) {
+        // …and a queued Stop or Hold Position says the worker is NOT going back to it.
+        if (order.kind === "harvest" || endsJob(order)) q.length = job;
+        q.splice(job, 0, order);
+        return true;
+      }
     }
     u.orderQueue.push(order);
     return true;
+  }
+
+  /** On the harvest loop: at a node, or walking a load home of its own accord. */
+  private gathering(u: SimUnit): boolean {
+    return !!u.worker && (u.order === "harvest" || (u.order === "return" && !u.returnOrdered));
   }
 
   /**
@@ -15842,11 +15913,13 @@ export class SimWorld {
    * worker caught walking a load home goes back to the same node with it.
    */
   private interruptGatherLoop(u: SimUnit): void {
-    const last = u.orderQueue[u.orderQueue.length - 1];
+    const route = u.orderQueue.findIndex((o) => o.kind === "rally"); // the job comes back ahead of what follows it
+    const end = route < 0 ? u.orderQueue.length : route;
+    const last = u.orderQueue[end - 1];
     if (last?.kind !== "harvest" && !(last && endsJob(last))) {
       const job = this.jobOf(u);
       if (job?.kind === "harvest" && u.orderQueue.length < MAX_QUEUED_ORDERS) {
-        u.orderQueue.push({ kind: "harvest", res: job.res, nodeId: job.nodeId, resume: true });
+        u.orderQueue.splice(end, 0, { kind: "harvest", res: job.res, nodeId: job.nodeId, resume: true });
       }
     }
     // The same release a fresh order gets on its way out of a job (issueOrder): out of the
@@ -15932,6 +16005,7 @@ export class SimWorld {
   clearQueue(id: number): void {
     const u = this.units.get(id);
     if (!u) return;
+    u.escortId = null; // told to do something else (SimUnit.escortId)
     this.refundPendingBuild(u);
     // …and every build in the queue that was already CHARGED is paid back too — which is all of
     // a player's: a shift-placed silhouette is bought at the click (Authority, `build`), so a
@@ -16615,6 +16689,7 @@ export class SimWorld {
     // line later for the order that wants it.
     const u0 = this.units.get(id);
     if (u0) {
+      u0.escortId = null; // whoever it was rallied onto (a rally flag's own dispatch sets it again)
       u0.drinkWellId = 0;
       u0.rootPending = null;
       u0.entanglePending = 0;
@@ -16660,7 +16735,7 @@ export class SimWorld {
       }
       case "garrison": return this.issueGarrison(id, o.hostId);
       case "getitem": return this.issueGetItem(id, o.itemId);
-      case "rally": return this.goToRally(id, o.leg, o.last, o.attack);
+      case "rally": return this.goToRally(id, o.leg, o.last, o.attack, o.at);
       case "sellitem":
       case "giveitem": {
         const slot = this.units.get(id)?.inventory.findIndex((h) => h?.id === o.itemId) ?? -1;
@@ -19803,7 +19878,7 @@ export class SimWorld {
    *  tower took a hit would be a worse ability than none. */
   private tickRenew(u: SimUnit): void {
     const ab = u.abilities.find((a) => isRepairCode(a.code) && a.level >= 1 && a.autocastOn);
-    if (!ab || !u.worker || u.order !== "idle") return;
+    if (!ab || !u.worker || (u.order !== "idle" && !(u.order === "follow" && u.escortId !== null))) return;
     if (u.repair || u.constructing || u.buildPending || u.inMine || u.inBurrow || u.insideBuild) return;
     const range = Math.max(u.weapon?.acquire ?? 0, RENEW_SEEK_RANGE);
     let best: SimUnit | null = null;
@@ -21601,6 +21676,7 @@ export class SimWorld {
                 // precisely the thing the player pressed Hold Position to prevent.
                 { kind: "hold" }
               : null;
+    if (!auto) u.escortId = null; // an order like any other (SimUnit.escortId)
     // Re-task away from whatever it was doing.
     this.detachBuilder(unitId);
     this.cancelSwing(u);
@@ -22142,7 +22218,9 @@ export class SimWorld {
     if (pc.code === "ANcl") u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
     if (pc.code === "ANto") this.endTornado(u, pc);
     if (pc.resume?.kind === "attackmove") this.issueAttackMove(u.id, pc.resume.x, pc.resume.y);
-    else if (pc.resume?.kind === "follow") this.issueFollow(u.id, pc.resume.id);
+    else if (pc.resume?.kind === "follow") {
+      if (this.issueFollow(u.id, pc.resume.id)) u.followPush = 0; // back to its place, not told to close in
+    }
     else if (pc.resume?.kind === "hold") this.issueHold(u.id); // back to the line he was told to hold
     // Back to the fight he was told to join — still ORDERED, so it keeps its commitment
     // (the leash, the walk-past-others rule) exactly as before the heal. A target that
@@ -29151,6 +29229,8 @@ export class SimWorld {
     // SimUnit.guarding): it holds the ground the map put it on instead of ratcheting
     // across the world one auto-acquired kill at a time.
     if (u.guarding && this.tickGuardLeash(u, dt)) return;
+    // …and one with nothing to do that was rallied onto a friend goes back to him.
+    if (u.order === "idle" && u.escortId !== null && !u.orderQueue.length) this.resumeEscort(u);
     if (u.holdCast || u.dropNext) this.tickCargoSpell(u);
     // A spell kept from a wind-up (keepCast) comes before anything the unit would find to do by
     // itself. A cast can end BETWEEN ticks — Test of Balance stops every Blizzard the moment it
@@ -29631,10 +29711,11 @@ export class SimWorld {
         // shift-right-click a second, and only the second ever served the unit.
         if (u.drinkWellId && this.drinkStillOwed(u)) continue;
         this.startNextQueued(u);
-      } else if (u.orderQueue.length && u.worker && (u.order === "harvest" || (u.order === "return" && !u.returnOrdered)) && !isOffField(u) && !u.buildPending && u.constructing === 0) {
+      } else if (u.orderQueue.length && !this.onRoute(u) && this.gathering(u) && !isOffField(u) && !u.buildPending && u.constructing === 0) {
         // …and a gatherer's queue never would fall idle, so it is started from the loop and
         // the job resumed after it (interruptGatherLoop). A worker inside the mine or a
-        // burrow is off the field and is asked again once it steps out.
+        // burrow is off the field and is asked again once it steps out. (Not for the next flag
+        // of its rally route: that one waits until this node is gone, see goToRally.)
         //
         // A drop-off the player ORDERED is not that loop (SimUnit.returnOrdered): it ends at
         // the depot, and cutting in on it was the reported bug — shift-click the Town Hall
@@ -33204,6 +33285,11 @@ export class SimWorld {
    * such thing — it is standing in a ring round it, and the first unit to pick the fight up by
    * itself would walk off to an attack slot and open the ring. In the footage the closed ring
    * stands there not swinging until it is told to attack or to hold.
+   *
+   * One RALLIED onto its leader (SimUnit.escortId, the developer's rule) was never ordered to
+   * follow: it is what the unit does when it has nothing better to do. So it looks round as an idle
+   * unit does, on the way there too: autocast first, then an enemy in its own reach or in a friend's
+   * fight beside it, on the leash an idle unit's fight has (tickGuardLeash).
    */
   private tickFollow(u: SimUnit, dt: number): void {
     const t = u.targetId !== null ? this.units.get(u.targetId) : undefined;
@@ -33247,13 +33333,16 @@ export class SimWorld {
     // our OWN acquisition range (a follower still marching up keeps moving instead of
     // wandering off). issueAttack switches us to the attack order and arms the resume;
     // when that fight ends with nothing left in range, reacquireOrStop returns us here.
+    const escort = u.escortId === t.id;
+    if (escort && this.tickAutocast(u)) return;
     const acq = u.isCreep || foe ? 0 : this.acquireRange(u);
-    if (caughtUp && acq > 0) {
+    if ((caughtUp || escort) && acq > 0) {
       u.acquireT -= dt; // throttle the O(units) scan (same period as idle auto-acquire)
       if (u.acquireT <= 0) {
         u.acquireT = this.acquireRearm(u);
-        const enemy = this.acquireTarget(u, acq);
+        const enemy = escort ? this.acquireOrAssist(u, acq, ASSIST_RANGE) : this.acquireTarget(u, acq);
         if (enemy) {
+          if (escort) this.setAutoGuardPost(u);
           const leaderId = u.targetId; // save: issueAttack overwrites targetId with the enemy
           if (this.issueAttack(u.id, enemy.id)) u.followLeaderId = leaderId; // resume-to-follow
           return;
@@ -33475,6 +33564,10 @@ export class SimWorld {
 
     // Lumber.
     let tree = this.trees.get(u.resId) ?? null;
+    if (!tree && this.onRoute(u)) {
+      this.leaveNode(u);
+      return;
+    }
     if (!tree) {
       // Our tree is gone (chopped out from under us, burned, eaten). Take the next one it
       // can WALK to (pickTreeNear) — and for a wisp the next FREE one with it: one wisp to a
@@ -33664,6 +33757,10 @@ export class SimWorld {
       if (destructableLifeDead(tree.hp)) {
         this.trees.delete(tree.id);
         this.noteFelled(tree); // renderer plays "death" + leaves the stump
+        if (this.onRoute(u)) {
+          this.leaveNode(u);
+          return;
+        }
         // The tree we were chopping just fell. Pick the next one NOW, from HERE, whether or
         // not the sack is full: a full worker walks home and comes back to `resId`, and if
         // that still names the stump, the search for a replacement is made from the DEPOT
@@ -33797,6 +33894,11 @@ export class SimWorld {
     // already has that entry at the end of its queue, and still goes back to its job.
     if (ordered && u.orderQueue.length) {
       this.stop(u.id);
+      return;
+    }
+    // The node is gone and the rally route goes on (goToRally).
+    if (this.onRoute(u) && !(u.resKind === "gold" ? this.mines : this.trees).has(u.resId)) {
+      this.leaveNode(u);
       return;
     }
     // Head back to the same node (or the nearest remaining tree), WC3-style.
@@ -36910,6 +37012,7 @@ export class SimWorld {
     if (!u || !it || !u.inventory.length || this.itemsLocked(u)) return false; // itemsLocked: stunned or asleep
     if (hold && this.midCast(u)) return this.keepOrder(unitId, { kind: "getitem", itemId }) === true;
     if (this.castLocked(u)) return false;
+    u.escortId = null;
     u.getItemId = itemId;
     u.pendingGive = null;
     u.pendingUse = null;
@@ -36957,6 +37060,7 @@ export class SimWorld {
     if (!this.itemPawnable(held.itemId, held.id)) return false;
     if (hold && this.midCast(u)) return this.keepOrder(unitId, { kind: "sellitem", itemId: held.id, shopId }) === true;
     if (this.castLocked(u)) return false;
+    u.escortId = null;
     u.pendingSell = { shopId, slot };
     u.pendingGive = null;
     u.pendingUse = null;
@@ -37086,6 +37190,7 @@ export class SimWorld {
     if (to.owner !== u.owner && !this.allied(u, to)) return false;
     if (hold && this.midCast(u)) return this.keepOrder(fromId, { kind: "giveitem", itemId: u.inventory[slot]!.id, targetId: toId }) === true;
     if (this.castLocked(u)) return false;
+    u.escortId = null;
     u.pendingGive = { toId, slot };
     u.pendingUse = null;
     u.getItemId = 0;
@@ -37328,6 +37433,7 @@ export class SimWorld {
       return true;
     }
     // Out of reach: walk to the spot and drop it when it comes within drop range.
+    u.escortId = null;
     u.pendingDrop = { slot, x, y };
     u.getItemId = 0;
     u.pendingGive = null;
@@ -40132,7 +40238,10 @@ export class SimWorld {
       u.strayT = 0;
       return false;
     }
-    const dist = Math.hypot(u.x - u.guardX, u.y - u.guardY);
+    // A rallied follower's place is beside its leader, wherever he has got to: it has strayed when
+    // it is far from him AND from where the fight found it, and it goes back to HIM.
+    const leader = u.escortId !== null ? this.units.get(u.escortId) : undefined;
+    const dist = Math.min(Math.hypot(u.x - u.guardX, u.y - u.guardY), leader ? Math.hypot(u.x - leader.x, u.y - leader.y) : Infinity);
     // "If a CREEP goes beyond 'MaxGuardDistance' then it always returns home regardless of
     // who's attacking it" — the one sentence in MiscGame.txt that names creeps, so it holds
     // for the map's own units and not for a player's unit on a post it planted itself.
@@ -40143,7 +40252,10 @@ export class SimWorld {
     if (dist >= GUARD_DISTANCE()) {
       u.strayT += dt; // landDamage resets this — being shot at keeps it in the fight
       if (u.strayT >= GUARD_RETURN_TIME()) {
-        this.beginCreepReturn(u);
+        if (leader) {
+          this.resumeEscort(u);
+          u.acquireT = GUARD_RETURN_TIME(); // not straight back after the one it has just let go
+        } else this.beginCreepReturn(u);
         return true;
       }
     } else {

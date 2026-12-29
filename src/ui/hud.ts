@@ -450,11 +450,12 @@ export interface HudDriver {
   deselectUnit(simId: number): void;
   /** Select ONLY this unit (used internally once a focused sub-group is drilled into). */
   selectSingle(simId: number): void;
-  /** If a spell/attack is armed, apply it to this grid unit; true if consumed. */
-  tryTargetArmedAt(simId: number): boolean;
+  /** If a spell, an attack or a rally point is armed, apply it to this grid unit; true if consumed,
+   *  `"armed"` if it was and shift keeps the button armed for the next (`queued`). */
+  tryTargetArmedAt(simId: number, queued: boolean): boolean | "armed";
   /** The same, aimed at the hero behind hero-bar button `index` — a hero is targetable
    *  through its portrait exactly as a unit is through its grid icon. */
-  tryTargetArmedAtHero(index: number): boolean;
+  tryTargetArmedAtHero(index: number, queued: boolean): boolean | "armed";
   /** The same, aimed at the unit the 3D portrait shows (self-casts: Inner Fire on the Priest,
    *  a Healing Salve on its own hero). `"refused"` stays armed; `null` = nothing was aimed. */
   tryTargetArmedAtPortrait(): "spent" | "refused" | null;
@@ -3800,8 +3801,9 @@ export class GameHud {
       onPress(
         btn,
         (e) => {
-          if (this.driver.tryTargetArmedAtHero(i)) {
-            this.clearOrderMode();
+          const aimed = this.driver.tryTargetArmedAtHero(i, e.shiftKey);
+          if (aimed) {
+            if (aimed !== "armed") this.clearOrderMode();
             return;
           }
           if (this.driver.dropItemOnHero(i)) {
@@ -5304,8 +5306,9 @@ export class GameHud {
       // sub-group (like Tab), and clicking again (group now focused) drills down to just this
       // unit.
       onPress(slot, (e) => {
-        if (this.driver.tryTargetArmedAt(ic.simId)) {
-          this.clearOrderMode();
+        const aimed = this.driver.tryTargetArmedAt(ic.simId, e.shiftKey);
+        if (aimed) {
+          if (aimed !== "armed") this.clearOrderMode();
           return;
         }
         if (this.driver.dropItemOnUnit(ic.simId)) {
