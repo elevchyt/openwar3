@@ -143,9 +143,9 @@ The replay is POSTed to `https://openwar3-replays-production.up.railway.app/repl
 `openwar3-replays` service in the same Railway project as the three relays, deployed from
 `/replays-server` (its own watch path, so a change to it never redeploys a relay and drops a
 lobby). It goes live with a RELEASE and not with a push to `main`: Railway follows the branch
-`replays-release`, which only `.github/workflows/replays-release.yml` moves, to the folder as it
+`replays-release`, which only `.github/workflows/servers-release.yml` moves, to the folder as it
 stands at the published tag. Never push to that branch by hand; to deploy or go back to a given
-release, `gh workflow run replays-release.yml -f tag=vX.Y.Z`. It files the replay in that project's private bucket `replays` (Amsterdam) as
+release, `gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=replays`. It files the replay in that project's private bucket `replays` (Amsterdam) as
 `replays/<day it arrived>/<install id>_<version>_<random>.o3r`, reaching it over the S3 API with
 the bucket's own variables referenced onto the service. The door is anonymous (there is no
 account to sign), so it checks the FILE instead: the `OW3R` magic, a format number that matches

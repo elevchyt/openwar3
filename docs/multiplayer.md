@@ -133,7 +133,7 @@ services, one per region (issue #225):
 
 Their settings are declared in **`.railway/railway.ts`** — Railway's Infrastructure as Code,
 written against the `railway` dev dependency, one `relay(name, region)` per service and identical
-otherwise: the GitHub source with Root Directory `/server`, Railpack, `node relay.mjs`, **ONE
+otherwise: the GitHub source (branch `relay-release`) with Root Directory `/server`, Railpack, `node relay.mjs`, **ONE
 replica**, restart on failure, sleeping off, `PORT=8787` (each generated domain targets that port;
 IaC does not manage generated domains), and `watchPatterns: ["/server/**"]`.
 
@@ -153,9 +153,13 @@ Three rules it lives by, each of which is a way to lose every game on it:
 - **One replica.** The room table is in memory (`rooms.mjs`). Two replicas behind Railway's random
   load balancer are two game lists, and players dealt onto different ones never see each other.
 - **A deploy ends every game on it.** Rooms do not survive a restart, and a host whose socket drops
-  closes its room. The watch pattern is what keeps an ordinary push to `main` from redeploying it;
-  a change under `server/` still does — which a `PROTOCOL_VERSION` bump in `rooms.mjs` must, since
-  a client whose number differs is refused at the handshake (and shows the row "(offline)").
+  closes its room. So it goes live with a RELEASE and never with a push to `main`: Railway follows
+  the branch `relay-release`, which only `.github/workflows/servers-release.yml` moves, to `server/`
+  as it stands at the published tag (never push to that branch by hand). The watch pattern then
+  skips a release that left the folder alone. A `PROTOCOL_VERSION` bump in `rooms.mjs` so reaches
+  the servers with the client that speaks it; until then a build from `main` is refused at the
+  handshake and shows the row "(offline)". To deploy or go back to a given release:
+  `gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=relay`.
 - **It costs BANDWIDTH, not CPU.** It simulates nothing; it forwards every snapshot the host sends
   to each other player that has no [direct link](#direct-links-webrtc), and Railway bills egress
   ($0.05/GB). Once a link opens, that player's match traffic stops crossing it entirely. A snapshot is ~190 bytes per unit on

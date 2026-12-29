@@ -1,0 +1,64 @@
+# Deploy our Railway services with a RELEASE, never with a push to `main`: the three game servers
+# (`server/`, docs/multiplayer.md "The OpenWar3 server (Railway)"), whose every deploy drops the
+# games running on them, and the replay collection (`replays-server/`, docs/replays.md "The
+# collection").
+#
+# Railway deploys each from a branch of its own, `relay-release` and `replays-release`, and this is
+# the only thing that moves them: when a release is PUBLISHED, the folder as it stands at the tag is
+# committed there. A branch holds its one folder and nothing else, so no key of Railway's is needed
+# here and no workflow file is ever pushed (which the job's own token may not do). Railway's watch
+# path still decides whether there is anything to build: a release that left the folder alone is a
+# commit with no change in it, and is skipped.
+#
+# By hand, for a release that already exists (an older one puts the service back to it):
+#
+#   gh workflow run servers-release.yml -f tag=v0.4.80 -f service=replays
+name: Servers release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release to deploy from (e.g. v0.4.80)"
+        required: true
+        type: string
+      service:
+        description: "What to deploy (relay = the three game servers: drops the games on them if they changed)"
+        required: true
+        type: choice
+        options: [relay, replays, both]
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  SERVICE: ${{ inputs.service || 'both' }}
+
+concurrency:
+  group: servers-release
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ format('refs/tags/{0}', env.TAG) }}
+      - name: Put the release's server folders on their deploy branches
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          put() { # <folder> <its main file> <branch>
+            node --check "$1/$2"
+            git fetch --depth=1 origin "refs/heads/$3"
+            tree=$(git ls-tree HEAD "$1" | git mktree)
+            commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "$1 of $TAG")
+            git push origin "$commit:refs/heads/$3"
+          }
+          if [ "$SERVICE" != replays ]; then put server relay.mjs relay-release; fi
+          if [ "$SERVICE" != relay ]; then put replays-server server.mjs replays-release; fi

@@ -30,11 +30,13 @@ function relay(name: string, region: string, short: string) {
   return service(name, {
     // The repo, and only its `server/` folder: a relay whose one dependency is `ws`. The repo
     // root's install would pull an Electron binary.
-    source: github("elevchyt/openwar3", { branch: "main", rootDirectory: "/server" }),
+    // The branch is moved by a published RELEASE alone (.github/workflows/servers-release.yml),
+    // and holds that folder and nothing else.
+    source: github("elevchyt/openwar3", { branch: "relay-release", rootDirectory: "/server" }),
     build: {
       builder: "RAILPACK",
-      // Only a change to the relay redeploys it. A deploy drops the in-memory room table and every
-      // game on the server with it, and `main` is pushed to many times a day.
+      // …and a release that did not change the relay does not redeploy it: a deploy drops the
+      // in-memory room table and every game on the server with it.
       watchPatterns: ["/server/**"],
     },
     start: "node relay.mjs",
