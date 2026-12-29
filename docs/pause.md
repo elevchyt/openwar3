@@ -21,11 +21,17 @@ OUT_OF_TIMEOUTS                 "Out of pause timeouts",
 
 Four things fall out of that block, and all four are implemented:
 
-1. **One button, two captions.** `EscMenuMainPanel.fdf` declares exactly one `PauseButton`,
-   with `Text "KEY_PAUSE_GAME"` and `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`. There is
-   no second control anywhere in the file, and `KEY_RESUME_GAME` carries the SAME accelerator
-   letter — so the engine swaps the caption in place. `EscMenu.captionPause` rewrites the key
-   on its way through `rootFrame`, which leaves the string table to localize both.
+1. **One slot, two buttons.** `EscMenuMainPanel.fdf` declares exactly one `PauseButton`,
+   with `Text "KEY_PAUSE_GAME"` and `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`, and
+   `KEY_RESUME_GAME` carries the SAME accelerator letter, so the two share a place on the panel.
+   They do NOT share a function. While a player's pause is on, `resumeButton` (escMenu.ts) turns
+   the frame into a `ResumeButton` with a handler of its own: Pause Game only ever stops the match
+   and Resume Game only ever starts it. As one toggle, two players pressing Resume at nearly the
+   same moment stopped the match again: the first press had started it, so the second toggled it
+   back. A press the match has already answered is ignored, here and by the host. If another
+   player stops or starts the match while the menu is open, the button is replaced where it stands
+   (`EscMenu.syncPause`) and the new one is dead for a second (`PAUSE_SWAP_GUARD_MS`), so a click
+   aimed at the old one cannot land on its opposite.
 2. **Pauses are counted, and they are called TIMEOUTS.** Three per player per match. Only
    pausing spends one; resuming is free.
 3. **Anybody may resume.** `RESUME_GAME_NOTIFY` names a player, and it is not necessarily the

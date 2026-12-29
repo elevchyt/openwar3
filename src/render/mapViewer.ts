@@ -15236,12 +15236,18 @@ export class MapViewerScene {
       onExitProgram: () => (isDesktopApp() ? exitApp() : endGame(false)),
       // (In a LAN match the window's close says `leave` to the room before it goes — main.ts
       // `onShellClosing` — so leaving this way is a departure, never a dropped connection.)
-      // Pause Game / Resume Game — ONE button, and in a LAN match the request crosses the
-      // wire before anything here moves (see `askPause`).
+      // Pause Game and Resume Game: two buttons that each ask for ONE thing, never for "the other
+      // state" (EscMenuActions.onResume). In a LAN match the request crosses the wire before
+      // anything here moves (see `askPause`), and one the match already answers is ignored there.
       onPause: () => {
         this.gameMenu?.hide();
         this.syncPanelPause();
-        this.askPause(!this.playerPaused);
+        this.askPause(true);
+      },
+      onResume: () => {
+        this.gameMenu?.hide();
+        this.syncPanelPause();
+        this.askPause(false);
       },
       isPaused: () => this.playerPaused,
       // …and only where somebody else is on the clock: a player's pause is a MULTIPLAYER
@@ -16778,7 +16784,7 @@ export class MapViewerScene {
    *    (`togglePanel` tests that first), and so do Done, Escape and Return to Game.
    *  • **The match is STOPPED.** Everything on this strip is a thing you do while a game runs.
    *    The Game Menu survives this one alone, because `GlobalStrings.fdf` keeps
-   *    `KEY_RESUME_GAME` next to `KEY_PAUSE_GAME` for one and the same `PauseButton` — the only
+   *    `KEY_RESUME_GAME` next to `KEY_PAUSE_GAME` for one and the same slot on it — the only
    *    way out of a pause is inside that panel, and greying it would strand the match.
    *
    * And one that is about the MAP rather than the moment: **a map with no quests** (every
@@ -16946,6 +16952,7 @@ export class MapViewerScene {
    * So a client only asks; what actually stops the game is the host's ruling coming back.
    */
   private askPause(on: boolean): void {
+    if (on === this.playerPaused) return; // somebody got there first, and the ruling is already here
     const link = this.rts?.matchLinkHandle;
     if (link && this.rts?.frozenClient) {
       link.askToPause(on);
@@ -16963,7 +16970,9 @@ export class MapViewerScene {
    * Only PAUSING costs a timeout, for the same reason.
    */
   private rulePause(player: number, on: boolean): void {
-    if (on === this.playerPaused) return; // already there; a second ask is not a second pause
+    // Already there. A second ask is not a second pause, and a second player's Resume, pressed
+    // while the first one's was still on its way, is not a pause either (docs/pause.md).
+    if (on === this.playerPaused) return;
     // Timeouts are counted only where somebody else is waiting on you. A solo match spends
     // none — which is why the game ships a second notify line with no tally in it
     // (`PAUSE_GAME_NOTIFY_NO_TIMEOUT`) for exactly that case.
@@ -17031,6 +17040,7 @@ export class MapViewerScene {
     // From what is on screen THIS frame — a script's dialog comes and goes without anybody
     // touching a key, so the panel pause cannot be left to the two call sites that toggle one.
     this.syncPanelPause();
+    this.gameMenu?.syncPause(); // another player may have stopped or started it under an open menu
     const on = this.paused;
     if (on !== this.pauseUiOn) {
       this.pauseUiOn = on;

@@ -126,6 +126,15 @@ const OPTIONS_PANEL_SIZE = { width: 0.288, height: 0.384 };
  */
 const GAMEPLAY_PANEL_EXTRA = 0.03 + 0.024;
 
+/**
+ * How long a Pause/Resume button that REPLACED the other one under an open menu is dead for, in ms
+ * (ours). The match was stopped or started by another player while this one was reaching for the
+ * button, so a click already on its way would land on the opposite of what it was aimed at. One
+ * second covers a click in flight, and is over before a player who does want the new button has
+ * read it.
+ */
+const PAUSE_SWAP_GUARD_MS = 1000;
+
 const num = (v: number): Arg => ({ s: String(v), n: v, str: false });
 const prop = (key: string, ...args: Arg[]): FdfProp => ({ key, args });
 
@@ -137,11 +146,15 @@ export interface EscMenuActions {
   /** Exit Program, once confirmed: close the GAME, not just the match. Absent falls back to
    *  `onEndGame`, which is also what a page that cannot close itself should do. */
   onExitProgram?(): void;
-  /** Pause Game / Resume Game: close the menu and TOGGLE the match's own pause — the one
-   *  button on the panel that does not simply put the world back the way it found it. */
+  /** Pause Game: close the menu and STOP the match. Nothing else, whatever the match is doing by
+   *  the time the click lands: a match already stopped stays stopped. */
   onPause?(): void;
+  /** Resume Game: close the menu and START it again. A match somebody else resumed a moment
+   *  earlier just goes on. The two are never one toggle: with one, the second of two players
+   *  pressing Resume at the same time stopped the match again (docs/pause.md). */
+  onResume?(): void;
   /** Is the match stopped by a PLAYER right now (as opposed to merely by this menu being
-   *  open)? Decides which of the file's two captions the button wears. Absent reads as
+   *  open)? Decides which of the two buttons the panel has. Absent reads as
    *  "never paused", which is what a screen with no pause to offer wants. */
   isPaused?(): boolean;
   /** Is there a Pause Game button at all? A PLAYER's pause is a MULTIPLAYER feature — it
@@ -186,6 +199,10 @@ export class EscMenu {
   private lib: FdfLibrary | null = null;
   private readonly options: EscOptions;
   private onEscape: (e: KeyboardEvent) => void;
+  /** Which of the two buttons the panel on screen was BUILT with: true for Resume Game. */
+  private builtPaused = false;
+  /** `performance.now()` until which that button is dead (PAUSE_SWAP_GUARD_MS), 0 for live. */
+  private pauseGuardUntil = 0;
   /** The Save/Load panels' state: the saves on disk, the name in the box, a write under way. */
   private saveFiles: string[] = [];
   private saveName = "";
@@ -248,6 +265,7 @@ export class EscMenu {
     if (this.shown) return;
     this.shown = true;
     this.panel = panel;
+    this.pauseGuardUntil = 0;
     // A setting changed from the glue Options screen since the last visit is what these panels
     // should show, so the store is re-read rather than remembered from last time.
     this.options.reload();
@@ -287,6 +305,27 @@ export class EscMenu {
     if (this.shown) this.hide();
     else this.show();
     return this.shown;
+  }
+
+  /**
+   * Keep the open panel's button true to the match: another player may stop or start it while this
+   * menu is up. Asked every frame (MapViewerScene.syncPauseUi), it rebuilds the main panel when the
+   * button on it is the wrong one of the two, and leaves the new one dead for a moment
+   * (PAUSE_SWAP_GUARD_MS). A rebuild already under way is caught on the next frame.
+   */
+  syncPause(): void {
+    if (!this.shown || this.panel !== "main" || this.mounting || !this.screen) return;
+    if (this.builtPaused !== (this.actions.isPaused?.() ?? false)) {
+      this.pauseGuardUntil = performance.now() + PAUSE_SWAP_GUARD_MS;
+      void this.build();
+    } else if (this.pauseGuardUntil && performance.now() >= this.pauseGuardUntil) {
+      this.pauseGuardUntil = 0;
+      this.enablePause(this.screen);
+    }
+  }
+
+  private enablePause(screen: FdfScreen): void {
+    screen.setEnabled(this.builtPaused ? "ResumeButton" : "PauseButton", this.pauseGuardUntil === 0);
   }
 
   dispose(): void {
@@ -396,7 +435,8 @@ export class EscMenu {
       });
     }
     const noPause = this.panel === "main" && this.actions.canPause?.() === false ? dropPause(panel) : null;
-    children.push(...(noPause?.children ?? panel.children).map((c) => this.captionPause(c)));
+    this.builtPaused = this.actions.isPaused?.() ?? false;
+    children.push(...(noPause?.children ?? panel.children).map((c) => (this.builtPaused ? resumeButton(c) : c)));
 
     return {
       type: "FRAME",
@@ -609,37 +649,13 @@ export class EscMenu {
     void this.listSaves();
   }
 
-  /**
-   * **One button, two captions.** `PauseButton` ships `Text "KEY_PAUSE_GAME"`, and
-   * `GlobalStrings.fdf` ships its twin right beside it:
-   *
-   *     KEY_PAUSE_GAME    "Pause Ga|Cffffffffm|Re"   KEY_PAUSE_GAME_SHORTCUT   "m"
-   *     KEY_RESUME_GAME   "Resume Ga|Cffffffffm|Re"  KEY_RESUME_GAME_SHORTCUT  "m"
-   *
-   * Same accelerator, same slot on the panel, no second button anywhere in the FDF — which is
-   * how we know the engine swaps the CAPTION rather than showing another control. So this
-   * rewrites the key on the way through `rootFrame`, leaving the string table to localize it
-   * exactly as it localizes the other one.
-   *
-   * Keyed on the PLAYER's pause, not on "is the world stopped": the menu being open stops it
-   * too in single-player, and a panel whose pause button read "Resume Game" the moment it
-   * appeared would offer to undo something nobody did.
-   */
-  private captionPause(f: FdfFrame): FdfFrame {
-    if (!this.actions.isPaused?.()) return f;
-    if (f.name === "PauseButtonText") {
-      return { ...f, props: f.props.map((p) => (p.key === "Text" ? prop("Text", { s: "KEY_RESUME_GAME", n: null, str: true }) : p)) };
-    }
-    if (!f.children.length) return f;
-    return { ...f, children: f.children.map((c) => this.captionPause(c)) };
-  }
-
   /** Every button on every panel. A name that isn't on the panel currently built simply
    *  never binds — the renderer only wires handlers for frames it actually drew. */
   private handlers(): Record<string, () => void> {
     return {
       // --- MainPanel
       PauseButton: () => (this.actions.onPause ?? this.actions.onReturn)(),
+      ResumeButton: () => (this.actions.onResume ?? this.actions.onReturn)(),
       HelpButton: () => this.go("help"),
       TipsButton: () => this.go("tips"),
       EndGameButton: () => this.go("endgame"),
@@ -693,6 +709,7 @@ export class EscMenu {
     // Restart Mission is live where a match can be played again (single player) and a script
     // has not taken it away; Save and Load are live where they can be used.
     screen.setEnabled("RestartButton", !!this.actions.onRestart && (this.actions.canRestart?.() ?? false));
+    if (this.panel === "main") this.enablePause(screen);
     const sink = this.actions.saves?.() ?? null;
     screen.setEnabled("SaveGameButton", !!sink && !!this.actions.onSaveGame && !this.actions.saveRefusal?.());
     screen.setEnabled("LoadGameButton", !!sink && !!this.actions.onLoadGame);
@@ -735,6 +752,33 @@ export class EscMenu {
     this.tip = next;
     if (this.screen) this.onBuild(this.screen);
   }
+}
+
+/**
+ * MainPanel's `PauseButton`, made into a `ResumeButton`: a control of its own, in the same place.
+ *
+ * The file declares only the first, and `GlobalStrings.fdf` ships the second one's words beside it:
+ *
+ *     KEY_PAUSE_GAME    "Pause Ga|Cffffffffm|Re"   KEY_PAUSE_GAME_SHORTCUT   "m"
+ *     KEY_RESUME_GAME   "Resume Ga|Cffffffffm|Re"  KEY_RESUME_GAME_SHORTCUT  "m"
+ *
+ * Same accelerator, same slot, and never both on the panel. So every name and every string key is
+ * rewritten on the way through `rootFrame`, and the string table localizes it as it does the other.
+ * What matters is the NAME: each button has a handler of its own, so what a click does is what the
+ * button said when it was drawn, not the opposite of whatever the match is doing by then.
+ *
+ * Keyed on the PLAYER's pause, not on "is the world stopped": the menu being open stops it too in
+ * single-player, and a panel that offered "Resume Game" the moment it appeared would offer to undo
+ * something nobody did.
+ */
+function resumeButton(f: FdfFrame): FdfFrame {
+  const swap = (s: string): string => s.replace(/^PauseButton/, "ResumeButton").replace(/^KEY_PAUSE_GAME/, "KEY_RESUME_GAME");
+  return {
+    ...f,
+    name: f.name && swap(f.name),
+    props: f.props.map((p) => ({ ...p, args: p.args.map((a) => (a.str ? { ...a, s: swap(a.s) } : a)) })),
+    children: f.children.map(resumeButton),
+  };
 }
 
 /**
