@@ -136,6 +136,31 @@ units the step no longer fits the 50 ms a 20 Hz match gives it without the kerne
 it. The target index on its own measured NOTHING here (24 fps with it and without): this is one
 dense brawl, the case it helps least; its numbers are the spread-out ones further down.
 
+### What is left in that fight, and two things that were tried
+
+A CPU profile of the 700-unit fight with the kernel on: the sim is ~45% (path searches 17.5%,
+the rest of the world step ~15%, fog ~5%, copying positions to the drawn bodies ~5%), drawing
+~34% (animation ~10%), and 20% is the browser's own.
+
+**The path searches are a behaviour, not a waste.** 19,293 searches in 40 s, and only 87 of them
+repeat another search of the same step (same start, goal, budget and walls), so there is nothing
+to reuse inside a step; between steps the walls have moved. 72% of all expansions come from ONE
+line — `tickAttackMove`'s resume, a unit with nothing in reach planning the whole way to the
+order's far destination — and half of all expansions are 2,372 searches that spend the entire
+floor budget without arriving, because a fight's front line is a wall of standing bodies and the
+destination is behind it. Making that cheaper means asking less often or searching less far,
+which changes what units do; it is a design decision and was not taken here.
+
+**The fog was not ported, and its one exact saving was taken back out.** What costs is
+`applyCells`, a loop that writes three byte arrays the page owns. WebAssembly can only write its
+own memory, so the layers would have to be copied across each rebuild (dearer than the loop) or
+LIVE there (match state in WASM memory, which this kernel does not hold). The saving that needs
+neither — write `visible` alone and settle the two sticky layers in one pass, exact because a
+visible cell is always explored and seen — was built with a cell-for-cell test and made a
+rebuild 37% faster in a benchmark; in the real fight the whole fog rebuild is ~0.8 s of 40 and
+it saved 0.05 s of that, with no change in frames per second. Not worth a new way for fog to be
+wrong.
+
 **What this is and is not.** It is sim-step time. In a match played alone the rules run in a
 Worker (docs/rules-thread.md), so this does not raise the frame rate there directly: it keeps the
 Worker from falling behind in a large fight, which is what makes units stutter. It is frame time
