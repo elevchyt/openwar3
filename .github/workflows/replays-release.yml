@@ -1,0 +1,52 @@
+# Deploy the replay collection's service with a RELEASE, never with a push to `main`
+# (docs/replays.md "The collection").
+#
+# Railway deploys the `openwar3-replays` service from the branch `replays-release`, and this is the
+# only thing that moves it: when a release is PUBLISHED, `replays-server/` as it stands at the tag
+# is committed there. The branch holds that one folder and nothing else, so no key of Railway's is
+# needed here and no workflow file is ever pushed (which the job's own token may not do). Railway's
+# watch path still decides whether there is anything to build: a release that left the folder alone
+# is a commit with no change in it, and is skipped.
+#
+# By hand, for a release that already exists (an older one puts the service back to it):
+#
+#   gh workflow run replays-release.yml -f tag=v0.4.80
+name: Replay service release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release whose replays-server/ to deploy (e.g. v0.4.80)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+concurrency:
+  group: replays-release
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ format('refs/tags/{0}', env.TAG) }}
+      - name: Put the release's replays-server/ on the deploy branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node --check replays-server/server.mjs
+          git fetch --depth=1 origin refs/heads/replays-release
+          tree=$(git ls-tree HEAD replays-server | git mktree)
+          commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "replays-server of $TAG")
+          git push origin "$commit:refs/heads/replays-release"
