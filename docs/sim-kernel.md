@@ -165,9 +165,18 @@ test squared, with a unit of margin), which is where most of the brawl's 5% come
 
 - **Vision** is not ported. The headless fights have no height field, so they cannot say what a
   sight cast costs; measure it in a real match first (`SightStamps` already made it ~3% of a frame).
-- **The rest of the unit tick.** `recomputeStats` is run for every unit every step and was ~12%
-  of the sim in a 500-unit fight; the per-pair `hostile` test is most of what a search in a brawl
-  still costs. Neither is a search, and both are plain TypeScript work.
+- **`recomputeStats`** is run for every unit every step and is 6–9% of the sim in a 400-unit fight
+  on the install's own rows (not the 12% a timer wrapped round it first said: the timer was a
+  third of that). It has NO hot spot. Tried and taken back out: a gate that read the ability sheet
+  once and skipped the fifteen helpers that each walk it (Defend, Root, Spiked Carapace, the
+  detectors…) — exact, verified, and worth nothing measurable, because those walks were never the
+  cost. The time is the straight-line body: forty-odd locals, sixty-odd field writes, the weapons
+  loop. Making it cheaper means not RUNNING it, and it reads buffs, items, upgrades, the handicap,
+  script overrides, the time of day and blight, and re-clamps `hp` — while other code writes its
+  outputs. Skipping it exactly needs every one of those writers to mark the unit dirty, which is
+  a refactor of its own with a desync as the price of a missed writer; the phone's every-other-
+  turn skip (`leanStats`) is not exact and is why it is the phone's alone.
+- The per-pair `hostile` test is most of what a target search in one great brawl still costs.
 - **A phone's sliced step** (`beginSlicedTick`) does not use the index: its units pass spans
   frames, so what can move a unit between two slices would have to report too.
 - **Old Chromium is unchecked.** In Chrome 159 the kernel is made on the page's own thread and
