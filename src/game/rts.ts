@@ -11440,6 +11440,10 @@ export class RtsController {
       this.fxCastFires.push(...fx.castFires);
       this.fxCombatTexts.push(...(fx.texts ?? []));
       this.fxTreeHits.push(...fx.treeHits);
+      for (const h of fx.treeHits) {
+        const tree = h.blighted === undefined ? undefined : this.sim.trees.get(h.blighted);
+        if (tree) tree.blighted = true;
+      }
       this.fxPickups.push(...fx.pickups);
       this.fxMirrors.push(...fx.mirrors);
       this.playNoises(fx.noises);

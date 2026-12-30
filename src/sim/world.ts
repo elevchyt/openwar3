@@ -1993,6 +1993,8 @@ export interface SimTree {
   // usual 4x4Default tree, 32 for a 2x2Default one. The fog's line-of-sight blocker
   // is stamped over this square, not over the centre point alone (#43).
   blockRadius: number;
+  /** It wears its tileset's blighted canopy, and does for good: see SimWorld.paintBlight. */
+  blighted?: boolean;
 }
 
 /** A frozen snapshot of a unit for a trigger event (death/damage/attack). Just enough
@@ -5821,7 +5823,7 @@ export class SimWorld {
   // Positions of trees that took a (non-felling) chop this tick — the renderer plays
   // the tree doodad's "stand hit" wobble once per hit (a felling hit plays "death" via
   // the `felled` queue instead, so it isn't duplicated here).
-  private treeHits: Array<{ x: number; y: number }> = [];
+  private treeHits: Array<{ x: number; y: number; blighted?: number }> = [];
   // Attacker ids whose swing just reached its damage point (fired) this tick — the
   // renderer plays the unit's own attack/fire sound (the SND "K" event on its model:
   // rifleman gunshot, mortar boom, dragon breath). Distinct from the landed-hit clang.
@@ -6188,6 +6190,7 @@ export class SimWorld {
   /** `life` is the destructable's own (its row's `HP`, a map's edit of it, its placed share). */
   addTree(x: number, y: number, life = TREE_HP, blockRadius = 64, id = this.nextNodeId++): SimTree {
     const tree: SimTree = { id, x, y, hp: life, blockRadius };
+    if (this.isBlighted(x, y)) tree.blighted = true;
     this.trees.set(tree.id, tree);
     return tree;
   }
@@ -7852,7 +7855,7 @@ export class SimWorld {
 
   /** Positions of trees hit (but not felled) by a chop since the last drain — the
    *  renderer plays each tree's "stand hit" wobble. */
-  drainTreeHits(): Array<{ x: number; y: number }> {
+  drainTreeHits(): Array<{ x: number; y: number; blighted?: number }> {
     if (!this.treeHits.length) return this.treeHits;
     const out = this.treeHits;
     this.treeHits = [];
@@ -17585,7 +17588,7 @@ export class SimWorld {
       while (g.t >= g.period && g.r < g.max) {
         g.t -= g.period;
         g.r = Math.min(g.max, g.r + g.step);
-        this.blightMap().paintDisc(g.x, g.y, g.r, g.on);
+        this.paintBlight(g.x, g.y, g.r, g.on);
       }
       if (g.r >= g.max) {
         this.blightGrowth.delete(id);
@@ -17605,7 +17608,22 @@ export class SimWorld {
       if (!paint?.blights) continue;
       const reach = paint.radius + radius;
       if ((u.x - x) ** 2 + (u.y - y) ** 2 > reach * reach) continue;
-      this.blightMap().paintDisc(u.x, u.y, paint.radius, true);
+      this.paintBlight(u.x, u.y, paint.radius, true);
+    }
+  }
+
+  /**
+   * Paint (or scrub) a disc of the ground, and the TREES standing on it. A tree blight has reached
+   * turns sickly and never turns back: a map maker who blighted a region by trigger and cleared it
+   * again was left with blighted trees (hiveworkshop.com/threads/306853), which only a freshly
+   * made tree is not. An undead worker's axe does the same to a tree anywhere (tickHarvest).
+   */
+  private paintBlight(x: number, y: number, radius: number, on: boolean): void {
+    const grid = this.blightMap();
+    if (!grid.paintDisc(x, y, radius, on) || !on) return;
+    const reach = (radius + 128) ** 2; // `at` rounds to the nearest corner, so a disc's trees overhang it
+    for (const t of this.trees.values()) {
+      if (!t.blighted && (t.x - x) ** 2 + (t.y - y) ** 2 <= reach && grid.at(t.x, t.y)) t.blighted = true;
     }
   }
 
@@ -17618,7 +17636,7 @@ export class SimWorld {
    *  No growth animation: a script asking for blight is stating a fact about the ground, not
    *  raising a building. */
   setBlight(x: number, y: number, radius: number, add: boolean): void {
-    this.blightMap().paintDisc(x, y, radius, add);
+    this.paintBlight(x, y, radius, add);
   }
 
   /**
@@ -33942,6 +33960,10 @@ export class SimWorld {
     this.chops.push(u.id); // axe landed → renderer plays the chop SFX
     this.dropOtherLoad(w, "lumber"); // the first chip of wood costs it the gold in its hands
     w.carryLumber = Math.min(w.lumberCapacity, w.carryLumber + w.lumberPerChop);
+    // An UNDEAD worker's axe blights the tree it bites into, on clean ground too: "make them chop
+    // one they corrupt it into a permanent blighted one", and it goes by the worker's race
+    // (hiveworkshop.com/threads/318644).
+    if (u.race === "undead") tree.blighted = true;
     if (w.damagesTree) {
       tree.hp -= w.lumberPerChop;
       if (destructableLifeDead(tree.hp)) {
@@ -33967,7 +33989,7 @@ export class SimWorld {
           return;
         }
       } else {
-        this.treeHits.push({ x: tree.x, y: tree.y }); // still standing → "stand hit" wobble
+        this.treeHits.push({ x: tree.x, y: tree.y, ...(tree.blighted ? { blighted: tree.id } : {}) }); // still standing → "stand hit" wobble
       }
     }
     if (w.carryLumber >= w.lumberCapacity) {

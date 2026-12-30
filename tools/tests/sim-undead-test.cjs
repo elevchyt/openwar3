@@ -180,6 +180,32 @@ console.log("Blight is TERRAIN — painted once by whatever grew it, and it stay
   check("a live Necropolis takes its ground straight back", w3.isBlighted(2000 + 640, 2000));
 }
 
+console.log("The trees on it turn sickly, and stay so when the blight is gone");
+{
+  const world = newWorld();
+  const near = world.addTree(2600, 2000), far = world.addTree(3200, 2000);
+  world.setBlight(2000, 2000, 768, true);
+  check("a tree the blight reaches is blighted", near.blighted === true);
+  check("…and one outside it is not", !far.blighted);
+  world.setBlight(2000, 2000, 768, false);
+  check("scrubbing the ground does not cure it", !world.isBlighted(2600, 2000) && near.blighted === true);
+  check("a tree planted there afterwards is a clean one", !world.addTree(2600, 2200).blighted);
+  // On clean ground, an undead worker's axe does it by itself; a Peasant's does not.
+  const chopper = (id, race, x, tree) => {
+    world.add(base({ id, race, typeId: "ugho", x, y: 1850, hp: 340, maxHp: 340, speed: 270, radius: 16, name: race,
+      worker: { gold: false, lumber: true, lumberCapacity: 20, baseLumberCapacity: 20, lumberPerChop: 2, chopPeriod: 1, damagesTree: true, carryGold: 0, carryLumber: 0 } }));
+    world.issueHarvest(id, "tree", tree.id);
+  };
+  const other = world.addTree(4000, 2000);
+  chopper(1, "undead", 3200, far);
+  chopper(2, "human", 4000, other);
+  for (let i = 0; i < 100; i++) world.tick(0.05);
+  check("a Ghoul's axe blights the tree it is chopping", far.blighted === true && far.hp < 50, `${far.hp}`);
+  check("…a Peasant's leaves his alone", !other.blighted && other.hp < 50, `${other.hp}`);
+  check("…and the hit names the tree, for a player on another machine", world.drainTreeHits().some((h) => h.blighted === far.id));
+}
+
+// ---------------------------------------------------------------------------------------
 console.log("`requirePlace` = blighted — the whole Undead placement rule, in one column");
 {
   const world = newWorld();

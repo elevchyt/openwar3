@@ -107,9 +107,17 @@ Two open items, recorded rather than guessed at:
   blight dispel". It disagrees with `Abds`/`Abdl`'s own 768/960 and nothing says which event it
   belongs to. The per-building row is the more specific data and the one with a mechanism
   attached, so that is what is implemented.
-* Not modelled: the sickly recolour blight puts on nearby TREES (a separate `*TreeBlight.blp`
-  per tileset, which outlives the blight itself), and the `Environment\BlightDoodad` props the
-  real client scatters over it.
+* Not modelled: the `Environment\BlightDoodad` props the real client scatters over it.
+
+**The TREES turn with it, and never turn back.** Every tree type in `DestructableData.slk` has a
+blighted canopy beside its own (`<texFile>Blight.blp`). A tree blight has reached wears it for good,
+even once the ground is clean again ([hive 306853](https://www.hiveworkshop.com/threads/306853)),
+and so does one an undead worker has chopped, on clean ground too, which goes by the worker's race
+([hive 318644](https://www.hiveworkshop.com/threads/318644)). `SimTree.blighted` is the fact
+(`SimWorld.paintBlight`, `tickHarvest`), so a save keeps it; a client works the blight out from the
+buildings it sees and is told of an axe's work with the hit (`FxSnapshot.treeHits`).
+`mapViewer.syncTreeBlight` draws it, and only under the player's eyes, like everything else about a
+treeline.
 
 ## 2. `requirePlace` = "blighted" is the whole placement rule
 
@@ -438,7 +446,7 @@ This milestone is the ECONOMY. The rest of the race is data-driven and largely a
   used to name is done: the Nerubian Tower's Frost Attack (an orb, [`orbs.md`](./orbs.md)), the
   Banshee's three, Raise Dead, the Meat Wagon's corpses, the Graveyard's, Stone Form, the Shade's
   Ghost and the Crypt Fiend's Web and Spider Attack.
-* Blight on TREES, and the blight doodads (see §1).
+* The blight doodads (see §1).
 
 ## Destroyer Form is a paid, permanent morph into a flyer
 

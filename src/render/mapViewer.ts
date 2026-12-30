@@ -14726,6 +14726,80 @@ export class MapViewerScene {
     }
   }
 
+  /** The trees drawn in their blighted canopy, by sim id: the clean one each wore, for a replay
+   *  sought back to before the blight came. */
+  private readonly blightedCanopies = new Map<number, unknown>();
+  /** The trees the MAP placed on blighted ground, which no building painted (war3map.w3e's own
+   *  corner flags, read once). */
+  private mapBlightTrees: Set<number> | null = null;
+  private treeBlightClock = 0;
+
+  /**
+   * Put each blighted tree in its sickly canopy: `<texFile>Blight.blp`, which the install ships
+   * beside the ordinary one for every tree type in DestructableData.slk. WHICH trees is the sim's
+   * (SimTree.blighted). Like everything else about a treeline it changes only under the player's
+   * eyes (treeVisible): one blighted in the fog is found blighted, not seen to turn. Except that
+   * nobody ever sees into the middle of a wood, which would stay green for good behind its own
+   * blighted edge, so a tree beside one already seen turned turns with it.
+   */
+  private syncTreeBlight(map: W3xMap, dtMs: number): void {
+    if ((this.treeBlightClock -= dtMs) > 0) return;
+    this.treeBlightClock = 250; // every tree on the map is asked, so not every frame
+    const world = this.rts?.simWorld;
+    const doodads = map.doodads as unknown as HideableWidget[] | undefined;
+    if (!world || !doodads?.length) return;
+    if (!this.mapBlightTrees) {
+      this.mapBlightTrees = new Set();
+      const [ox, oy] = map.centerOffset;
+      for (const t of world.trees.values()) {
+        if (map.corners[Math.round((t.y - oy) / 128)]?.[Math.round((t.x - ox) / 128)]?.blight) this.mapBlightTrees.add(t.id);
+      }
+    }
+    const shown = [...this.blightedCanopies.keys()].flatMap((id) => world.trees.get(id) ?? []);
+    for (const t of world.trees.values()) {
+      const blighted = t.blighted || this.mapBlightTrees.has(t.id);
+      if (blighted === this.blightedCanopies.has(t.id)) continue;
+      if (blighted && !this.mapBlightTrees.has(t.id) && !this.treeVisible(t.x, t.y) && !shown.some((s) => Math.hypot(s.x - t.x, s.y - t.y) < 260)) continue;
+      const own = this.destWidgets.get(this.destOfSimTree.get(t.id) ?? -1);
+      const w = (own ?? this.nearestDoodadWidget(t.x, t.y, doodads)) as (HideableWidget & { row?: DestructableRowLike }) | null;
+      const at = w?.instance.localLocation;
+      if (!w || !at || Math.hypot(at[0] - t.x, at[1] - t.y) > 1) continue; // its model is still loading
+      if (blighted) void this.blightCanopy(t.id, w);
+      else {
+        this.wearCanopy(w, this.blightedCanopies.get(t.id));
+        this.blightedCanopies.delete(t.id);
+      }
+    }
+  }
+
+  private async blightCanopy(treeId: number, w: HideableWidget & { row?: DestructableRowLike }): Promise<void> {
+    const texId = w.row?.number?.("texID");
+    const texFile = w.row?.string("texFile");
+    if (!texId || !texFile || texFile === "_") {
+      this.blightedCanopies.set(treeId, undefined); // a tree with no canopy of its own: nothing to turn
+      return;
+    }
+    // Its ordinary canopy is laid on as its texture arrives, and would be laid over this one.
+    const clean = w.instance.textureOverrides?.get(this.canopyIndex(w, texId));
+    if (!clean) return;
+    this.blightedCanopies.set(treeId, clean);
+    const map = this.viewer.map;
+    const texture = await map?.load(`${texFile.replace(/\.(blp|tga)$/i, "")}Blight.blp`);
+    if (texture && this.viewer.map === map && this.blightedCanopies.get(treeId) === clean) this.wearCanopy(w, texture);
+  }
+
+  private canopyIndex(w: HideableWidget & { row?: DestructableRowLike }, texId = w.row?.number?.("texID")): number {
+    return ((w.instance.model as { textures?: Array<{ replaceableId: number }> } | undefined)?.textures ?? []).findIndex((t) => t.replaceableId === texId);
+  }
+
+  /** On the placed tree and on the stand-in that is chopped and felled in its place. */
+  private wearCanopy(w: HideableWidget, texture: unknown): void {
+    const index = this.canopyIndex(w);
+    if (index < 0 || !texture) return;
+    (w.instance as unknown as SpawnInstance).setTexture?.(index, texture);
+    this.doodadActors.get(w)?.inst.setTexture?.(index, texture);
+  }
+
   /**
    * The minimap's blight layer (issue #212, ui/hud.ts MinimapBlight): the TERRAIN's corner
    * flags — the map's own pre-placed blight plus everything syncBlight has pushed, which is to
@@ -22128,6 +22202,7 @@ export class MapViewerScene {
           fogScene.startFrame();
           this.sky?.renderBehind(); // FIRST: a sky neither tests nor writes depth (render/sky.ts)
           this.syncBlight(map); // the Undead's rot, painted onto the ground before it is drawn
+          this.syncTreeBlight(map, dt); // …and the trees standing on it
           this.syncGroundless(map); // cliff/ramp tiles: shaded by the cliff pass, not the overlays
           if (!this.shoreline && (map as unknown as { terrainReady?: boolean }).terrainReady && this.fogTerrain) {
             this.shoreline = new Shoreline(this.fogTerrain, map as unknown as ConstructorParameters<typeof Shoreline>[1], this.viewer, this.solver);
@@ -23381,6 +23456,8 @@ export class MapViewerScene {
     // and a viewpoint that no longer exist (see syncBlight / flushPendingFells).
     this.blightShown = null;
     this.blightPending.clear();
+    this.blightedCanopies.clear();
+    this.mapBlightTrees = null;
     this.blightSweepDue = false;
     this.pendingFells = [];
   }

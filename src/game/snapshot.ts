@@ -573,7 +573,9 @@ export interface FxSnapshot {
    *  own thread, landed in silence. */
   noises: Noise[];
   /** Trees an axe has just shaken (`drainTreeHits`) — the "stand hit" wobble. */
-  treeHits: Array<{ x: number; y: number }>;
+  /** `blighted` is the tree's id when it wears its blighted canopy: blight a client works out for
+   *  itself off the buildings it sees, but not what an undead worker's axe did to a tree. */
+  treeHits: Array<{ x: number; y: number; blighted?: number }>;
   /** Powerups just picked up (`drainPowerupPickups`): the glow on the taker and the chime. */
   pickups: Array<{ unitId: number; art: string; soundLabel: string; x: number; y: number }>;
   /** Mirror Image's missiles, flying out to where the images will stand (`drainMirrorMissiles`). */

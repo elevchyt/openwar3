@@ -63,6 +63,7 @@ const FIELDS = {
 };
 const RECORDS = {
   "SimAbility.as": "own: derived on arrival (applyEngineering)",
+  "SimTree.blighted": "own: the page paints its own blight (tickBlight); an undead axe's comes with the hit (fx: treeHits)",
   "SimTree.blockRadius": "own: the map's",
   "SimWeapon.acquire": "own: its type's",
   "SimWeapon.showUI": "own: its type's",

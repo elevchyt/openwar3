@@ -19,9 +19,8 @@ import { PATHING_CELL } from "./pathing";
  * handed a `PathingGrid`), and it does not need to: the pathing map is exactly 4× the tile
  * grid, so `corners = pathingCells / 4 + 1` is an identity, not an estimate.
  *
- * Not modelled: the sickly recolour blight puts on nearby TREES (a separate
- * `*TreeBlight.blp` per tileset, which outlives the blight itself — see the Warcraft Wiki),
- * and the blight doodads (`Environment\BlightDoodad\BlightDoodad.mdx`) the real client
+ * The TREES standing on it turn sickly and stay so: SimWorld.paintBlight. Not modelled: the
+ * blight doodads (`Environment\BlightDoodad\BlightDoodad.mdx`) the real client
  * scatters over it.
  */
 export class BlightGrid {
