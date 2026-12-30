@@ -41,6 +41,8 @@ import { restartProgram } from "./appImage.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
 import { wireMapSiteViews } from "./mapSitesView.mjs";
+import { createModStore } from "./modStore.mjs";
+import { wireMods } from "./modIpc.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -782,6 +784,10 @@ app.whenReady().then(async () => {
   // laid over the dialog, whose map downloads land in Maps\Download\ and on the page's list.
   appIpc.handle("ow3:mapsite-fetch", (_event, url) => readMapSite(String(url)));
   wireMapSiteViews(appIpc, BrowserWindow, (name, bytes, opts) => writeDownloadedMap(currentInstall().path, name, bytes, opts));
+  // Options → Mods: `mods/` in the data folder, and the imports into it (electron/modStore.mjs).
+  wireMods(appIpc, createModStore(join(DATA_DIR, "mods"), { warn: (msg) => console.warn(`[mods] ${msg}`) }), {
+    devFiles: (!app.isPackaged && process.env.OPENWAR3_MOD_FILES?.split("|")) || null,
+  });
   // Options → Video → "Vertical Sync". The SAVED choice, not the running one: a player who turns it
   // off and reopens the panel before relaunching should see the box they left, not the old state.
   // The match log (see `matchLogs` above). The page names a MAP, never a path: the file is the

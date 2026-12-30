@@ -421,6 +421,11 @@ export const SUITES = {
     tests: ["download-install-test.mjs"],
   },
 
+  // Options → Mods: importing, keeping and deleting a mod (electron/modStore.mjs), the same way.
+  mods: {
+    tests: ["mod-store-test.mjs"],
+  },
+
   // One game at a time: a launch closes the copy already open (electron/singleInstance.mjs).
   singleinstance: {
     tests: ["single-instance-test.mjs"],

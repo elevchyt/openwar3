@@ -214,6 +214,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ours goes in `DATA_DIR` (main.mjs), never `app.getPath("userData")`, and a new top-level name
   joins `OURS` there, or the first launch after an update moves it into `Chromium/`. An install
   made before this layout is moved on its first launch, all or nothing.
+- **Mods:** read the head of [`electron/modStore.mjs`](electron/modStore.mjs) before touching
+  Options → Mods ([`src/ui/modsPanel.ts`](src/ui/modsPanel.ts), [`src/mods/`](src/mods/)). Imported
+  mods live in `mods/` in the data folder, never in the player's install; the panel is the desktop
+  app's (greyed elsewhere, sample rows under `pnpm dev`). A link is fetched by
+  [`electron/downloadLink.mjs`](electron/downloadLink.mjs); a site that refuses one opens in a window for the player to press its download button
+  (`electron/modIpc.mjs`). A program inside a mod is deleted, never run, and no mod gets a built-in
+  download link. **The game does not read a mod's files yet.**
 - **One game at a time:** a launch CLOSES the copy already open
   ([`electron/singleInstance.mjs`](electron/singleInstance.mjs)), then waits for port 8787: the
   page's localStorage (profiles, options, campaign progress) is filed under its ORIGIN, port

@@ -5,7 +5,7 @@ import { fadePanels } from "./fdf/anim";
 import type { FdfLibrary } from "./fdf/library";
 import { MODS_OVERRIDE, OPTIONS_MENU_OVERRIDE, OW3_STRINGS } from "../overrides";
 import { adopt } from "./mapBrowser";
-import { ModsPanel, modsLayout, showModsWindow } from "./modsPanel";
+import { ModsPanel } from "./modsPanel";
 import { widescreen } from "./widescreen";
 import {
   OPTION_DEFS,
@@ -73,8 +73,7 @@ const PANEL_FRAME: Record<PanelName, string> = {
   gameplay: "GameplayPanel",
   video: "VideoPanel",
   sound: "SoundPanel",
-  // Ours (ui/modsPanel.ts), under whichever of its layouts stands in the settings frame.
-  mods: modsLayout() === "b" ? "ModsPanelB" : "ModsPanelA",
+  mods: "ModsPanel", // ours (ui/modsPanel.ts)
 };
 /** The button column on the RIGHT-hand panel, which stays up while the settings frame swings
  *  away and back — so it is what has to say, visibly, that it is dead meanwhile. */
@@ -140,7 +139,7 @@ export async function mountOptions(
   // build and hands the screen the handlers and words that go with them.
   const handlers: FdfScreenHandlers = {};
   const texts: Record<string, string> = {};
-  const mods = modsLayout() === "c" ? null : new ModsPanel(modsLayout(), {
+  const mods = new ModsPanel({
     container, vfs, handlers, texts,
     relayout: () => screen.relayout(),
     buttonScale: () => widescreen(BUTTON_WIDTH_SCALE, 1),
@@ -157,7 +156,7 @@ export async function mountOptions(
       lib = l;
       const root = l.resolveRoot("OptionsMenu");
       if (!root) throw new Error("OptionsMenu frame not found in OptionsMenu.fdf");
-      if (mods) adopt(root, "OptionsControlLayer", [mods.build(l)]);
+      adopt(root, "OptionsControlLayer", [mods.build(l)]);
       return root;
     },
     // Our own layer on the Gameplay panel (issue #124): the Game Port and Chat Support rows
@@ -173,7 +172,7 @@ export async function mountOptions(
       GameplayButton: () => void showPanel("gameplay"),
       VideoButton: () => void showPanel("video"),
       SoundButton: () => void showPanel("sound"),
-      ModsButton: () => void (mods ? showPanel("mods") : showModsWindow(container, vfs)),
+      ModsButton: () => void showPanel("mods"),
       OKButton: () => {
         saveOptions(working);
         const vsyncChanged = shellVsync !== null && working.vsync !== committed.vsync;
@@ -274,7 +273,7 @@ export async function mountOptions(
   function bind(s: FdfScreen): void {
     applyPanelState(s);
     syncColumn(s);
-    mods?.fill(s);
+    mods.fill(s);
     for (const d of OPTION_DEFS) bindOne(s, d);
     // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts).
     bindMaxZoomRow(s, {

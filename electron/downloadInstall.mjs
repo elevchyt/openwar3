@@ -188,7 +188,7 @@ export async function unpack(archive, out, { onProgress, signal } = {}) {
  * Warcraft III folder has none, and one is how an archive would reach outside itself — and a
  * folder or file the archive marked unreadable is made readable.
  */
-async function survey(root) {
+export async function survey(root) {
   const dirs = [];
   const archives = [];
   const withExe = new Set();

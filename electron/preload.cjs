@@ -159,6 +159,24 @@ contextBridge.exposeInMainWorld("ow3native", {
     all: () => ipcRenderer.invoke("ow3:mapdata-all"),
     write: (path, bytes) => ipcRenderer.invoke("ow3:mapdata-write", String(path ?? ""), bytes),
   },
+  /**
+   * OPTIONS → MODS (src/mods/store.ts, electron/modStore.mjs): `mods/` in the data folder. `list` is in
+   * order, highest priority first, and `arrange` saves the order and the switches. `importLink` fetches
+   * a link the player pasted, or with `browse` opens the page for them to download from; `pick` asks
+   * for files and answers with their NAMES, and `importFiles` takes some of those as one mod. An
+   * import resolves to the new mod's id, or null when it was cancelled.
+   */
+  mods: {
+    list: () => ipcRenderer.invoke("ow3:mod-list"),
+    arrange: (rows) => ipcRenderer.invoke("ow3:mod-arrange", rows),
+    remove: (id) => ipcRenderer.invoke("ow3:mod-remove", String(id)),
+    reveal: (id) => ipcRenderer.invoke("ow3:mod-reveal", String(id)),
+    importLink: (request) => ipcRenderer.invoke("ow3:mod-link", request),
+    pick: () => ipcRenderer.invoke("ow3:mod-pick"),
+    importFiles: (which, title) => ipcRenderer.invoke("ow3:mod-files", which, String(title ?? "")),
+    cancel: () => ipcRenderer.send("ow3:mod-cancel"),
+    onProgress: (fn) => listen("ow3:mod-progress", (p) => fn(p)),
+  },
   /** Keep a map a LAN game handed us, in the install's Maps\Download\ (src/assets/downloadedMaps.ts).
    *  The page names a FILE, never a folder: the shell puts it in that one folder or nowhere. */
   saveMap: (name, bytes) => ipcRenderer.invoke("ow3:map-save", String(name), bytes),

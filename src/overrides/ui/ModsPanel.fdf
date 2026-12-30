@@ -1,10 +1,9 @@
-// Options -> Mods (src/ui/modsPanel.ts): OURS, the 2003 game had no mods. A MOCK-UP of three
-// layouts, one of which stays: ModsPanelA and ModsPanelB stand in the Options screen's own
-// settings frame, ModsWindow is a dialog over it. Rows are stamped from the ModsRow* templates, one
-// per mod, and every width here is the 16:9 one: the panel narrows what has to at 4:3.
+// Options -> Mods (src/ui/modsPanel.ts): OURS, the 2003 game had no mods. The panel stands in the
+// Options screen's own settings frame; ModsRow is stamped once per mod, and every width here is the
+// 16:9 one: the panel narrows what has to at 4:3.
 //
 // Chrome is the game's: the bordered glue button, the Battle.net input box as the list's field
-// (as MapSitesDialog.fdf), and the glue scroll bar's own two arrows for Move Up and Move Down.
+// (as MapSitesDialog.fdf), the glue scroll bar.
 
 // The category button, one more link in the Gameplay / Video / Sound chain of OptionsMenu.fdf.
 Frame "BACKDROP" "ModsBackdrop" INHERITS "StandardMenuButtonBaseBackdrop" {
@@ -21,406 +20,133 @@ Frame "BACKDROP" "ModsBackdrop" INHERITS "StandardMenuButtonBaseBackdrop" {
     }
 }
 
-// --- A: one list, every control on the row ---------------------------------------------------
+// --- The panel: pick a mod, then act on it ----------------------------------------------------
 
-Frame "FRAME" "ModsPanelA" {
+Frame "FRAME" "ModsPanel" {
     Width 0.505,
     Height 0.43,
     SetPoint TOPLEFT, "OptionsMenu", TOPLEFT, 0.02, -0.075,
 
-    Frame "TEXT" "ModsPanelATitle" INHERITS "StandardTitleTextTemplate" {
+    Frame "TEXT" "ModsPanelTitle" INHERITS "StandardTitleTextTemplate" {
         Width 0.3,
         Height 0.02,
-        SetPoint TOPLEFT, "ModsPanelA", TOPLEFT, 0.005, -0.01,
+        SetPoint TOPLEFT, "ModsPanel", TOPLEFT, 0.005, -0.01,
         FontJustificationH JUSTIFYLEFT,
     }
-    Frame "TEXT" "ModsPanelAHint" INHERITS "StandardSmallTextTemplate" {
+    Frame "TEXT" "ModsPanelHint" INHERITS "StandardSmallTextTemplate" {
         Width 0.485,
         Height 0.016,
-        SetPoint TOPLEFT, "ModsPanelATitle", BOTTOMLEFT, 0.0, -0.002,
+        SetPoint TOPLEFT, "ModsPanelTitle", BOTTOMLEFT, 0.0, -0.002,
         FontColor 0.6 0.6 0.6 1.0,
         FontJustificationH JUSTIFYLEFT,
     }
-    Frame "BACKDROP" "ModsListABackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
-        Width 0.485,
-        Height 0.335,
-        SetPoint TOPLEFT, "ModsPanelA", TOPLEFT, 0.005, -0.052,
-    }
-    Frame "FRAME" "ModsListA" {
-        Width 0.4730,
-        Height 0.3230,
-        SetPoint TOPLEFT, "ModsListABackdrop", TOPLEFT, 0.006, -0.006,
-    }
-    Frame "GLUETEXTBUTTON" "ModsImportA" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
-        Width 0.15,
-        Height 0.03,
-        SetPoint TOPLEFT, "ModsListABackdrop", BOTTOMLEFT, 0.0, -0.005,
-        ButtonText "ModsImportAText",
-        Frame "TEXT" "ModsImportAText" INHERITS "StandardButtonTextTemplate" {
-        }
-    }
-    Frame "TEXT" "ModsCountA" INHERITS "StandardSmallTextTemplate" {
-        Width 0.3,
-        Height 0.03,
-        SetPoint LEFT, "ModsImportA", RIGHT, 0.012, 0.0,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-}
-
-Frame "FRAME" "ModsRowA" {
-    Width 0.457,
-    Height 0.045,
-
-    Frame "GLUECHECKBOX" "ModsRowACheck" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
-        SetPoint LEFT, "ModsRowA", LEFT, 0.004, 0.0,
-    }
-    Frame "TEXT" "ModsRowAName" INHERITS "StandardValueTextTemplate" {
-        Width 0.33,
-        Height 0.017,
-        SetPoint TOPLEFT, "ModsRowA", TOPLEFT, 0.04, -0.006,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsRowAMeta" INHERITS "StandardSmallTextTemplate" {
-        Width 0.33,
-        Height 0.014,
-        SetPoint TOPLEFT, "ModsRowAName", BOTTOMLEFT, 0.0, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "FRAME" "ModsRowADelete" {
-        Width 0.02,
-        Height 0.02,
-        SetPoint RIGHT, "ModsRowA", RIGHT, -0.006, 0.0,
-    }
-    Frame "BUTTON" "ModsRowAUp" {
-        Width 0.017,
-        Height 0.017,
-        SetPoint BOTTOMRIGHT, "ModsRowA", RIGHT, -0.036, 0.001,
-        ControlBackdrop "ModsRowAUpBackdrop",
-        Frame "BACKDROP" "ModsRowAUpBackdrop" {
-            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Scrollbar-UpArrow.blp",
-            BackdropBlendAll,
-        }
-    }
-    Frame "BUTTON" "ModsRowADown" {
-        Width 0.017,
-        Height 0.017,
-        SetPoint TOPRIGHT, "ModsRowA", RIGHT, -0.036, -0.001,
-        ControlBackdrop "ModsRowADownBackdrop",
-        Frame "BACKDROP" "ModsRowADownBackdrop" {
-            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Scrollbar-DownArrow.blp",
-            BackdropBlendAll,
-        }
-    }
-}
-
-// --- B: pick a mod, then act on it ------------------------------------------------------------
-
-Frame "FRAME" "ModsPanelB" {
-    Width 0.505,
-    Height 0.43,
-    SetPoint TOPLEFT, "OptionsMenu", TOPLEFT, 0.02, -0.075,
-
-    Frame "TEXT" "ModsPanelBTitle" INHERITS "StandardTitleTextTemplate" {
-        Width 0.3,
-        Height 0.02,
-        SetPoint TOPLEFT, "ModsPanelB", TOPLEFT, 0.005, -0.01,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsPanelBHint" INHERITS "StandardSmallTextTemplate" {
-        Width 0.485,
-        Height 0.016,
-        SetPoint TOPLEFT, "ModsPanelBTitle", BOTTOMLEFT, 0.0, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "BACKDROP" "ModsListBBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
+    Frame "BACKDROP" "ModsListBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
         Width 0.335,
         Height 0.215,
-        SetPoint TOPLEFT, "ModsPanelB", TOPLEFT, 0.005, -0.052,
+        SetPoint TOPLEFT, "ModsPanel", TOPLEFT, 0.005, -0.052,
     }
-    Frame "FRAME" "ModsListB" {
+    Frame "FRAME" "ModsList" {
         Width 0.3230,
         Height 0.2030,
-        SetPoint TOPLEFT, "ModsListBBackdrop", TOPLEFT, 0.006, -0.006,
+        SetPoint TOPLEFT, "ModsListBackdrop", TOPLEFT, 0.006, -0.006,
     }
-    Frame "GLUETEXTBUTTON" "ModsUpB" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
+    Frame "GLUETEXTBUTTON" "ModsUp" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.144,
         Height 0.03,
-        SetPoint TOPLEFT, "ModsListBBackdrop", TOPRIGHT, 0.006, 0.0,
-        ButtonText "ModsUpBText",
-        Frame "TEXT" "ModsUpBText" INHERITS "StandardButtonTextTemplate" {
+        SetPoint TOPLEFT, "ModsListBackdrop", TOPRIGHT, 0.006, 0.0,
+        ButtonText "ModsUpText",
+        Frame "TEXT" "ModsUpText" INHERITS "StandardButtonTextTemplate" {
         }
     }
-    Frame "GLUETEXTBUTTON" "ModsDownB" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
+    Frame "GLUETEXTBUTTON" "ModsDown" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.144,
         Height 0.03,
-        SetPoint TOPLEFT, "ModsUpB", BOTTOMLEFT, 0.0, -0.004,
-        ButtonText "ModsDownBText",
-        Frame "TEXT" "ModsDownBText" INHERITS "StandardButtonTextTemplate" {
+        SetPoint TOPLEFT, "ModsUp", BOTTOMLEFT, 0.0, -0.004,
+        ButtonText "ModsDownText",
+        Frame "TEXT" "ModsDownText" INHERITS "StandardButtonTextTemplate" {
         }
     }
-    Frame "GLUETEXTBUTTON" "ModsDeleteB" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
+    Frame "GLUETEXTBUTTON" "ModsDelete" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.144,
         Height 0.03,
-        SetPoint TOPLEFT, "ModsDownB", BOTTOMLEFT, 0.0, -0.004,
-        ButtonText "ModsDeleteBText",
-        Frame "TEXT" "ModsDeleteBText" INHERITS "StandardButtonTextTemplate" {
+        SetPoint TOPLEFT, "ModsDown", BOTTOMLEFT, 0.0, -0.004,
+        ButtonText "ModsDeleteText",
+        Frame "TEXT" "ModsDeleteText" INHERITS "StandardButtonTextTemplate" {
         }
     }
-    Frame "GLUETEXTBUTTON" "ModsDiskB" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
+    Frame "GLUETEXTBUTTON" "ModsDisk" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.144,
         Height 0.03,
-        SetPoint TOPLEFT, "ModsDeleteB", BOTTOMLEFT, 0.0, -0.027,
-        ButtonText "ModsDiskBText",
-        Frame "TEXT" "ModsDiskBText" INHERITS "StandardButtonTextTemplate" {
+        SetPoint TOPLEFT, "ModsDelete", BOTTOMLEFT, 0.0, -0.027,
+        ButtonText "ModsDiskText",
+        Frame "TEXT" "ModsDiskText" INHERITS "StandardButtonTextTemplate" {
         }
     }
-    Frame "GLUETEXTBUTTON" "ModsLinkB" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
+    Frame "GLUETEXTBUTTON" "ModsLink" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.144,
         Height 0.03,
-        SetPoint TOPLEFT, "ModsDiskB", BOTTOMLEFT, 0.0, -0.004,
-        ButtonText "ModsLinkBText",
-        Frame "TEXT" "ModsLinkBText" INHERITS "StandardButtonTextTemplate" {
+        SetPoint TOPLEFT, "ModsDisk", BOTTOMLEFT, 0.0, -0.004,
+        ButtonText "ModsLinkText",
+        Frame "TEXT" "ModsLinkText" INHERITS "StandardButtonTextTemplate" {
         }
     }
-    Frame "BACKDROP" "ModsInfoBBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
+    Frame "BACKDROP" "ModsInfoBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
         Width 0.485,
-        Height 0.145,
-        SetPoint TOPLEFT, "ModsListBBackdrop", BOTTOMLEFT, 0.0, -0.006,
+        Height 0.147,
+        SetPoint TOPLEFT, "ModsListBackdrop", BOTTOMLEFT, 0.0, -0.006,
     }
-    Frame "TEXT" "ModsInfoBName" INHERITS "StandardTitleTextTemplate" {
+    Frame "TEXT" "ModsInfoName" INHERITS "StandardTitleTextTemplate" {
         Width 0.455,
         Height 0.018,
-        SetPoint TOPLEFT, "ModsInfoBBackdrop", TOPLEFT, 0.015, -0.013,
+        SetPoint TOPLEFT, "ModsInfoBackdrop", TOPLEFT, 0.015, -0.013,
         FontColor 0.99 0.827 0.0705 1.0,
         FontJustificationH JUSTIFYLEFT,
     }
-    Frame "TEXT" "ModsInfoBMeta" INHERITS "StandardSmallTextTemplate" {
+    Frame "TEXT" "ModsInfoMeta" INHERITS "StandardSmallTextTemplate" {
         Width 0.455,
         Height 0.014,
-        SetPoint TOPLEFT, "ModsInfoBName", BOTTOMLEFT, 0.0, -0.003,
+        SetPoint TOPLEFT, "ModsInfoName", BOTTOMLEFT, 0.0, -0.003,
         FontColor 0.6 0.6 0.6 1.0,
         FontJustificationH JUSTIFYLEFT,
     }
-    Frame "TEXT" "ModsInfoBAbout" INHERITS "StandardValueTextTemplate" {
-        Width 0.455,
-        Height 0.034,
-        SetPoint TOPLEFT, "ModsInfoBMeta", BOTTOMLEFT, 0.0, -0.007,
-        FontJustificationV JUSTIFYTOP,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsInfoBClash" INHERITS "StandardSmallTextTemplate" {
-        Width 0.455,
-        Height 0.046,
-        SetPoint TOPLEFT, "ModsInfoBAbout", BOTTOMLEFT, 0.0, -0.004,
-        FontJustificationV JUSTIFYTOP,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
+    // The description and what the mod overrides, under the name that stays put. A TEXTAREA is the
+    // game's own scrolling text, and the bar down its right the glue screens' (gone when it all fits).
+    Frame "TEXTAREA" "ModsInfoText" {
+        Width 0.452,
+        Height 0.083,
+        SetPoint TOPLEFT, "ModsInfoMeta", BOTTOMLEFT, 0.0, -0.002,
+
+        DecorateFileNames,
+        FrameFont "MasterFont", 0.012, "",
+        TextAreaLineHeight 0.012,
+        TextAreaLineGap 0.002,
+        TextAreaInset 0.0,
+
+        TextAreaScrollBar "ModsInfoScrollBar",
+        Frame "SCROLLBAR" "ModsInfoScrollBar" INHERITS WITHCHILDREN "StandardScrollBarTemplate" {
+        }
     }
 }
 
-Frame "FRAME" "ModsRowB" {
+Frame "FRAME" "ModsRow" {
     Width 0.307,
     Height 0.032,
 
-    Frame "GLUECHECKBOX" "ModsRowBCheck" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
-        SetPoint LEFT, "ModsRowB", LEFT, 0.004, 0.0,
+    Frame "GLUECHECKBOX" "ModsRowCheck" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+        SetPoint LEFT, "ModsRow", LEFT, 0.004, 0.0,
     }
-    Frame "TEXT" "ModsRowBName" INHERITS "StandardValueTextTemplate" {
+    Frame "TEXT" "ModsRowName" INHERITS "StandardValueTextTemplate" {
         Width 0.26,
         Height 0.02,
-        SetPoint LEFT, "ModsRowB", LEFT, 0.04, 0.0,
+        SetPoint LEFT, "ModsRow", LEFT, 0.04, 0.0,
         FontJustificationH JUSTIFYLEFT,
     }
 }
 
-// --- C: a window of its own, over the Options screen -------------------------------------------
-
-Frame "DIALOG" "ModsWindow" {
-    Height 0.52,
-    Width 0.72,
-
-    DialogBackdrop "ModsWindowBackdrop",
-    Frame "BACKDROP" "ModsWindowBackdrop" {
-        BackdropTileBackground,
-        BackdropBackground  "UI\Widgets\BattleNet\bnet-dialoguebox-background.blp",
-        BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
-        BackdropCornerSize  0.064,
-        BackdropBackgroundSize  0.128,
-        BackdropBackgroundInsets 0.01 0.01 0.01 0.01,
-        BackdropEdgeFile  "UI\Widgets\BattleNet\bnet-dialoguebox-border.blp",
-    }
-
-    Frame "TEXT" "ModsWindowTitle" INHERITS "StandardTitleTextTemplate" {
-        Width 0.3,
-        Height 0.02,
-        SetPoint TOPLEFT, "ModsWindow", TOPLEFT, 0.04, -0.028,
-        FontColor 0.99 0.827 0.0705 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsWindowHint" INHERITS "StandardSmallTextTemplate" {
-        Width 0.62,
-        Height 0.016,
-        SetPoint TOPLEFT, "ModsWindowTitle", BOTTOMLEFT, 0.0, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "BACKDROP" "ModsListCBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
-        Width 0.4,
-        Height 0.31,
-        SetPoint TOPLEFT, "ModsWindow", TOPLEFT, 0.04, -0.072,
-    }
-    Frame "FRAME" "ModsListC" {
-        Width 0.3880,
-        Height 0.2980,
-        SetPoint TOPLEFT, "ModsListCBackdrop", TOPLEFT, 0.006, -0.006,
-    }
-    Frame "BACKDROP" "ModsInfoCBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
-        Width 0.234,
-        Height 0.31,
-        SetPoint TOPLEFT, "ModsListCBackdrop", TOPRIGHT, 0.006, 0.0,
-    }
-    Frame "TEXT" "ModsInfoCName" INHERITS "StandardTitleTextTemplate" {
-        Width 0.206,
-        Height 0.02,
-        SetPoint TOPLEFT, "ModsInfoCBackdrop", TOPLEFT, 0.014, -0.012,
-        FontColor 0.99 0.827 0.0705 1.0,
-        FontJustificationV JUSTIFYTOP,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsInfoCMeta" INHERITS "StandardSmallTextTemplate" {
-        Width 0.206,
-        Height 0.032,
-        SetPoint TOPLEFT, "ModsInfoCName", BOTTOMLEFT, 0.0, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationV JUSTIFYTOP,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsInfoCAbout" INHERITS "StandardValueTextTemplate" {
-        Width 0.206,
-        Height 0.056,
-        SetPoint TOPLEFT, "ModsInfoCMeta", BOTTOMLEFT, 0.0, -0.006,
-        FontJustificationV JUSTIFYTOP,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsInfoCClash" INHERITS "StandardSmallTextTemplate" {
-        Width 0.206,
-        Height 0.12,
-        SetPoint TOPLEFT, "ModsInfoCAbout", BOTTOMLEFT, 0.0, -0.006,
-        FontJustificationV JUSTIFYTOP,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "GLUETEXTBUTTON" "ModsDeleteC" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
-        Width 0.206,
-        Height 0.03,
-        SetPoint BOTTOM, "ModsInfoCBackdrop", BOTTOM, 0.0, 0.012,
-        ButtonText "ModsDeleteCText",
-        Frame "TEXT" "ModsDeleteCText" INHERITS "StandardButtonTextTemplate" {
-        }
-    }
-    Frame "EDITBOX" "ModsLinkC" INHERITS WITHCHILDREN "StandardEditBoxTemplate" {
-        Width 0.36,
-        Height 0.034,
-        SetPoint TOPLEFT, "ModsListCBackdrop", BOTTOMLEFT, 0.0, -0.006,
-    }
-    Frame "GLUETEXTBUTTON" "ModsGetC" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
-        Width 0.125,
-        Height 0.03,
-        SetPoint LEFT, "ModsLinkC", RIGHT, 0.004, 0.0,
-        ButtonText "ModsGetCText",
-        Frame "TEXT" "ModsGetCText" INHERITS "StandardButtonTextTemplate" {
-        }
-    }
-    Frame "GLUETEXTBUTTON" "ModsDiskC" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
-        Width 0.147,
-        Height 0.03,
-        SetPoint LEFT, "ModsGetC", RIGHT, 0.004, 0.0,
-        ButtonText "ModsDiskCText",
-        Frame "TEXT" "ModsDiskCText" INHERITS "StandardButtonTextTemplate" {
-        }
-    }
-    Frame "TEXT" "ModsLinkNoteC" INHERITS "StandardSmallTextTemplate" {
-        Width 0.62,
-        Height 0.016,
-        SetPoint TOPLEFT, "ModsLinkC", BOTTOMLEFT, 0.002, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "BACKDROP" "ModsDoneCSocket" INHERITS "StandardMenuSingleButtonBaseBackdrop" {
-        SetPoint BOTTOM, "ModsWindow", BOTTOM, -0.015, 0.008,
-
-        Frame "GLUETEXTBUTTON" "ModsDoneC" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.159,
-            SetPoint TOPRIGHT, "ModsDoneCSocket", TOPRIGHT, -0.032, -0.015625,
-
-            ButtonText "ModsDoneCText",
-            Frame "TEXT" "ModsDoneCText" INHERITS "StandardButtonTextTemplate" {
-            }
-        }
-    }
-}
-
-Frame "FRAME" "ModsRowC" {
-    Width 0.372,
-    Height 0.045,
-
-    Frame "FRAME" "ModsRowCGrip" {
-        Width 0.02,
-        Height 0.02,
-        SetPoint LEFT, "ModsRowC", LEFT, 0.002, 0.0,
-    }
-    Frame "TEXT" "ModsRowCRank" INHERITS "StandardValueTextTemplate" {
-        Width 0.016,
-        Height 0.02,
-        SetPoint LEFT, "ModsRowC", LEFT, 0.024, 0.0,
-        FontColor 0.99 0.827 0.0705 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "GLUECHECKBOX" "ModsRowCCheck" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
-        SetPoint LEFT, "ModsRowC", LEFT, 0.04, 0.0,
-    }
-    Frame "TEXT" "ModsRowCName" INHERITS "StandardValueTextTemplate" {
-        Width 0.252,
-        Height 0.017,
-        SetPoint TOPLEFT, "ModsRowC", TOPLEFT, 0.074, -0.006,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "TEXT" "ModsRowCMeta" INHERITS "StandardSmallTextTemplate" {
-        Width 0.252,
-        Height 0.014,
-        SetPoint TOPLEFT, "ModsRowCName", BOTTOMLEFT, 0.0, -0.002,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
-    Frame "BUTTON" "ModsRowCDown" {
-        Width 0.017,
-        Height 0.017,
-        SetPoint RIGHT, "ModsRowC", RIGHT, -0.006, 0.0,
-        ControlBackdrop "ModsRowCDownBackdrop",
-        Frame "BACKDROP" "ModsRowCDownBackdrop" {
-            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Scrollbar-DownArrow.blp",
-            BackdropBlendAll,
-        }
-    }
-    Frame "BUTTON" "ModsRowCUp" {
-        Width 0.017,
-        Height 0.017,
-        SetPoint RIGHT, "ModsRowCDown", LEFT, -0.003, 0.0,
-        ControlBackdrop "ModsRowCUpBackdrop",
-        Frame "BACKDROP" "ModsRowCUpBackdrop" {
-            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Scrollbar-UpArrow.blp",
-            BackdropBlendAll,
-        }
-    }
-}
-
-// --- Import: from disk, or by link. A raises the whole box; B only its link half ---------------
+// --- Import Link: the disk half needs no dialog, the system's own picker is one ----------------
 
 Frame "DIALOG" "ModsImportDialog" {
-    Height 0.28,
+    Height 0.25,
     Width 0.52,
 
     DialogBackdrop "ModsImportDialogBackdrop",
@@ -441,25 +167,10 @@ Frame "DIALOG" "ModsImportDialog" {
         FontColor 0.99 0.827 0.0705 1.0,
         FontJustificationH JUSTIFYLEFT,
     }
-    Frame "GLUETEXTBUTTON" "ModsImportDisk" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
-        Width 0.17,
-        Height 0.03,
-        SetPoint TOPLEFT, "ModsImportDialog", TOPLEFT, 0.05, -0.058,
-        ButtonText "ModsImportDiskText",
-        Frame "TEXT" "ModsImportDiskText" INHERITS "StandardButtonTextTemplate" {
-        }
-    }
-    Frame "TEXT" "ModsImportDiskNote" INHERITS "StandardSmallTextTemplate" {
-        Width 0.24,
-        Height 0.03,
-        SetPoint LEFT, "ModsImportDisk", RIGHT, 0.012, 0.0,
-        FontColor 0.6 0.6 0.6 1.0,
-        FontJustificationH JUSTIFYLEFT,
-    }
     Frame "TEXT" "ModsImportLinkLabel" INHERITS "StandardLabelTextTemplate" {
         Width 0.42,
         Height 0.016,
-        SetPoint TOPLEFT, "ModsImportDialog", TOPLEFT, 0.05, -0.104,
+        SetPoint TOPLEFT, "ModsImportDialog", TOPLEFT, 0.05, -0.058,
         FontJustificationH JUSTIFYLEFT,
     }
     Frame "EDITBOX" "ModsImportLink" INHERITS WITHCHILDREN "StandardEditBoxTemplate" {
