@@ -24,6 +24,8 @@ import { checkLink, downloadArchive, survey, unpack } from "./downloadInstall.mj
 import { peekMpq } from "./mpqPeek.mjs";
 
 const STAGING = ".importing-";
+/** Where a pack with no game folders goes: its files are known by name alone (src/vfs/mods.ts). */
+const LOOSE = "_loose";
 /** The folders the game's own files start in (lower case): what tells a mod's root from its wrapper. */
 const GAME_DIRS = new Set([
   "abilities", "buildings", "campaigns", "doodads", "environment", "font", "fonts", "maps", "movies", "objects",
@@ -35,6 +37,7 @@ const PROGRAM = /\.(exe|dll|msi|com|bat|cmd|ps1|vbs|scr|reg|lnk|sh|asi|mix)$/i;
 /** Archives inside the archive that are opened when it holds no game files itself (a mod in parts). */
 const MAX_INNER = 40;
 const README_BYTES = 4000;
+const MAX_PAGE = 1 << 20;
 
 /** An MPQ whatever it is called: some mods ship theirs with no extension at all. */
 async function isMpq(path) {
@@ -93,13 +96,33 @@ async function modRoots(root, dirs) {
     if (hit) found.push(dir);
     else if (!loose && entries.some((e) => e.isFile() && GAME_FILE.test(e.name))) loose = dir;
   }
-  return found.length ? found : loose ? [loose] : [];
+  return { roots: found.length ? found : loose ? [loose] : [], loose: !found.length };
+}
+
+/** Put the files of a pack where its readme says a map would import them: "Roof_HD.blp => Textures/Roof_HD.blp"
+ *  in the page Hive packs with every model. A readme speaks for the files beside it. */
+async function placeByReadme(root, dirs, files) {
+  for (const dir of dirs) {
+    if (relative(root, dir).startsWith("..")) continue;
+    const page = (await readdir(dir)).find((n) => /^readme\.html?$/i.test(n));
+    if (!page || (await lstat(join(dir, page))).size > MAX_PAGE) continue;
+    const text = readFileSync(join(dir, page), "utf8").replace(/<[^>]*>/g, "\n").replace(/&gt;/g, ">").replace(/&#0?39;/g, "'").replace(/&amp;/g, "&");
+    for (const [, name, to] of text.matchAll(/([^\n\\/]+?)\s*=>\s*([^\n]+)/g)) {
+      const parts = to.trim().split(/[\\/]/);
+      if (!GAME_FILE.test(name) || parts.length < 2 || !GAME_DIRS.has(parts[0].toLowerCase()) || parts.some((p) => !p || /^\.+$|[:*?"<>|]/.test(p))) continue;
+      const from = join(dir, name.trim());
+      const at = join(files, ...parts);
+      if (!(await lstat(from).catch(() => null))?.isFile() || (await lstat(at).catch(() => null))) continue;
+      await mkdir(dirname(at), { recursive: true });
+      await rename(from, at);
+    }
+  }
 }
 
 /** Take the mod out of the unpacked `root` and into `files`. Its readme's text, or null when there is no mod in it. */
 async function collect(root, files, opts, depth = 0) {
   const { dirs, archives } = await survey(root);
-  const roots = await modRoots(root, dirs);
+  const { roots, loose } = await modRoots(root, dirs);
   if (!roots.length) {
     if (depth) return null;
     let about = null;
@@ -115,7 +138,8 @@ async function collect(root, files, opts, depth = 0) {
     for (const e of await readdir(dir, { withFileTypes: true })) if (e.isFile() && PROGRAM.test(e.name)) await unlink(join(dir, e.name));
   }
   const about = await readmeIn(dirs);
-  for (const dir of roots) await merge(dir, files);
+  if (loose) await placeByReadme(roots[0], dirs, files);
+  for (const dir of roots) await merge(dir, loose ? join(files, LOOSE) : files);
   return about;
 }
 

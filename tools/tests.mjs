@@ -327,6 +327,7 @@ export const SUITES = {
     "mods-list-test.cjs",
     "vfs-mods-test.cjs",
     "mod-game-test.cjs",
+    "mod-hd-model-test.cjs",
     "render-dds-mipmaps-test.cjs",
     "render-blp-mipmaps-test.cjs",
     "map-transfer-test.cjs",

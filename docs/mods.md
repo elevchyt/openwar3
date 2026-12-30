@@ -37,15 +37,43 @@ out is the next one's, then the game's ([`mergeText.ts`](../src/vfs/mergeText.ts
 Most mods are made for Reforged, whose names are not 1.30.4's. A lookup tries these, in order:
 
 - `.dds` for `.blp`, and `.mp3` / `.flac` / `.ogg` for `.wav`. Readers go by the bytes.
-- `<name>_diffuse.blp` for a ground texture (`TerrainArt\…`): Reforged's HD spelling, which the Classic
-  Terrain pack uses.
+- `<name>_diffuse` for a ground texture (`TerrainArt\…`), `.blp` or `.dds`: Reforged's HD spelling, which
+  the Classic Terrain pack and Vision Mod use.
 - `TerrainArt\Ruins\Ruins_Cliff0.blp` for `Z.mpq:ReplaceableTextures\Cliff\Cliff0.blp`. The classic game
   has ONE path for every tileset's cliff and an archive per tileset (`src/vfs/tileset.ts`); Reforged
-  files the faces beside the tileset's tiles.
+  files the faces beside the tileset's tiles. Vision Mod also has them as `Cliff0Legacy_diffuse` in the
+  tileset's own folder.
+- the file's name ALONE, for a pack made for a map's Import Manager (Classic HD): `TownHall.mdx` and its
+  textures in no game folder. The importer puts those under `_loose/`, except a texture its readme gives a
+  path for ("X.blp => Textures/X.blp", `placeByReadme`).
 
 A mod's textures may also stop their mipmaps early, which WebGL 1 draws as BLACK. `src/render/ddsMipmaps.ts`
 and `src/render/blpMipmaps.ts` make the levels a file lacks. When a texture mod is tested, check that the app
 is really reading it (`openwar3.vfs.rawBytes(path).length`): at normal zoom a remaster looks much like the game.
+
+A DXT1 picture may have holes in it, and the library uploads every one as solid: the edge of a grass tile
+was a black square over the dirt. `seeThroughDxt1` (`src/render/imageHandlers.ts`) puts that right.
+
+### HD models
+
+[`src/mods/hdModel.ts`](../src/mods/hdModel.ts) turns a model made for Reforged's HD graphics into a
+classic version 800 one as it is read, so it is lit, faded, fogged and drawn in crowds like every other
+body. Weights become repeated bones in a matrix group; the diffuse and the ORM's team mask become the one
+picture a classic skin is ([`hdSkin.ts`](../src/mods/hdSkin.ts), asked for as `_hdskin\<diffuse>|<ORM>`).
+Normal maps, roughness and reflections have no classic counterpart and are dropped, so it looks like its
+author's textures under the classic game's light, not like Reforged.
+
+A model whose diffuse nobody has is REFUSED, and the next mod's or the game's own stands there. That is
+most of Vision Mod: it is made on top of Reforged and leaves the textures to it. Of its 1,397 models 280
+can be drawn, and of the 661 that replace one of 1.30.4's, 119. A tree takes the map's leaves
+(`<tree>_diffuse`), and only a mod with the HD trees has its leaves used.
+
+A portrait's camera is re-aimed (`aimCamera`): Reforged's target is ten units from the eye whatever the
+size of the body, a direction and no more, so our step toward the face went nowhere and the bust stood
+small at the foot of its frame. A camera its own tracks fly (most buildings') is left as it is.
+
+Kenshin Classic+ needs none of this. Its models are classic ones, and the grain on its buildings is in
+its pictures, sharpened in every mipmap.
 
 ### Whole games
 
@@ -85,4 +113,4 @@ not go round an author's lock.
 
 ## Tests
 
-`mods-list-test`, `vfs-mods-test`, `mod-game-test`, `jass-cache-sync-test`, `render-blp-mipmaps-test`, and `mod-store-test` for the shell.
+`mods-list-test`, `vfs-mods-test`, `mod-hd-model-test`, `mod-game-test`, `jass-cache-sync-test`, `render-blp-mipmaps-test`, and `mod-store-test` for the shell.

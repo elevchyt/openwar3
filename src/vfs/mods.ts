@@ -1,4 +1,6 @@
 import type { ModFiles } from "../mods/files";
+import { classicModel, isHdModel, SKIN_FOLDER, type HdSkin } from "../mods/hdModel";
+import { BUILDING_SIDE, skinLook, skinTexture, UNIT_SIDE } from "../mods/hdSkin";
 import { patchableFile } from "../patches/tables";
 import { legacyRootName } from "./casc";
 import { mergeText } from "./mergeText";
@@ -37,8 +39,8 @@ interface Hit {
  * The ground under its later names. Reforged files a tileset's two cliff faces beside its tiles
  * (`TerrainArt\Ruins\Ruins_Cliff0.blp`, by its own TerrainArt\CliffTypes.slk) where 1.30.4 has one
  * path for all and an archive per tileset (vfs/tileset.ts), and its HD graphics ask for `_diffuse` on
- * the end of either. Mods come in both spellings: Classic Remastered in the first, its terrain pack in
- * the second. By tileset letter, as Terrain.slk pairs them with a folder.
+ * the end of either (`Cliff0Legacy_diffuse` where the path is still the old one). Mods come in every
+ * spelling: Classic Remastered in the first, its terrain pack in the second, Vision Mod in the last two. By tileset letter, as Terrain.slk pairs them with a folder.
  */
 const CLIFFS: Record<string, string> = {
   a: "ashenvale\\ashen_", b: "barrens\\barrens_", c: "felwood\\felwood_", d: "dungeon\\cave_", f: "lordaeronfall\\lordf_",
@@ -50,10 +52,18 @@ function groundNames(key: string): string[] {
   const cliff = /^([a-z])\.mpq:replaceabletextures\\cliff\\(cliff[01])\.blp$/.exec(key);
   if (cliff && CLIFFS[cliff[1]]) {
     const later = `terrainart\\${CLIFFS[cliff[1]]}${cliff[2]}`;
-    return [`${later}.blp`, `${later}_diffuse.blp`];
+    return [`${later}.blp`, `${later}_diffuse.blp`, key.replace(/\.blp$/, "legacy_diffuse.blp")];
   }
   return /^terrainart\\.*(?<!_diffuse)\.blp$/.test(key) ? [key.replace(/\.blp$/, "_diffuse.blp")] : [];
 }
+
+/** Where the importer puts the files of a pack with no game folders (electron/modStore.mjs). */
+const LOOSE = "_loose/";
+const ART = /\.(mdx|blp|dds|tga|wav|mp3|flac|ogg)$/i;
+const baseName = (key: string): string => key.slice(key.lastIndexOf("\\") + 1);
+
+/** How much of what HD models are made from is kept at hand (`lately`). */
+const LATELY = 48e6;
 
 const TWINS = [["blp", "dds"], ["wav", "mp3", "flac", "ogg"]];
 const DATA_SET = /^(melee_v0|custom_v0|custom_v1)\\/;
@@ -79,6 +89,12 @@ export function modGamePath(path: string): string | null {
 export class ModsDataSource implements DataSource {
   /** Lower-cased game path → who has it, highest priority first. */
   private readonly hits = new Map<string, Hit[]>();
+  /**
+   * Files known by name alone. Hive's model packs are made for a map's Import Manager: `TownHall.mdx`
+   * beside its textures, with a list of where the textures go and nothing said of the model (Classic HD is
+   * seventeen of them). Such a file stands for whatever the game, or a model of the pack's, calls by that name.
+   */
+  private readonly loose = new Map<string, Hit[]>();
   /** Game paths only a mod has. */
   private readonly added: string[] = [];
   private readonly merged = new Map<string, Uint8Array | null>();
@@ -89,10 +105,16 @@ export class ModsDataSource implements DataSource {
   constructor(private readonly base: DataSource, private readonly mods: readonly ModFiles[], private readonly whole = false) {
     for (const mod of mods) {
       for (const path of mod.paths) {
+        const hit: Hit = { mod, read: () => mod.read(path).catch(() => null), readSync: () => mod.readSync(path) };
+        if (path.startsWith(LOOSE)) {
+          if (!ART.test(path)) continue;
+          const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+          this.loose.set(name, [...(this.loose.get(name) ?? []), hit]);
+          continue;
+        }
         const game = modGamePath(path);
         if (!game) continue;
         const key = game.toLowerCase();
-        const hit: Hit = { mod, read: () => mod.read(path).catch(() => null), readSync: () => mod.readSync(path) };
         const had = this.hits.get(key);
         if (had) had.push(hit);
         else {
@@ -136,25 +158,110 @@ export class ModsDataSource implements DataSource {
   private names(key: string): string[] {
     const dot = key.lastIndexOf(".");
     const kind = dot < 0 ? undefined : TWINS.find((t) => t.includes(key.slice(dot + 1)));
-    return kind ? [key, ...kind.map((e) => key.slice(0, dot + 1) + e).filter((n) => n !== key), ...groundNames(key)] : [key];
+    if (!kind) return [key];
+    const twins = (name: string): string[] => [name, ...kind.map((e) => name.slice(0, name.lastIndexOf(".") + 1) + e).filter((n) => n !== name)];
+    return [key, ...groundNames(key)].flatMap(twins);
+  }
+
+  /** An HD tree's leaves, which the game asks for by the classic name: a mod's own `_diffuse`, when the trees
+   *  they were painted for are in it. On a classic tree they would be the wrong picture. */
+  private leavesIn(mod: ModFiles, key: string): Hit | undefined {
+    const set = /^replaceabletextures\\(\w+tree)\\\w+(?<!_diffuse)\.blp$/.exec(key)?.[1];
+    if (!set || !this.inMod(mod, `doodads\\terrain\\${set}\\${set}0.mdx`)) return undefined;
+    return this.inMod(mod, key.replace(/\.blp$/, "_diffuse.dds"));
+  }
+
+  /** What `mod` has under one of these names alone (`loose`). A tileset's own copy of a file is told by its
+   *  letter there, `W_HumanCastleUberSplat.blp`; one with no letter is the game's default, never a tileset's. */
+  private looseIn(mod: ModFiles, names: readonly string[]): Hit | undefined {
+    const letter = /^([a-z])\.mpq:/.exec(names[0])?.[1];
+    for (const n of names) {
+      const hit = this.loose.get((letter ? `${letter}_` : "") + baseName(n))?.find((h) => h.mod === mod);
+      if (hit) return hit;
+    }
+    return undefined;
   }
 
   /** Who answers for `path`, highest priority first. */
   private find(path: string): Hit[] {
     const key = normalizeMpqPath(path).toLowerCase();
     const names = this.names(key);
-    if (names.length > 1) {
+    if (names.length > 1 || ART.test(key)) {
       // The higher mod wins whatever it calls the file; one mod with both means each by its name.
-      for (const mod of this.mods) for (const n of names) {
-        const hit = this.inMod(mod, n);
-        if (hit) return [hit];
-      }
-      return [];
+      return this.mods.flatMap((mod) => {
+        for (const n of names) {
+          const hit = this.inMod(mod, n);
+          if (hit) return [hit];
+        }
+        return this.leavesIn(mod, key) ?? (this.loose.size ? this.looseIn(mod, names) : undefined) ?? [];
+      });
     }
     const all = (k: string): Hit[] => this.mods.flatMap((mod) => this.inMod(mod, k) ?? []);
     const own = all(key);
     if (own.length) return own;
     return DATA_SET.test(key) && WORDING.test(key) && this.base.exists(path) ? all(key.replace(DATA_SET, "")) : own;
+  }
+
+  /** The last few skins a model's triangles were sorted by: a unit and its portrait share theirs. */
+  private readonly looks = new Map<string, HdSkin | null>();
+
+  /** A mod's file as the game can use it: an HD model turned classic (mods/hdModel.ts), and null for one whose
+   *  skins nobody has, so that the next mod's or the game's own stands there instead. */
+  private usable(path: string, bytes: Uint8Array | null): Uint8Array | null {
+    if (!bytes || !/\.mdx$/i.test(path) || !isHdModel(bytes)) return bytes;
+    return this.lately(`model|${path}|${bytes.length}`, () => this.turned(path, bytes));
+  }
+
+  /** What was made or read lately: a model is asked for by its body, its shape and its sounds, and the
+   *  pictures of a unit by its model, its portrait and then the card. The oldest goes past `LATELY` bytes. */
+  private readonly recent = new Map<string, Uint8Array | null>();
+  private recentBytes = 0;
+  private lately(key: string, make: () => Uint8Array | null): Uint8Array | null {
+    const had = this.recent.get(key);
+    if (had !== undefined) return had;
+    const made = make();
+    this.recent.set(key, made);
+    this.recentBytes += made?.length ?? 0;
+    for (const [old, bytes] of this.recent) {
+      if (this.recentBytes <= LATELY || old === key) break;
+      this.recent.delete(old);
+      this.recentBytes -= bytes?.length ?? 0;
+    }
+    return made;
+  }
+  private picture(path: string): Uint8Array | null {
+    return this.lately(path.toLowerCase(), () => this.rawBytes(path));
+  }
+
+  private turned(path: string, bytes: Uint8Array): Uint8Array | null {
+    try {
+      return classicModel(bytes, {
+        find: (texture) => {
+          const name = normalizeMpqPath(texture.replace(/\.(tif|tga|dds|blp)$/i, "") + ".blp");
+          return this.exists(name) ? name : null;
+        },
+        skin: (...paths) => {
+          const key = paths.join("|");
+          let look = this.looks.get(key);
+          if (look === undefined) {
+            const [diffuse, orm, emissive] = paths.map((p) => (p ? this.picture(p) : null));
+            this.looks.set(key, (look = skinLook(diffuse, orm, emissive)));
+            if (this.looks.size > 24) this.looks.delete(this.looks.keys().next().value!);
+          }
+          return look;
+        },
+      });
+    } catch (err) {
+      console.warn(`[mods] ${path} could not be read:`, err);
+      return null;
+    }
+  }
+
+  /** The skin made for such a model, by the two pictures it is made of. */
+  private skin(path: string): Uint8Array | null {
+    const [diffuse, orm] = path.slice(SKIN_FOLDER.length).split("|");
+    if (!orm) return null;
+    return skinTexture(this.picture(diffuse), this.picture(orm), /^units\\/i.test(diffuse) ? UNIT_SIDE : BUILDING_SIDE) ?? this.picture(diffuse);
   }
 
   /** A text table: the game's, with each mod's entries over it, the highest last. Null when it is not one. */
@@ -178,24 +285,24 @@ export class ModsDataSource implements DataSource {
   }
 
   exists(path: string): boolean {
-    return this.base.exists(path) || this.find(path).length > 0;
+    return this.base.exists(path) || this.find(path).length > 0 || path.startsWith(SKIN_FOLDER);
   }
 
   async read(path: string): Promise<Uint8Array> {
-    const table = this.table(path);
-    if (table) return table;
+    const made = path.startsWith(SKIN_FOLDER) ? this.skin(path) : this.table(path);
+    if (made) return made;
     for (const h of this.find(path)) {
-      const bytes = await h.read();
+      const bytes = this.usable(path, await h.read());
       if (bytes) return bytes;
     }
     return this.base.read(path);
   }
 
   rawBytes(path: string): Uint8Array | null {
-    const table = this.table(path);
-    if (table) return table;
+    const made = path.startsWith(SKIN_FOLDER) ? this.skin(path) : this.table(path);
+    if (made) return made;
     for (const h of this.find(path)) {
-      const bytes = h.readSync();
+      const bytes = this.usable(path, h.readSync());
       if (bytes) return bytes;
     }
     return this.base.rawBytes(path);

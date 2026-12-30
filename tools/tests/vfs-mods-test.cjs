@@ -65,7 +65,8 @@ const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => 
   check("a .flac answers for the game's .mp3", dec(await vfs.read("Movies\\Audio\\IntroX.mp3")), "low film");
   check("a .dds never answers for a .tga", dec(vfs.rawBytes("UI\\Path.tga")), "game path");
   check("a .dds answers for a .blp", dec(new ModsDataSource(game, [mod("low", low)]).rawBytes("UI\\Icon.blp")), "low icon");
-  check("a mod file that is gone leaves the game's", [dec(vfs.rawBytes("UI\\Icon.blp")), dec(await vfs.read("UI\\Icon.blp"))], ["game icon", "game icon"]);
+  check("a mod file that is gone leaves the next one's", [dec(vfs.rawBytes("UI\\Icon.blp")), dec(await vfs.read("UI\\Icon.blp"))], ["low icon", "low icon"]);
+  check("…then the game's", dec(new ModsDataSource(game, [mod("high", high)]).rawBytes("UI\\Icon.blp")), "game icon");
   check("no mod, no change", dec(vfs.rawBytes("UI\\FrameDef\\Glue\\None.fdf")), null);
   check("only new names are listed", vfs.list().filter((n) => !game.exists(n)), ["ui\\path.dds", "New\\Sound.wav"]);
 
@@ -99,7 +100,26 @@ const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => 
   check("a tile by its HD name, the higher mod first", dec(ground.rawBytes("TerrainArt\\Ruins\\Ruins_Dirt.blp")), "pack dirt");
   check("a tileset's cliff, from beside its tiles", dec(ground.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp")), "remaster cliff");
   check("…and one no mod has is the game's", dec(ground.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp")), "game cliff 1");
+  // Vision Mod's are the same names as `.dds`, its cliffs under the word Reforged gives the classic ones.
+  const later = new ModsDataSource(source({ "TerrainArt\\Ruins\\Ruins_Dirt.blp": "game dirt", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp": "game cliff" }), [
+    mod("vision", { "terrainart/ruins/ruins_dirt_diffuse.dds": "vision dirt", "_tilesets/z.w3mod/replaceabletextures/cliff/cliff0legacy_diffuse.dds": "vision cliff" }),
+  ]);
+  check("both as DDS", [dec(later.rawBytes("TerrainArt\\Ruins\\Ruins_Dirt.blp")), dec(later.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp"))], ["vision dirt", "vision cliff"]);
   check("Lordaeron Summer's, which the game keeps in no archive", [ground.exists("L.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp"), ground.exists("A.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp")], [true, false]);
+
+  // A pack for a map's Import Manager: no game folders, each file known by its name.
+  const pack = { "_loose/Hall.mdx": "pack hall", "_loose/Roof_HD.blp": "pack roof", "_loose/assets/Icon/BTNHall.dds": "pack icon", "_loose/Splats/W_Splat.blp": "winter splat", "_loose/Splat.blp": "pack splat", "_loose/Cliff0.blp": "pack cliff", "_loose/readme.html": "words" };
+  const own = { "W.mpq:ReplaceableTextures\\Splats\\Splat.blp": "game winter", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp": "ruins cliff" };
+  const hall = source({ "Buildings\\Human\\Hall\\Hall.mdx": "game hall", "ReplaceableTextures\\CommandButtons\\BTNHall.blp": "game icon", "UI\\readme.html": "game words", ...own });
+  const packed = new ModsDataSource(hall, [mod("pack", pack)]);
+  const says = (p, v = packed) => dec(v.rawBytes(p));
+  check("a loose model stands for the game's of that name", says("Buildings\\Human\\Hall\\Hall.mdx"), "pack hall");
+  check("…its texture for the path the model asks", says("Textures\\Roof_HD.blp"), "pack roof");
+  check("…a .dds icon for the .blp", says("ReplaceableTextures\\CommandButtons\\BTNHall.blp"), "pack icon");
+  check("…a tileset's by its letter, the plain one for the rest", [says("W.mpq:ReplaceableTextures\\Splats\\Splat.blp"), packed.exists("A.mpq:ReplaceableTextures\\Splats\\Splat.blp"), says("ReplaceableTextures\\Splats\\Splat.blp")], ["winter splat", false, "pack splat"]);
+  check("…one tileset's cliff never on another's", [says("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp"), says("ReplaceableTextures\\Cliff\\Cliff0.blp")], ["ruins cliff", "pack cliff"]);
+  check("…and only art", says("UI\\readme.html"), "game words");
+  check("a higher mod still wins over a pack", says("Buildings\\Human\\Hall\\Hall.mdx", new ModsDataSource(hall, [mod("top", { "buildings/human/hall/hall.mdx": "top hall" }), mod("pack", pack)])), "top hall");
 
   const flac = new Uint8Array(42);
   flac.set(enc("fLaC"));

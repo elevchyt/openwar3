@@ -37,7 +37,9 @@ put("part1/Textures/one.blp"); put("part2/textures/two.blp");
 put("nothing/setup.exe"); put("nothing/notes.txt");
 put("loose/tree.mdx", "tree"); put("latin/readme.txt", Buffer.from([0x9a, 0xe8, 0x20, 0x41])); put("latin/ui/a.fdf");
 put("sound2/sound/A.WAV", "other");
-await Promise.all(["voices", "game", "part1", "part2", "nothing", "latin", "sound2"].map((n) => pack(`${n}.zip`, n)));
+put("hive/Hall/Hall.mdx", "hall"); put("hive/Hall/Roof.blp", "roof"); put("hive/Hall/Out.blp", "out"); put("hive/Hall/assets/Icon/BTNHall.dds", "icon");
+put("hive/Hall/readme.html", "<p>Hall</p><ul><li>Roof.blp => Textures/New/Roof.blp</li><li>Out.blp =&gt; Textures/../../../Out.blp</li><li>Gone.blp => Textures/Gone.blp</li></ul>");
+await Promise.all(["voices", "game", "part1", "part2", "nothing", "latin", "sound2", "hive"].map((n) => pack(`${n}.zip`, n)));
 mkdirSync(join(tmp, "parts"));
 for (const n of ["part1.zip", "part2.zip"]) writeFileSync(join(tmp, "parts", n), readFileSync(join(out, n)));
 await pack("parts.7z", "*", join(tmp, "parts"));
@@ -78,7 +80,11 @@ try {
   await store.importFiles([join(out, "sound2.zip")], { title: "Case" });
   ok("…whatever case they are written in", Object.values((await store.list()).at(-1).shares).includes(1));
   await store.importFiles([join(src, "loose/tree.mdx")], { title: "Tree" });
-  ok("a loose model is taken as it is, and stays where it was", readFileSync(join(store.locate((await store.list())[0].id), "tree.mdx"), "utf8") === "tree" && existsSync(join(src, "loose/tree.mdx")));
+  ok("a loose model is taken as it is, and stays where it was", readFileSync(join(store.locate((await store.list())[0].id), "_loose/tree.mdx"), "utf8") === "tree" && existsSync(join(src, "loose/tree.mdx")));
+  ok("…and the game is told of it, though it is in no folder", (await store.started())[0].paths.join() === "_loose/tree.mdx");
+  await store.importFiles([join(out, "hive.zip")], { title: "Hall" });
+  const hall = (await store.started())[0].paths.filter((p) => !/readme/.test(p)).sort().join();
+  ok("a pack's textures go where its readme says, the rest is known by name", hall === "Textures/New/Roof.blp,_loose/Out.blp,_loose/assets/Icon/BTNHall.dds,_loose/Hall.mdx".split(",").sort().join(), hall);
   await store.importFiles([join(out, "latin.zip")], { title: "Latin" });
   ok("a readme in another encoding is left out", (await store.list())[0].about === "");
 
