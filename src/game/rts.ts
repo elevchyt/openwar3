@@ -2773,6 +2773,11 @@ export class RtsController {
     return this.local.fogBlocksClick(u);
   }
 
+  /** Does the local player SEE `u` right now — eyes on it, and nothing hiding it? */
+  inPlainSight(u: SimUnit): boolean {
+    return !this.local.fogBlocksClick(u) && !this.local.invisHides(u);
+  }
+
   /** The same test for a GOLD MINE, which is not a sim unit and so has its own pick path (it is
    *  found from the ground point, not from the unit entries — see mineAt). A mine is a building
    *  like any other: the fog keeps its image once you have explored it, but the image is not the

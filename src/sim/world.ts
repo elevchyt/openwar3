@@ -1932,6 +1932,23 @@ const ANCIENT_REST_DELAY = 2;
  *  dropped rather than teleported from further out. */
 const ROOT_ARRIVE_SLACK = 64;
 
+/** How long an Ancient that has reached its site gives its owner's OWN units to finish walking off
+ *  it (seconds), before it plants and whoever is still boxed in there is put on open ground
+ *  (`pushOutOfFootprint`). The same patience a builder has (mapViewer's BUILD_CLEAR_TIMEOUT). */
+const ROOT_CLEAR_TIME = 2;
+
+/**
+ * Does `u` stand on the ground a building centred at (x,y) would take — in the way of it?
+ *
+ * Nothing in the air, nothing off the field, nothing that cannot walk (a ward), and not a Wisp up a
+ * tree, which stands on no ground at all. An uprooted Ancient is a body like any other.
+ */
+export function bodyOnSite(u: SimUnit, x: number, y: number, halfW: number, halfH: number): boolean {
+  if ((u.building && !u.uprooted) || u.flying || u.baseSpeed <= 0 || u.hp <= 0 || isOffField(u)) return false;
+  if (u.worker?.deliversInPlace && u.working) return false;
+  return Math.abs(u.x - x) < halfW + u.radius && Math.abs(u.y - y) < halfH + u.radius;
+}
+
 const MAX_QUEUED_ORDERS = 35; // WC3 action-queue cap (shift-queued ORDERS on a unit)
 /** The two orders that, at the end of a worker's queue, mean "and stay there": it does not go back
  *  to the job it was on (queueOrder, interruptGatherLoop). */
@@ -3206,7 +3223,7 @@ export interface SimUnit {
    *  rather than "wherever you are standing". The Ancient walks there under an ordinary move
    *  and this is what it does when it arrives (tickRootAt). Cleared by planting, by failing to
    *  get there, and by any other order (`dispatch`). */
-  rootPending: { x: number; y: number } | null;
+  rootPending: { x: number; y: number; waited?: number } | null;
   /** The gold mine an uprooted Tree of Life is on its way to wrap (`{kind:"entangleat"}`), or
    *  0. Taking an expansion is one order and three acts — walk to a spot beside the mine,
    *  PLANT, and only then cast Entangle — so this outlives `rootPending` (which is spent the
@@ -16406,16 +16423,31 @@ export class SimWorld {
       this.siteCache.clear();
       this.siteCacheAt = this.elapsed;
       for (const u of this.units.values()) {
-        const pb = u.buildPending;
-        if (!pb || pb.mineId !== undefined || u.hp <= 0) continue;
-        const half = this.buildHalfExtent(pb.defId);
-        if (half <= 0) continue; // footprint unknown (a headless sim): nothing to keep out of
+        const site = this.siteOf(u);
+        if (!site) continue;
         let list = this.siteCache.get(u.owner);
         if (!list) this.siteCache.set(u.owner, (list = []));
-        list.push({ x: pb.x, y: pb.y, half, builderId: u.id });
+        list.push({ ...site, builderId: u.id });
       }
     }
     return this.siteCache.get(owner) ?? NO_SITES;
+  }
+  /** The ground `u` has been told to put a building on: a worker's site, or the spot an uprooted
+   *  Ancient is to root on. Null with no such order, or with the footprint unknown (a headless
+   *  sim): nothing to keep out of. */
+  private siteOf(u: SimUnit): { x: number; y: number; half: number } | null {
+    if (u.hp <= 0) return null;
+    const pb = u.buildPending;
+    if (pb && pb.mineId === undefined) {
+      const half = this.buildHalfExtent(pb.defId);
+      return half > 0 ? { x: pb.x, y: pb.y, half } : null;
+    }
+    if (u.rootPending && u.uprooted) {
+      const fp = u.rootedStamp;
+      const half = ((fp ? Math.max(fp.w, fp.h) : u.rootedFootprint) * PATHING_CELL) / 2;
+      return half > 0 ? { x: u.rootPending.x, y: u.rootPending.y, half } : null;
+    }
+    return null;
   }
   private siteCache = new Map<number, Array<{ x: number; y: number; half: number; builderId: number }>>();
   private siteCacheAt = -1;
@@ -16451,7 +16483,7 @@ export class SimWorld {
   private tickBuildSites(): void {
     let any = false;
     for (const w of this.units.values()) {
-      if (!w.buildPending || w.buildPending.mineId !== undefined || w.hp <= 0) continue;
+      if (!w.buildPending && !w.rootPending) continue;
       any = true;
       this.clearBuildSite(w);
     }
@@ -16459,14 +16491,13 @@ export class SimWorld {
   }
 
   private clearBuildSite(w: SimUnit): void {
-    const pb = w.buildPending;
+    const pb = this.siteOf(w);
     if (!pb) return;
-    const half = this.buildHalfExtent(pb.defId);
-    if (half <= 0) return;
+    const half = pb.half;
     for (const o of this.units.values()) {
       // Only the builder's OWN units are asked to move — the same line makeWay draws: an
       // ally's body is not yours to shuffle, and neither is an enemy's.
-      if (o === w || o.owner !== w.owner || o.hp <= 0 || o.building || o.flying || o.speed <= 0 || isOffField(o)) continue;
+      if (o === w || o.owner !== w.owner || o.hp <= 0 || (o.building && (!o.uprooted || o.rootPending)) || o.flying || o.speed <= 0 || isOffField(o)) continue;
       // A Wisp inside a tree holds no ground, and an Acolyte kneeling at a haunted mine is on
       // the mine's ring, which no site can be laid over.
       if ((o.worker?.deliversInPlace && o.working) || o.ringSlot > 0) continue;
@@ -16933,24 +16964,54 @@ export class SimWorld {
     // tickRootAt does that on the next tick because it is no longer moving.
     this.issueMove(id, x, y);
     u.rootPending = { x, y };
+    // The spot is cleared of our own units NOW, exactly as a worker's site is.
+    this.siteCacheAt = -1;
+    this.clearBuildSite(u);
     return true;
   }
 
   /** An Ancient walking to a site it was told to plant on has stopped: settle it there.
-   *  Nothing happens while it is still moving. Returns whether it planted. */
-  private tickRootAt(u: SimUnit): boolean {
+   *  Nothing happens while it is still moving. Returns whether it planted.
+   *
+   *  The ground is asked again here, as a builder's is: another player's body on it is not ours to
+   *  move, so the order is off and the player is told ("Unable to root there."). Our own were sent
+   *  off it when the order was given (clearBuildSite) and get a moment to finish. */
+  private tickRootAt(u: SimUnit, dt: number): boolean {
     const site = u.rootPending;
     if (!site || u.moving || !u.uprooted) return false;
     // Stopped short — the way was blocked, or something took the ground. Drop the order
     // rather than teleport a building across the gap.
     if (Math.hypot(u.x - site.x, u.y - site.y) > u.radius + ROOT_ARRIVE_SLACK) {
-      u.rootPending = null;
-      return false;
+      return this.giveUpRoot(u);
     }
+    const half = this.siteOf(u)?.half ?? 0;
+    let ours = false;
+    for (const o of this.units.values()) {
+      if (half <= 0) break;
+      if (o === u || !bodyOnSite(o, site.x, site.y, half, half)) continue;
+      if (o.owner !== u.owner) return this.giveUpRoot(u);
+      ours = true;
+    }
+    if (ours && (site.waited = (site.waited ?? 0) + dt) < ROOT_CLEAR_TIME) return false;
     u.rootPending = null;
     // The site is handed to the plant itself, which walks the last stretch onto it across the
     // root animation instead of jumping there (SimUnit.rootSettle).
-    return this.toggleRoot(u, site);
+    if (!this.toggleRoot(u, site)) return this.giveUpRoot(u);
+    this.pushOutOfFootprint(u.id); // …and whoever of ours could not get off by itself
+    return true;
+  }
+
+  /** The spot an Ancient was told to root on is no good after all: it stays on its feet, and its
+   *  owner hears why ([Errors] `Cantroot`). */
+  private giveUpRoot(u: SimUnit): false {
+    u.rootPending = null;
+    this.refuseTo(u.owner, "Cantroot");
+    return false;
+  }
+
+  /** Tell `owner` that an order already given has come to nothing (drainRefusals). */
+  refuseTo(owner: number, key: string): void {
+    this.refusals.push({ owner, key });
   }
 
   /** Send a unit to drink from a Moon Well (`Ambt`) — the right-click order. It walks to the
@@ -29372,7 +29433,7 @@ export class SimWorld {
     if (u.altitudeShift) this.tickAltitude(u, dt); // …and a Destroyer lifting off once its morph is done
     if (u.portalLeft > 0) this.tickTownPortal(u, dt); // …and a hero mid-Town-Portal
     if (u.rootSettle) this.tickRootSettle(u); // …and one mid-ROOT is still lowering itself onto its site
-    if (u.rootPending) this.tickRootAt(u); // an Ancient that walked to the spot it was told to plant on
+    if (u.rootPending) this.tickRootAt(u, dt); // an Ancient that walked to the spot it was told to plant on
     if (u.entanglePending) this.tickEntangleAt(u); // …and a Tree of Life that planted there to take a mine
     if (u.militiaCall) this.tickMilitiaCall(u); // …and a Peasant running to the hall to be armed
     if (u.drinkWellId) this.tickDrinkWalk(u); // …and a unit sent to a Moon Well stopping once it is in reach
@@ -29957,7 +30018,7 @@ export class SimWorld {
       // …nor a spell kept from a wind-up while the caster is stunned: it waits the stun out.
       if (u.paused || (u.stunned && this.pressKept(u))) continue;
       if (u.inBurrow) continue; // …nor while it is somebody's cargo (castLocked)
-      if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
+      if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending && !u.rootPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
         // ends the walk at the EDGE of the pour, and the pour lands on the well's own tick —
         // so the next queued order used to start in between, and `dispatch` let go of the

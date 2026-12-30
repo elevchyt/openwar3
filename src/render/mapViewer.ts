@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, graveSpot, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, bodyOnSite, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, graveSpot, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -9349,7 +9349,9 @@ export class MapViewerScene {
         const dropped = world.dropBlockedBuilds(w.id, this.siteBlocked);
         // "Unable to build there." — the same refusal the click itself would have got, said
         // once however many orders went, and only to the player whose orders they were.
-        if (dropped && w.owner === this.localPlayer) this.refuse("Cantplace");
+        // (Through the sim's own late refusals: the player may be sitting at another machine, and
+        // in single player always is — the rules run in a worker.)
+        if (dropped) world.refuseTo(w.owner, "Cantplace");
       }
       const pb = w.buildPending;
       // No owner filter: on a LAN host EVERY player's pending builds are this machine's to
@@ -9388,7 +9390,7 @@ export class MapViewerScene {
           if (this.buildStrand.has(w.id)) {
             this.buildStrand.delete(w.id);
             world.cancelPendingBuild(w.id);
-            if (w.owner === this.localPlayer) this.refuse("Cantplace");
+            world.refuseTo(w.owner, "Cantplace");
           } else {
             this.buildStrand.add(w.id);
             world.issueMove(w.id, pb.x, pb.y);
@@ -9406,7 +9408,7 @@ export class MapViewerScene {
       if (!world.payPendingBuild(w.id)) {
         this.buildWait.delete(w.id);
         const short = world.dropUnpaidBuilds(w.id);
-        if (short && w.owner === this.localPlayer) this.refuse(short === "gold" ? ERR_NOGOLD : ERR_NOLUMBER);
+        if (short) world.refuseTo(w.owner, short === "gold" ? ERR_NOGOLD : ERR_NOLUMBER);
         continue;
       }
       // A Haunted Gold Mine rises on the mine itself. The mine's own cells are already
@@ -9457,12 +9459,16 @@ export class MapViewerScene {
       }
       // Units are standing where the building must go. Our own were already walked off it
       // when the order was given (SimWorld.clearBuildSite, every tick while it is pending, and
-      // keeping whatever job they had), so what is left is somebody else's or boxed in: count
-      // down the patience window; when it expires, cancel (the sim refunds the spent cost).
+      // keeping whatever job they had), so what is left is boxed in or somebody else's. Another
+      // player's body is not ours to move, ally or enemy: "Unable to build there.", at once. (A
+      // computer waits it out like the rest — it would only give the same order again.) For our
+      // own, count down the patience window; when it expires, cancel (the sim refunds the cost).
       const waited = (this.buildWait.get(w.id) ?? 0) + dt;
-      if (waited >= BUILD_CLEAR_TIMEOUT) {
+      const theirs = occupants.some((o) => o.owner !== w.owner) && !world.computerPlayers.has(w.owner);
+      if (theirs || waited >= BUILD_CLEAR_TIMEOUT) {
         this.buildWait.delete(w.id);
         world.cancelPendingBuild(w.id);
+        world.refuseTo(w.owner, "Cantplace");
       } else {
         this.buildWait.set(w.id, waited);
       }
@@ -9485,10 +9491,26 @@ export class MapViewerScene {
     const owner = world.units.get(excludeId)?.owner;
     const out: SimUnit[] = [];
     for (const u of world.units.values()) {
-      if (u.id === excludeId || u.building || u.flying || u.speed <= 0 || u.hp <= 0 || isOffField(u)) continue;
-      if (u.owner === owner && u.moving) continue;
-      if (u.worker?.deliversInPlace && u.working) continue;
-      if (Math.abs(u.x - x) < halfW + u.radius && Math.abs(u.y - y) < halfH + u.radius) out.push(u);
+      if (u.id === excludeId || (u.owner === owner && u.moving)) continue;
+      if (bodyOnSite(u, x, y, halfW, halfH)) out.push(u);
+    }
+    return out;
+  }
+
+  /** Bodies of OTHER players (an ally's, an enemy's, a creep's) on the site under the cursor, as
+   *  this player sees it. They cannot be told to move, so the order is not given over them; our
+   *  own walk off by themselves (SimWorld.clearBuildSite). One we cannot see refuses nothing here
+   *  — that would give it away — and is found when the worker arrives. */
+  private strangersOnSite(x: number, y: number): SimUnit[] {
+    const p = this.placement;
+    const rts = this.rts;
+    if (!p?.fp || !rts || rts.simWorld.hauntsMines(p.def.id)) return [];
+    const mine = rts.simWorld.units.get(p.rootUnitId ?? p.workerId)?.owner ?? this.localPlayer;
+    const halfW = (p.fp.w * PATHING_CELL) / 2;
+    const halfH = (p.fp.h * PATHING_CELL) / 2;
+    const out: SimUnit[] = [];
+    for (const u of rts.simWorld.units.values()) {
+      if (u.owner !== mine && bodyOnSite(u, x, y, halfW, halfH) && rts.inPlainSight(u)) out.push(u);
     }
     return out;
   }
@@ -14582,7 +14604,8 @@ export class MapViewerScene {
     // A hall is also held off the mine's mouth — a rule about the SITE, not about any square
     // of it (SimWorld.tooCloseToMine, [Errors] `Tooclosetomine`).
     if (this.rts?.simWorld.tooCloseToMine(p.def.id, x, y)) return false;
-    return footprintBuildable(this.grid, p.fp, x, y, reserved, p.def) && this.groundSuitsBuilding(p.def, x, y) && this.nearItsWater(p.def, x, y);
+    return footprintBuildable(this.grid, p.fp, x, y, reserved, p.def) && this.groundSuitsBuilding(p.def, x, y) && this.nearItsWater(p.def, x, y)
+      && !this.strangersOnSite(x, y).length;
   }
 
   /** WHY a site is refused, in the game's own words — the three sentences `placementValid`
@@ -15053,6 +15076,7 @@ export class MapViewerScene {
     // snapForBuildingRect keeps it even, so build squares tile the footprint exactly.
     const [bx, by] = this.grid.worldToCell(x - (fp.w * PATHING_CELL) / 2, y - (fp.h * PATHING_CELL) / 2);
     const n = BUILD_CELL_CELLS;
+    const strangers = this.strangersOnSite(x, y); // …and the squares another player's units stand on
     const cells: number[] = [];
     for (let sy = 0; sy < fp.h; sy += n) {
       for (let sx = 0; sx < fp.w; sx += n) {
@@ -15072,6 +15096,8 @@ export class MapViewerScene {
         const x0 = ox + (bx + sx) * PATHING_CELL, y0 = oy + (by + sy) * PATHING_CELL;
         if (needsBlight && !needsBlight.isBlighted(x0 + BUILD_CELL / 2, y0 + BUILD_CELL / 2)) blocked = true;
         if (tooClose) blocked = true;
+        const mid = BUILD_CELL / 2;
+        if (strangers.some((u) => Math.abs(u.x - x0 - mid) < mid + u.radius && Math.abs(u.y - y0 - mid) < mid + u.radius)) blocked = true;
         const color = blocked ? COLLIDER_COLORS.unbuildable : COLLIDER_COLORS.buildable;
         pushColliderQuad(cells, x0, y0, x0 + BUILD_CELL, y0 + BUILD_CELL, h, color);
       }

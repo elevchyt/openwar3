@@ -68,7 +68,6 @@ const RECORDS = {
   "SimWeapon.acquire": "own: its type's",
   "SimWeapon.showUI": "own: its type's",
   "SimWeapon.targets": "own: its type's",
-  "WorkerState.deliversInPlace": "own: its type's",
   "WorkerState.minesInRing": "own: its type's",
   "FallenHero.keep": "rules: ReviveHero, a script's",
 };

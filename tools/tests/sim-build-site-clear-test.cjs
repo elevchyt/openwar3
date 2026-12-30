@@ -212,6 +212,49 @@ console.log("RAISE — a body caught on the cells when the stamp lands is put ba
   check("…and it gets there", Math.hypot(walker.x - SITE[0] - 900, walker.y - SITE[1]) < 64, `at ${walker.x.toFixed(0)},${walker.y.toFixed(0)}`);
 }
 
+// The same courtesy for an Ancient told to ROOT: our own step off the spot by themselves, and a body
+// that is not ours to move refuses it, ally and enemy alike.
+{
+  const SITE = [2560, 2560];
+  const setup = (strangerAt) => {
+    const { world } = makeWorld();
+    const tree = addBuilding(world, 70, "eaom", SITE[0] - 700, SITE[1], 72, 0, { speed: 120, race: "nightelf" });
+    tree.abilities = [{ id: "Aro1", code: "Aroo", level: 1, cooldownLeft: 0, autocastOn: false }];
+    tree.uprooted = true;
+    tree.speed = tree.baseSpeed = 120;
+    const cells = (SITE_HALF * 2) / CELL;
+    tree.rootedStamp = { w: cells, h: cells, blocked: new Uint8Array(cells * cells).fill(1), buildBlocked: new Uint8Array(cells * cells).fill(1) };
+    const foot = addUnit(world, 1, SITE[0] + 16, SITE[1], false);
+    const idler = strangerAt ? addUnit(world, 2, strangerAt[0], strangerAt[1], false) : null;
+    if (idler) idler.owner = 1;
+    return { world, tree, foot, idler };
+  };
+
+  console.log("ROOT — our own unit walks off the spot when the order is given");
+  {
+    const { world, tree, foot } = setup(null);
+    check("the order is taken", world.issueRootAt(tree.id, SITE[0], SITE[1]));
+    check("the footman walks at once", foot.moving && foot.order === "move");
+    run(world, 14);
+    check("the Ancient planted on the spot", !tree.uprooted && Math.abs(tree.x - SITE[0]) < 33 && Math.abs(tree.y - SITE[1]) < 33, `at ${tree.x.toFixed(0)},${tree.y.toFixed(0)}`);
+    check("…with the footman beside it, not under it", !onSite(foot, tree.x, tree.y), `at ${foot.x.toFixed(0)},${foot.y.toFixed(0)}`);
+    check("…and nothing was refused", world.drainRefusals().length === 0);
+  }
+
+  console.log("ROOT — another player's unit on the spot stays, and the Ancient's owner is told");
+  {
+    const { world, tree, idler } = setup([SITE[0] - 16, SITE[1] + 40]);
+    world.tick(DT); // it settles where it was put
+    const [ix, iy] = [idler.x, idler.y];
+    world.issueRootAt(tree.id, SITE[0], SITE[1]);
+    run(world, 14);
+    check("it was never moved", idler.x === ix && idler.y === iy, `at ${idler.x.toFixed(0)},${idler.y.toFixed(0)}`);
+    check("the Ancient is still on its feet", tree.uprooted && !tree.rootPending);
+    const said = world.drainRefusals();
+    check("\"Unable to root there.\", once, to its owner", said.length === 1 && said[0].owner === 0 && said[0].key === "Cantroot", JSON.stringify(said));
+  }
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) FAILED`);
   process.exit(1);
