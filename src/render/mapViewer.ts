@@ -14738,9 +14738,10 @@ export class MapViewerScene {
    * Put each blighted tree in its sickly canopy: `<texFile>Blight.blp`, which the install ships
    * beside the ordinary one for every tree type in DestructableData.slk. WHICH trees is the sim's
    * (SimTree.blighted). Like everything else about a treeline it changes only under the player's
-   * eyes (treeVisible): one blighted in the fog is found blighted, not seen to turn. Except that
-   * nobody ever sees into the middle of a wood, which would stay green for good behind its own
-   * blighted edge, so a tree beside one already seen turned turns with it.
+   * eyes (treeVisible): what an opponent's blight or his Ghouls have turned stays green until that
+   * very tree is scouted, a wood's hidden middle included, or a glimpse of its edge would tell how
+   * far his base reaches. The trees round the player's own blight, and an ally's, turn unseen:
+   * nobody ever sees into the middle of a wood, and it is no secret from the one who did it.
    */
   private syncTreeBlight(map: W3xMap, dtMs: number): void {
     if ((this.treeBlightClock -= dtMs) > 0) return;
@@ -14755,11 +14756,16 @@ export class MapViewerScene {
         if (map.corners[Math.round((t.y - oy) / 128)]?.[Math.round((t.x - ox) / 128)]?.blight) this.mapBlightTrees.add(t.id);
       }
     }
-    const shown = [...this.blightedCanopies.keys()].flatMap((id) => world.trees.get(id) ?? []);
+    const ours: Array<{ x: number; y: number; r: number }> = [];
+    for (const u of world.units.values()) {
+      if (!u.building || u.hp <= 0 || u.building.constructionLeft > 0 || !this.rts?.onLocalTeam(u)) continue;
+      const r = world.blightReach(u.typeId);
+      if (r) ours.push({ x: u.x, y: u.y, r: r + 128 }); // blight is read at the nearest corner of its 128 grid
+    }
     for (const t of world.trees.values()) {
       const blighted = t.blighted || this.mapBlightTrees.has(t.id);
       if (blighted === this.blightedCanopies.has(t.id)) continue;
-      if (blighted && !this.mapBlightTrees.has(t.id) && !this.treeVisible(t.x, t.y) && !shown.some((s) => Math.hypot(s.x - t.x, s.y - t.y) < 260)) continue;
+      if (blighted && !this.mapBlightTrees.has(t.id) && !this.treeVisible(t.x, t.y) && !ours.some((b) => Math.hypot(b.x - t.x, b.y - t.y) < b.r)) continue;
       const own = this.destWidgets.get(this.destOfSimTree.get(t.id) ?? -1);
       const w = (own ?? this.nearestDoodadWidget(t.x, t.y, doodads)) as (HideableWidget & { row?: DestructableRowLike }) | null;
       const at = w?.instance.localLocation;

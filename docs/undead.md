@@ -116,8 +116,8 @@ and so does one an undead worker has chopped, on clean ground too, which goes by
 ([hive 318644](https://www.hiveworkshop.com/threads/318644)). `SimTree.blighted` is the fact
 (`SimWorld.paintBlight`, `tickHarvest`), so a save keeps it; a client works the blight out from the
 buildings it sees and is told of an axe's work with the hit (`FxSnapshot.treeHits`).
-`mapViewer.syncTreeBlight` draws it, and only under the player's eyes, like everything else about a
-treeline.
+`mapViewer.syncTreeBlight` draws it, and only under the player's eyes: an opponent's stay green until
+that very tree is scouted. Only the trees round your own blight, or an ally's, turn unseen.
 
 ## 2. `requirePlace` = "blighted" is the whole placement rule
 

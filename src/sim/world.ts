@@ -17521,6 +17521,12 @@ export class SimWorld {
         const lvl = this.abilities?.get(id)?.levelData[0] ?? emptyAbilityLevel();
         const large = id === "Abgl" || id === "Abdl";
         const radius = lvl.area || (large ? 960 : 768);
+  /** How far a building of this type spreads blight once it stands; 0 for one that spreads none. */
+  blightReach(typeId: string): number {
+    const paint = this.blightPaintOf(typeId);
+    return paint?.blights ? paint.radius : 0;
+  }
+
         if (paint && radius <= paint.radius) continue;
         paint = {
           radius,

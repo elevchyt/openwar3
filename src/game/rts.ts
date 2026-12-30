@@ -2598,6 +2598,11 @@ export class RtsController {
     return this.seesFor(player);
   }
 
+  /** Is this the watched player's own unit, or a team-mate's: one whose doings are no secret here? */
+  onLocalTeam(u: { team: number }): boolean {
+    return u.team === this.localTeam;
+  }
+
   /** The fog-of-war grid — read by the minimap (HUD) and the 3D fog overlay. */
   getVision(): VisionMap {
     return this.local.vision;
