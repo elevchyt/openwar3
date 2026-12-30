@@ -62,3 +62,17 @@ a player's order no longer asks for it; the custom-map computers still pass offs
 
 - How long a body really holds a walker, and whether it differs by unit. A trigger map in the real
   client that logs positions would settle both constants.
+
+## A worker on the harvest loop has no body
+
+From its first trip HOME, with wood or with gold, a worker walks through everybody, and goes on doing
+so until the player next orders it. The first way out does not count, and ANY order ends it: Stop,
+Move, Gather, Return Goods (Hitman's ghosting video, [youtu.be/N8srYJ2lROg](https://youtu.be/N8srYJ2lROg),
+on the live client). `startReturn` takes the body off and every manual order puts it back.
+
+What players do with it is appear in the middle of something. Ghouls walk home over a Grunt and Stop:
+each is put down on the nearest free ground (`settle`) and the Grunt is surrounded. And two Peons on
+one spot, one laden and one empty, both told to Return Goods, are thrown apart: the laden one goes on
+to the hall and the empty one to the mine. That needs the order to be good on an EMPTY-handed worker
+too, so long as it is on the loop (`issueReturnResources`); an idle one has nothing to return.
+`tools/tests/sim-harvest-test.cjs` plays both.

@@ -16615,28 +16615,48 @@ export class SimWorld {
 
   /** Where a chopper stands to work `tree` when one of its owner's pending sites is against
    *  it: a clear spot within the axe's reach of the trunk and off the site, nearest the
-   *  worker. `undefined` = no site near, walk at the trunk as ever; `null` = the site covers
+   *  worker. A ghost's (`noCollision`) is off its mates' sides too, below. `undefined` = neither
+   *  is near, walk at the trunk as ever; `null` = the site covers
    *  every side of it this worker could chop from, so it is not a tree for it right now. */
   private treeStand(u: SimUnit, tree: SimTree): [number, number] | null | undefined {
     if (u.worker?.deliversInPlace) return undefined; // a Wisp goes INTO the tree, not beside it
     const reach = u.radius + TREE_RADIUS + 40; // tickHarvest's own chopper reach
-    if (!this.buildSiteNear(u.owner, tree.x, tree.y, reach + u.radius)) return undefined;
+    const mates = u.noCollision ? this.choppersAt(tree, u) : [];
+    if (!mates.length && !this.buildSiteNear(u.owner, tree.x, tree.y, reach + u.radius)) return undefined;
     const n = Math.max(u.footprint, 1);
     const domain = pathDomain(u);
-    const span = Math.ceil(reach / PATHING_CELL) + n;
+    // A trunk in a treeline is worked from further out than one alone (tickHarvest's own fix-up), so
+    // that is as far as a side to share it from is looked for.
+    const out = mates.length ? reach + 48 : reach - 4;
+    const span = Math.ceil(out / PATHING_CELL) + n;
     const [tcx, tcy] = this.grid.worldToCell(tree.x, tree.y);
     let best: [number, number] | null = null;
     let bestD = Infinity;
     for (let ay = tcy - span; ay <= tcy + span; ay++) {
       for (let ax = tcx - span; ax <= tcx + span; ax++) {
         const [wx, wy] = this.grid.footprintCenter(ax, ay, n);
-        if (Math.hypot(wx - tree.x, wy - tree.y) > reach - 4) continue;
+        if (Math.hypot(wx - tree.x, wy - tree.y) > out) continue;
         if (!this.grid.footprintClear(ax, ay, n, domain) || this.onBuildSite(u, wx, wy)) continue;
+        if (mates.some(([mx, my]) => Math.hypot(wx - mx, wy - my) < u.radius * 2)) continue;
         const d = Math.hypot(wx - u.x, wy - u.y);
         if (d < bestD) { bestD = d; best = [wx, wy]; }
       }
     }
-    return best;
+    // Every side taken by a mate is no reason to leave the tree: a ghost shares one.
+    return best ?? (mates.length && !this.buildSiteNear(u.owner, tree.x, tree.y, reach + u.radius) ? undefined : null);
+  }
+
+  /** Where the other workers on `tree` stand, or are walking to. A ghost takes a side of the trunk
+   *  that is not theirs, or a crew back from the hall chops as one body, as the queue at a gold mine
+   *  once stood (waitAtMine). Ours: the game has no rule to read for it. */
+  private choppersAt(tree: SimTree, u: SimUnit): Array<[number, number]> {
+    const at: Array<[number, number]> = [];
+    for (const o of this.units.values()) {
+      if (o === u || o.order !== "harvest" || o.resKind !== "lumber" || o.resId !== tree.id || o.hp <= 0) continue;
+      const end = o.moving ? o.path[o.path.length - 1] : undefined;
+      at.push(end ? [end[0], end[1]] : [o.x, o.y]);
+    }
+    return at;
   }
 
   /**
@@ -17282,6 +17302,11 @@ export class SimWorld {
    *  jobs is available. The worker keeps its node in `resKind`/`resId`, so tickReturn sends
    *  it straight back to the same tree or mine after it has dropped the load.
    *
+   *  An EMPTY-handed worker already on the harvest loop takes the order too, with a laden one it is
+   *  selected with: it goes on to its tree or mine, but like any order this one gives it its body
+   *  back. So two workers walked onto one spot as ghosts and both told to Return Goods are thrown
+   *  apart, one to each side of whoever is between them (the same video).
+   *
    *  `depotId` is the RIGHT-CLICK's version of the same order: the player pointed a laden worker
    *  at one of their own depots, and the load goes THERE rather than to the nearest one. Kept
    *  only if that building takes what is being carried (a Lumber Mill takes no gold); anything
@@ -17290,18 +17315,28 @@ export class SimWorld {
     const u = this.units.get(id);
     const w = u?.worker;
     if (!u || !w || u.doomed || this.castLocked(u)) return false;
-    if (w.carryGold <= 0 && w.carryLumber <= 0) return false;
+    if (w.carryGold <= 0 && w.carryLumber <= 0) {
+      if (depotId || u.order !== "harvest" || u.inMine) return false;
+      u.noCollision = false;
+      // One at its tree keeps the swing it is in (issue #155) and only makes room for itself.
+      if (u.working) this.settle(u, true, true);
+      else {
+        u.atNode = false;
+        this.pathToNode(u);
+      }
+      return true;
+    }
     const picked = depotId ? this.units.get(depotId) : undefined;
     u.returnDepotId = picked && this.takesLoad(u, picked) ? picked.id : 0;
     this.detachBuilder(id);
     u.targetId = null;
     u.inCombat = false;
-    u.noCollision = false;
     this.cancelSwing(u);
     u.stuckT = 0;
     u.stuckRetries = 0;
     u.waitT = 0;
     this.startReturn(u);
+    u.noCollision = false; // manual control restores collision
     u.returnOrdered = true; // an order, not the loop's trip: the queue waits for the deposit
     return true;
   }
@@ -17311,6 +17346,11 @@ export class SimWorld {
    *  contract as harvesting — this is what fixes workers getting stuck at the
    *  town hall, whose big footprint made a fixed deposit radius unreachable). */
   private startReturn(u: SimUnit): void {
+    // From its first trip HOME a worker on the loop has no unit collision, wood as well as gold, and
+    // keeps none until the player next orders it: the first way out does not count, any order at all
+    // brings the body back (Hitman's ghosting video, youtu.be/N8srYJ2lROg, on the live client).
+    u.noCollision = true;
+    this.releaseClaim(u);
     u.order = "return";
     u.returnOrdered = false; // the loop's own trip, until issueReturnResources says otherwise
     u.working = false;
@@ -17481,6 +17521,12 @@ export class SimWorld {
     return this.timeOfDay >= DAY_START() && this.timeOfDay < DAY_END();
   }
 
+  /** How far a building of this type spreads blight once it stands; 0 for one that spreads none. */
+  blightReach(typeId: string): number {
+    const paint = this.blightPaintOf(typeId);
+    return paint?.blights ? paint.radius : 0;
+  }
+
   /**
    * What a finished structure does to the ground under it — grow blight, dispel it, or
    * neither.
@@ -17521,12 +17567,6 @@ export class SimWorld {
         const lvl = this.abilities?.get(id)?.levelData[0] ?? emptyAbilityLevel();
         const large = id === "Abgl" || id === "Abdl";
         const radius = lvl.area || (large ? 960 : 768);
-  /** How far a building of this type spreads blight once it stands; 0 for one that spreads none. */
-  blightReach(typeId: string): number {
-    const paint = this.blightPaintOf(typeId);
-    return paint?.blights ? paint.radius : 0;
-  }
-
         if (paint && radius <= paint.radius) continue;
         paint = {
           radius,
@@ -29981,7 +30021,8 @@ export class SimWorld {
       // trunks, each with a route through the other: the game's own answer is that NEITHER
       // waits — a WC3 worker on the harvest loop has no unit collision at all (the gold crew
       // already ghosts off the mine, `tickHarvest`), so the pair walk through each other and
-      // the question never arises. Here the lumber leg kept its body, and a pair could hold
+      // the question never arises. From its first trip home that is what happens here too
+      // (startReturn); on the first way OUT it still has its body, and a pair could hold
       // each other for good: the yield pause is one beat, the reroute came back to the same
       // gap, and the "no way through" branch below parked the unit facing its blocker. So a
       // jam is resolved the way the game resolves it — a lumberjack that has spent a second
@@ -31852,6 +31893,7 @@ export class SimWorld {
       if (distSkip(u, t, range, true)) continue;
       if (!this.hostile(u, t)) continue;
       if (!this.canAttack(u, t)) continue; // a ground-only creep ignores the flyer overhead
+      if (idle && t.aggroDropped && this.campQuiet(u)) t.aggroDropped = false; // that was another fight
       // …nor a tower it is too hurt to fight: it would only break off again (fleesTower). Every
       // other door already asked — the provoke, the call for help, the retarget, the camp's
       // anchor — and this one, the idle scan at its post, turned it straight back on the tower
@@ -31890,7 +31932,6 @@ export class SimWorld {
   /**
    * The next body a poisoner turns to: the nearest hostile not yet carrying its poison, out of
    * everything in its fight range AND everything FIGHTING ITS CAMP wherever it stands
-      if (idle && t.aggroDropped && this.campQuiet(u)) t.aggroDropped = false; // that was another fight
    * (`fightsCamp`), or null when everyone is. "Any creeps with the passive Envenomed Weapons or
    * Slow Poison will prioritize applying the status onto all hostile units in range before
    * following normal creep aggression regardless of their level" (Wowpedia, Creep); "instead of
@@ -33701,9 +33742,6 @@ export class SimWorld {
           u.facing = u.desiredFacing = Math.atan2(u.y - mine.y, u.x - mine.x);
           snapBody(u);
         }
-        // Emerging from the mine with gold: ghost through other units for the
-        // whole auto back-and-forth (WC3), until the player takes manual control.
-        u.noCollision = true;
         this.startReturn(u);
       }
       return;

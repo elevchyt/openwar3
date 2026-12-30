@@ -631,5 +631,85 @@ console.log("\na rally to a tree since felled sends the worker to the nearest on
   check("a worker that cuts no lumber is refused", !w.issueHarvestNear(id, rallied.x, rallied.y));
 }
 
+console.log("\na worker on the loop walks through everybody from its first trip HOME, and any order ends it");
+{
+  // Hitman's ghosting video (youtu.be/N8srYJ2lROg): the first way out is walked solid, every trip
+  // after the first load is not, for wood and gold alike.
+  const DT = 1 / 20;
+  const set = (n, tree = [1800, 1000]) => {
+    const world = new SimWorld(new PathingGrid({ width: 160, height: 160, flags: new Uint8Array(160 * 160) }, [0, 0]), 1);
+    const body = (id, x, y, over) => world.add({
+      id, owner: 0, team: 0, typeId: "hpea", x, y, facing: 0, hp: 220, maxHp: 220, mana: 0, maxMana: 0, manaRegen: 0, hpRegen: 0,
+      speed: 190, turnRate: 0.6, radius: 16, scale: 1, armor: 0, armorType: "medium", defUp: 0, weapon: null, weapons: [], oldWeapons: [],
+      sight: 1400, nsight: 800, baseSight: 1400, sightDay: 1400, sightNight: 800, flying: false, mechanical: false, invulnerable: false,
+      race: "human", isBuilding: false, foodCost: 1, goldCost: 0, lumberCost: 0, abilities: [], upgrades: [], moveType: "foot",
+      collisionSize: 16, canFlee: true, targetedAs: "ground", deathTime: 2, name: "Peasant", castPoint: 0, castBackswing: 0,
+      worker: { gold: true, lumber: true, lumberCapacity: 2, baseLumberCapacity: 2, lumberPerChop: 1, chopPeriod: 1, damagesTree: true, carryGold: 0, carryLumber: 0 },
+      depotGold: false, depotLumber: false, isPeon: true, ...over,
+    });
+    body(100, 1000, 1000, { speed: 0, radius: 64, worker: null, depotGold: true, depotLumber: true, name: "hall" });
+    const t = world.addTree(tree[0], tree[1]);
+    const men = [];
+    for (let i = 0; i < n; i++) men.push(body(1 + i, 1300, 1000 + i * 64, {}));
+    return { world, body, t, men };
+  };
+  const until = (world, f, max = 60) => { for (let i = 0; i < max / DT && !f(); i++) world.tick(DT); return f(); };
+  const { world, body, t, men: [a, b] } = set(2);
+  world.issueHarvest(a.id, "lumber", t.id);
+  world.tick(DT);
+  check("the first way out is walked solid", !a.noCollision);
+  check("…and it is a ghost once it has wood to take home", until(world, () => a.order === "return") && a.noCollision);
+  // A wall of bodies right across its way home: it walks through them.
+  for (let i = 0; i < 9; i++) { body(20 + i, 1500, 872 + i * 32, { worker: null }); world.issueHold(20 + i); }
+  const y0 = a.y;
+  check("a line of Footmen across the way does not turn it aside", until(world, () => a.x < 1400, 6) && Math.abs(a.y - y0) < 24, `${Math.abs(a.y - y0).toFixed(0)} aside`);
+  check("…and it is still one on the way back out", until(world, () => a.order === "harvest" && a.x > 1200) && a.noCollision);
+  world.stop(a.id);
+  check("a Stop gives it its body back", !a.noCollision);
+
+  check("an idle worker with nothing in its hands has nothing to return", !world.issueReturnResources(b.id));
+
+  // …and a crew of ghosts on ONE tree stands round it rather than in one another.
+  const crew = set(4);
+  for (const m of crew.men) crew.world.issueHarvest(m.id, "lumber", crew.t.id);
+  let stacked = 0, pairs = 0;
+  for (let i = 0; i < 60 / DT; i++) {
+    crew.world.tick(DT);
+    const at = crew.men.filter((m) => m.working && m.noCollision);
+    for (const m of at) for (const o of at) if (m.id < o.id) { pairs++; if (Math.hypot(m.x - o.x, m.y - o.y) < 16) stacked++; }
+  }
+  check("four of them on one tree chop from four sides", pairs > 100 && stacked === 0, `${stacked} of ${pairs}`);
+
+  // The trick: one laden, one empty, on one spot, both told to Return Goods.
+  const s = set(2);
+  const [p, q] = s.men;
+  s.world.issueHarvest(p.id, "lumber", s.t.id);
+  s.world.issueHarvest(q.id, "lumber", s.t.id);
+  until(s.world, () => p.order === "harvest" && p.noCollision && q.noCollision && p.x > 1250);
+  p.x = q.x = 1450; p.y = q.y = 1000;
+  p.worker.carryLumber = 2; q.worker.carryLumber = 0;
+  p.order = "return"; q.order = "harvest"; q.atNode = q.working = false;
+  check("the empty one takes the order as well", s.world.issueReturnResources(p.id) && s.world.issueReturnResources(q.id));
+  check("…both are solid again", !p.noCollision && !q.noCollision);
+  for (let i = 0; i < 5; i++) s.world.tick(DT);
+  const gap = Math.hypot(p.x - q.x, p.y - q.y);
+  check("…and thrown apart at once", gap >= 31, `${gap.toFixed(0)} after a quarter second`);
+  for (let i = 0; i < 20; i++) s.world.tick(DT);
+  check("…the laden one to the hall, the empty one to its tree", p.x < 1400 && q.x > 1500 && q.order === "harvest", `${p.x.toFixed(0)} / ${q.x.toFixed(0)}`);
+
+  // Ghosts stopped on top of a standing body make room for themselves at once.
+  const g = set(1);
+  const m = g.men[0];
+  g.world.issueHarvest(m.id, "lumber", g.t.id);
+  until(g.world, () => m.order === "return");
+  const wall = g.body(30, 1500, 1000, { worker: null });
+  g.world.issueHold(30);
+  g.world.tick(DT);
+  m.x = 1504; m.y = 1000;
+  g.world.stop(m.id);
+  const off = Math.hypot(m.x - wall.x, m.y - wall.y);
+  check("a ghost stopped on a body is put down beside it", off >= 31, `${off.toFixed(0)}`);
+}
+
 console.log(failed ? `\nharvest: ${failed} check(s) FAILED` : "\nharvest: all checks passed");
 process.exit(failed ? 1 : 0);

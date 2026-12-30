@@ -13073,6 +13073,12 @@ export class RtsController {
    *  Returns whether anybody had a load to carry, so the caller can fall back to arming the
    *  gather cursor for the workers that are empty-handed. */
   returnResourcesSelected(): boolean {
+    // (With nobody laden the button is Gather, though a worker on the loop would take this one.)
+    const laden = (id: number): boolean => {
+      const w = this.sim.units.get(id)?.worker;
+      return !!w && (w.carryGold > 0 || w.carryLumber > 0);
+    };
+    if (![...this.orderees].some(laden)) return false;
     let any = false;
     for (const id of this.orderees) {
       if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "returnresources" }, queued: false })) any = true;
