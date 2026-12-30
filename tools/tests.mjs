@@ -323,6 +323,7 @@ export const SUITES = {
     "jass-script-shape-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
+    "start-places-test.cjs",
     "word-filter-test.cjs",
     "mods-list-test.cjs",
     "vfs-mods-test.cjs",

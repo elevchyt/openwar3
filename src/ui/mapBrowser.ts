@@ -923,8 +923,10 @@ export function drawPreviewMarkers(
     stamp(m.kind === "gold" ? icons.gold : icons.building, m.x, m.y, s);
   }
   // Start locations last and larger — the one thing on this map you are looking for.
+  // In the player's colour where that player is sure to stand; white where the map deals its starts
+  // out when the game begins (world/startPlaces.ts), since nobody is on any of them yet.
   for (const slot of info.slots) {
-    stamp(icons.start, slot.startX, slot.startY, s * 1.2, colorOf(slot.id));
+    stamp(icons.start, slot.startX, slot.startY, s * 1.2, slot.start && !slot.start.fixed ? "#ffffff" : colorOf(slot.id));
   }
 }
 

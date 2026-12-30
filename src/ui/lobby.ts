@@ -32,6 +32,9 @@ export interface SlotConfig {
   color?: number;
   startX: number;
   startY: number;
+  /** This seat was DEALT that start (world/startPlaces.ts), so it is where it starts whatever the
+   *  map's config() goes on to say. Absent = the map's own. */
+  placed?: boolean;
   /** The MAP's own name for this slot (w3i player record), when it has one. A campaign map
    *  names every side it fields — "Illidan's Naga", "Wild Mur'guls", "Night Elf Villagers" —
    *  and that name is what the owner line of a hover tooltip reads, exactly as in WC3.

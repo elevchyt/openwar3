@@ -443,6 +443,7 @@ export function toConfig(msg: StartMatch, me: number | undefined, mapExplored: b
     team: s.team,
     startX: s.startX,
     startY: s.startY,
+    ...(s.placed ? { placed: true } : {}),
     ...(s.color === undefined ? {} : { color: s.color }),
     ...(s.peer === undefined ? {} : { peer: s.peer }),
     ...(s.aiDifficulty === undefined ? {} : { aiDifficulty: s.aiDifficulty }),

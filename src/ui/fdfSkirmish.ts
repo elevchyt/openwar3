@@ -1,3 +1,4 @@
+import { withDealtStarts } from "../world/startPlaces";
 import { MELEE_NORMAL } from "../ai/ids";
 import { soloComputerSeats } from "../ai/plus/customMaps";
 import { computerPlusDefault } from "../data/options";
@@ -126,15 +127,16 @@ export async function mountSkirmish(
    * greyed, because each needs something the match setup does not have yet rather than a line
    * of wiring here:
    *
-   *  · Lock Teams / Teams Together — the first is a lobby rule about who may change a team
-   *    menu after the host has set it (there is no second person on this screen to stop), the
-   *    second re-seats allied players onto ADJACENT start locations, and a slot takes the
-   *    map's own start location by index (see `toConfig`).
+   *  · Lock Teams — a lobby rule about who may change a team menu after the host has set it;
+   *    there is no second person on this screen to stop.
    *  · Full Shared Unit Control — `AllianceType.SharedControl` between team-mates at seed
    *    time. `MeleeConfig.forces` carries `allied` and `sharedVision` and nothing else, so
    *    this is a change to the alliance seeding rather than to the screen.
    *  · Random Races — every seat's race rolled at Start whatever its row says; the LAN lobby
    *    does it in `lobbySetup.ts`, and this screen's `toConfig` does not yet.
+   *
+   * Teams Together is LIVE, and on as the real client opens it: allies are dealt starts next to
+   * each other (world/startPlaces.ts).
    *
    * Random Hero is LIVE (issue #296): it is `IsMapFlagSet(MAP_RANDOM_HERO)`, which Blizzard.j's
    * `MeleeStartingUnits<Race>` read to swap the free-hero token for a rolled hero, and the flag
@@ -145,7 +147,7 @@ export async function mountSkirmish(
    */
   const advanced = {
     lockTeams: false,
-    teamsTogether: false,
+    teamsTogether: true,
     sharedControl: false,
     randomRaces: false,
     randomHero: false,
@@ -313,6 +315,7 @@ export async function mountSkirmish(
       mapFlags: mapFlagsOf(advanced, fog),
       computerPlus: advanced.computerPlus,
       observer: advanced.observerMode,
+      teamsTogether: advanced.teamsTogether,
     }), picked.path);
   }
 
@@ -444,12 +447,11 @@ export async function mountSkirmish(
   function fillAdvanced(s: FdfScreen): void {
     const text = (key: string): string => lib?.string(key) ?? key;
 
-    // The four that answer to nothing yet — see `advanced` for what each one is waiting on.
+    // The three that answer to nothing yet — see `advanced` for what each one is waiting on.
     // Drawn with the state they would carry so the pane reads as a real screen, and greyed so
     // it does not lie about being live.
     const dead: Array<[string, boolean]> = [
       ["LockTeamsCheckBox", advanced.lockTeams],
-      ["TeamsTogetherCheckBox", advanced.teamsTogether],
       ["AdvSharedControlCheckBox", advanced.sharedControl],
       ["RandomRacesCheckBox", advanced.randomRaces],
     ];
@@ -458,6 +460,11 @@ export async function mountSkirmish(
       if (!box) continue;
       box.checked = value;
       box.setEnabled(false);
+    }
+    const together = s.checkBox("TeamsTogetherCheckBox");
+    if (together) {
+      together.checked = advanced.teamsTogether;
+      together.onChange = (on) => { advanced.teamsTogether = on; };
     }
     const randomHero = s.checkBox("RandomHeroCheckBox");
     if (randomHero) {
@@ -598,14 +605,15 @@ function isSeated(slot: Slot): boolean {
   return slot.controller === "user" || slot.controller === "computer";
 }
 
-/** The lobby config the melee initializer consumes (ui/lobby.ts). Start locations come
- *  from the MAP — the lobby only seats players, it doesn't place them. */
+/** The lobby config the melee initializer consumes (ui/lobby.ts). The start locations are the
+ *  MAP's, dealt out to the seats as it asks (world/startPlaces.ts). */
 function toConfig(
   slots: Slot[],
   info: MapInfo,
-  opts: { fog: FogMode; mapFlags: number; computerPlus: boolean; observer: boolean },
+  opts: { fog: FogMode; mapFlags: number; computerPlus: boolean; observer: boolean; teamsTogether: boolean },
 ): MeleeConfig {
-  const playing: SlotConfig[] = slots
+  const seed = 1 + Math.floor(Math.random() * 2147483645);
+  const seated: SlotConfig[] = slots
     .filter(isSeated)
     .map((s) => {
       const mapSlot = info.slots.find((m) => m.id === s.id);
@@ -628,6 +636,7 @@ function toConfig(
         ...(s.controller === "user" ? { playerName: profilePlayerName() } : {}),
       };
     });
+  const playing: SlotConfig[] = withDealtStarts(seated, info.slots, seed, opts.teamsTogether);
   // The map's neutral/rescuable players had no row to be seated in and are in the match all
   // the same — they own units, and the map's name for them is what a hover reads (see
   // MapInfo.neutralPlayers).
@@ -648,7 +657,7 @@ function toConfig(
     fog: opts.fog,
     mapFlags: opts.mapFlags,
     forces: info.forces.map((f) => ({ allied: f.allied, sharedVision: f.sharedVision })),
-    seed: 1 + Math.floor(Math.random() * 2147483645),
+    seed,
     // Advanced Options → Observer Mode: nobody in `playing` is us, so the match is told which
     // seat this machine watches from — one that is nobody's (ui/lobby.ts observerBase).
     ...(opts.observer ? { observer: true, localPlayer: observerBase(playing) } : {}),

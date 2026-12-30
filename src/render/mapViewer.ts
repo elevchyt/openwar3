@@ -7817,9 +7817,10 @@ export class MapViewerScene {
           // SetPlayerController(p, MAP_CONTROL_NEUTRAL) an instant after it ran.
           controller: MAP_CONTROL_FOR[s.controller],
           team: s.team,
-          startLocation: -1, // config()'s SetPlayerStartLocation already placed each slot
+          startLocation: -1, // config()'s SetPlayerStartLocation already placed each slot…
           // …and where the map FILE puts them, for a script whose config() never got that far.
           start: { x: s.startX, y: s.startY },
+          ...(s.placed ? { placed: true } : {}), // …dealt there, over the map's own by number
           // The lobby's colour, re-applied AFTER config() has written the map's default over
           // the one `setPlayerColor` below already gave the controller (see LobbySlot.color).
           ...(s.color !== undefined && s.color !== s.id ? { color: s.color } : {}),

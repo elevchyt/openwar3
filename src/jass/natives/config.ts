@@ -75,7 +75,7 @@ export function registerConfigNatives(rt: Runtime): void {
     return JNULL;
   });
   // SetStartLocPrio(whichStartLoc, prioSlotIndex, otherStartLocIndex, priority) — the map's
-  // preference ordering between start locations. The lobby seats players, so nothing acts on
+  // preference ordering between start locations. The w3i says the same, and the lobby deals by that (world/startPlaces.ts); nothing acts on
   // it; it is RECORDED (other * 4 + priority, keyed start:slot) so GetStartLocPrio /
   // GetStartLocPrioSlot read back what the map wrote (natives/gameExtras.ts).
   def(rt, "SetStartLocPrio", (c, a) => {

@@ -1,3 +1,4 @@
+import { dealStarts, type StartRule } from "../world/startPlaces";
 import { MELEE_NORMAL } from "../ai/ids";
 import { MELEE } from "../data/gameplayConstants";
 import { resolveRace, type Race } from "../data/races";
@@ -34,6 +35,7 @@ export interface SetupMap {
     /** w3i player type: a slot the MAP declared a computer is not the lobby's to re-seat. */
     controller: "user" | "computer";
     team: number;
+    start?: StartRule;
   }>;
   /** A melee map opens its seats on Random, in two teams (`meleeSeat`, ui/lobby.ts). */
   isMelee?: boolean;
@@ -49,7 +51,7 @@ export interface SetupMap {
 export type SlotKind = "open" | "closed" | "computer" | "player";
 
 export interface LobbySlot {
-  /** The MAP's player index. The start location is its, not the row's. */
+  /** The MAP's player index. */
   id: number;
   kind: SlotKind;
   /** The relay peer sitting here — only on a `player` slot. */
@@ -79,6 +81,8 @@ export interface LobbySlot {
   locked: boolean;
   startX: number;
   startY: number;
+  /** What the map says about dealing its starts out at the start (world/startPlaces.ts). */
+  start?: StartRule;
   /**
    * The player sitting here is still fetching the map from the host, this much of it so far
    * (0–100, net/mapTransfer.ts) — printed in the row's own `DownloadValue` column, where the real
@@ -210,6 +214,7 @@ export function newSetup(
       locked: s.controller === "computer",
       startX: s.startX,
       startY: s.startY,
+      ...(s.start ? { start: s.start } : {}),
     })),
     observers: Array.from({ length: observerSlots(map.slots.length, advanced) }, () => ({ kind: "open" as const })),
     advanced,
@@ -524,11 +529,14 @@ export function buildStart(
   rollRace: (race: string) => string = (r) => resolveRace(r as Race),
 ): StartMatch {
   const { advanced } = setup;
+  seed ??= 1 + Math.floor(Math.random() * 2147483645);
+  // …and the START LOCATIONS are dealt here too, off the match's seed: once, by the host.
+  const starts = dealStarts(setup.slots.filter(inGame), setup.slots, seed, advanced.teamsTogether);
   return {
     k: "start",
     mapPath: setup.mapPath,
     mapName: setup.mapName,
-    seed: seed ?? 1 + Math.floor(Math.random() * 2147483645),
+    seed,
     // A seat whose player is still fetching the map is left out — they are not in this match, and
     // their own machine says so (ui/mapDownload.ts).
     slots: nameComputerPlus(setup.slots
@@ -542,8 +550,9 @@ export function buildStart(
         ...(advanced.randomRaces || s.race === "random" ? { random: true } : {}),
         team: s.team,
         color: s.color,
-        startX: s.startX,
-        startY: s.startY,
+        startX: starts.get(s.id)?.startX ?? s.startX,
+        startY: starts.get(s.id)?.startY ?? s.startY,
+        ...(starts.has(s.id) ? { placed: true } : {}),
         ...(s.peer === undefined ? {} : { peer: s.peer }),
         // Which computer the host picked, and which AI plays it. Only a computer row has
         // either, and every client is told: the AI runs on the AUTHORITY, but the config is the

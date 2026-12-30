@@ -145,6 +145,8 @@ export interface StartMatch {
     color?: number;
     startX: number;
     startY: number;
+    /** …dealt by the host (world/startPlaces.ts) rather than the map's own for the slot. */
+    placed?: boolean;
     peer?: number;
     /** WHICH computer, on a computer slot — `MeleeDifficulty()` (src/ai/ids.ts). Absent on a
      *  human's slot; absent on a computer's reads as MELEE_NORMAL. */

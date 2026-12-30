@@ -287,6 +287,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   through `rt.screens.writes`, never onto the handle's object directly, or the other players never
   see it. A LUA map runs once, as the host: what it draws because of who is watching
   (`src/compat/lua/localFlow.ts`) is withheld, since another player's panel is worse than none.
+- **Start locations:** a melee map DEALS its starts out, allies next to each other (its own w3i ally
+  priorities, `src/world/startPlaces.ts`), once, by whoever builds the match (Custom Game screen or
+  LAN host), into the match's config (`placed`). A `?dev` boot, a headless match and a campaign
+  keep the map's own, so never read a player's start off its slot number.
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and

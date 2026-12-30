@@ -25,8 +25,8 @@ export type Visibility = (typeof VISIBILITY_ITEMS)[number];
 export interface AdvancedOptions {
   /** Alliances are fixed for the match: the Allies dialog's boxes are dead in-game. */
   lockTeams: boolean;
-  /** Allies start on adjacent start locations. Carried and shown; not yet modelled — a slot
-   *  takes the map's own start location by index (fdfSkirmish's `toConfig`). */
+  /** Allies start on start locations next to each other; off, everybody lands anywhere
+   *  (world/startPlaces.ts). */
   teamsTogether: boolean;
   /** Team-mates share unit control from the first tick (`AllianceType.SharedControl`). */
   sharedControl: boolean;

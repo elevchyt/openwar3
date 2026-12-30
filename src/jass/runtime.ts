@@ -603,6 +603,9 @@ export interface LobbySlot {
    * on Last Refuge 1.5). OURS, and a net only: a start location the script set is never touched.
    */
   start?: { x: number; y: number };
+  /** `start` is where the lobby DEALT this player (world/startPlaces.ts): it goes to the start the
+   *  script defined there, over the one config() named by the player's number. */
+  placed?: boolean;
   /**
    * The colour the lobby gave the seat (a playercolor index), or absent for the slot's own.
    *
@@ -2678,6 +2681,11 @@ export class Runtime {
       p.controller = s.controller;
       p.team = s.team;
       if (s.startLocation >= 0) p.startLocation = s.startLocation;
+      if (s.placed && s.start) {
+        for (const [i, at] of this.setup.startLocations) {
+          if (Math.hypot(at.x - s.start.x, at.y - s.start.y) < 64) p.startLocation = i;
+        }
+      }
       if (s.start && !this.setup.startLocations.has(p.startLocation)) {
         // An index nobody has: its own when that is free (LobbySlot.start).
         let at = p.startLocation >= 0 ? p.startLocation : s.index;

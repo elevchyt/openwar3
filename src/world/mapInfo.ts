@@ -1,3 +1,4 @@
+import type { StartRule } from "./startPlaces";
 import { MpqDataSource } from "../vfs/mpq";
 import { readW3i } from "../compat/w3i";
 import { readMapFormat, UNKNOWN_FORMAT, type MapFormatProfile } from "../compat/mapFormat";
@@ -43,6 +44,8 @@ export interface PlayerSlot {
    *  the melee lobby is entitled to re-team at will — so without the flag we keep the old
    *  "each slot on its own team" default and melee is untouched. */
   team: number;
+  /** What the map says about dealing its starts out (startPlaces.ts). Absent = it does not. */
+  start?: StartRule;
 }
 
 /** A player the map declares but no lobby seats — the same record as a `PlayerSlot`, minus
@@ -251,7 +254,12 @@ export function parseMapInfo(bytes: Uint8Array, fallbackName: string): MapInfo {
     team: customForces ? forceOf(info, p.id) : p.id, // see PlayerSlot.team
   });
   const playable = info.players.filter((p) => p.type === 1 || p.type === 2);
-  const slots: PlayerSlot[] = playable.map((p) => record(p, p.type === 2 ? "computer" : "user"));
+  // Every melee map carries the ally priorities; a map with none has nothing to deal by.
+  const deals = !customForces && playable.some((p) => p.allyHighPriorities || p.allyLowPriorities);
+  const slots: PlayerSlot[] = playable.map((p) => ({
+    ...record(p, p.type === 2 ? ("computer" as const) : ("user" as const)),
+    ...(deals ? { start: { ...(p.isFixedStartPosition ? { fixed: true } : {}), high: p.allyHighPriorities, low: p.allyLowPriorities } } : {}),
+  }));
   const neutralPlayers: NeutralPlayer[] = info.players
     .filter((p) => p.type === 3 || p.type === 4)
     .map((p) => record(p, p.type === 4 ? ("rescuable" as const) : ("neutral" as const)));
