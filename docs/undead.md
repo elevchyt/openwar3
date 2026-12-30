@@ -115,7 +115,8 @@ even once the ground is clean again ([hive 306853](https://www.hiveworkshop.com/
 and so does one an undead worker has chopped, on clean ground too, which goes by the worker's race
 ([hive 318644](https://www.hiveworkshop.com/threads/318644)). `SimTree.blighted` is the fact
 (`SimWorld.paintBlight`, `tickHarvest`), so a save keeps it; a client works the blight out from the
-buildings it sees and is told of an axe's work with the hit (`FxSnapshot.treeHits`).
+buildings it sees and is told of an axe's work once it sees the tree (`WorldSnapshot.blightedTrees`, on the tree's whole
+footprint: a tree hides its own middle).
 `mapViewer.syncTreeBlight` draws it, and only under the player's eyes: an opponent's stay green until
 that very tree is scouted. Only the trees round your own blight, or an ally's, turn unseen.
 

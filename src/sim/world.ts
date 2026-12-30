@@ -5825,7 +5825,7 @@ export class SimWorld {
   // Positions of trees that took a (non-felling) chop this tick — the renderer plays
   // the tree doodad's "stand hit" wobble once per hit (a felling hit plays "death" via
   // the `felled` queue instead, so it isn't duplicated here).
-  private treeHits: Array<{ x: number; y: number; blighted?: number }> = [];
+  private treeHits: Array<{ x: number; y: number; blockRadius: number }> = [];
   // Attacker ids whose swing just reached its damage point (fired) this tick — the
   // renderer plays the unit's own attack/fire sound (the SND "K" event on its model:
   // rifleman gunshot, mortar boom, dragon breath). Distinct from the landed-hit clang.
@@ -6192,7 +6192,7 @@ export class SimWorld {
   /** `life` is the destructable's own (its row's `HP`, a map's edit of it, its placed share). */
   addTree(x: number, y: number, life = TREE_HP, blockRadius = 64, id = this.nextNodeId++): SimTree {
     const tree: SimTree = { id, x, y, hp: life, blockRadius };
-    if (this.isBlighted(x, y)) tree.blighted = true;
+    if (this.isBlighted(x, y)) this.blightTree(tree);
     this.trees.set(tree.id, tree);
     return tree;
   }
@@ -6559,6 +6559,28 @@ export class SimWorld {
     const out = this.felledWire;
     this.felledWire = [];
     return out;
+  }
+
+  /** The one door a tree turns by: blight reaching it, or an undead worker's axe. */
+  private blightTree(tree: SimTree): void {
+    if (tree.blighted) return;
+    tree.blighted = true;
+    this.blightedWire?.push(tree);
+  }
+  private blightedWire: SimTree[] | null = null;
+
+  /** Host side: trees that turned since the last ask, for `MatchLink`'s blighted-tree lane. The
+   *  first ask answers with every one already turned (a loaded game's) and switches the tap on. */
+  drainBlightedForWire(): SimTree[] {
+    const out = this.blightedWire ?? [...this.trees.values()].filter((t) => t.blighted);
+    if (!this.blightedWire || out.length) this.blightedWire = [];
+    return out;
+  }
+
+  /** Client side: the authority says this tree has turned (`WorldSnapshot.blightedTrees`). */
+  setTreeBlighted(id: number): void {
+    const tree = this.trees.get(id);
+    if (tree) tree.blighted = true;
   }
 
   /** Client side: the authority says this tree is down (`WorldSnapshot.felledTrees`). Felled
@@ -7857,7 +7879,7 @@ export class SimWorld {
 
   /** Positions of trees hit (but not felled) by a chop since the last drain — the
    *  renderer plays each tree's "stand hit" wobble. */
-  drainTreeHits(): Array<{ x: number; y: number; blighted?: number }> {
+  drainTreeHits(): Array<{ x: number; y: number; blockRadius: number }> {
     if (!this.treeHits.length) return this.treeHits;
     const out = this.treeHits;
     this.treeHits = [];
@@ -14851,7 +14873,7 @@ export class SimWorld {
     this.chops.push(u.id); // the axe on wood (the unit's `weap2` material against "Wood")
     tree.hp -= this.rollDamage(w);
     if (!destructableLifeDead(tree.hp)) { // a destructable is dead at 0.4 (data/life.ts)
-      this.treeHits.push({ x: tree.x, y: tree.y }); // still standing → "stand hit" wobble
+      this.treeHits.push({ x: tree.x, y: tree.y, blockRadius: tree.blockRadius }); // still standing → "stand hit" wobble
       return;
     }
     this.trees.delete(tree.id);
@@ -17672,7 +17694,7 @@ export class SimWorld {
     if (!grid.paintDisc(x, y, radius, on) || !on) return;
     const reach = (radius + 128) ** 2; // `at` rounds to the nearest corner, so a disc's trees overhang it
     for (const t of this.trees.values()) {
-      if (!t.blighted && (t.x - x) ** 2 + (t.y - y) ** 2 <= reach && grid.at(t.x, t.y)) t.blighted = true;
+      if (!t.blighted && (t.x - x) ** 2 + (t.y - y) ** 2 <= reach && grid.at(t.x, t.y)) this.blightTree(t);
     }
   }
 
@@ -33413,7 +33435,7 @@ export class SimWorld {
       if (dmg <= 0) continue;
       t.hp -= dmg;
       if (destructableLifeDead(t.hp)) (fell ??= []).push(t);
-      else this.treeHits.push({ x: t.x, y: t.y }); // still standing → the "stand hit" wobble
+      else this.treeHits.push({ x: t.x, y: t.y, blockRadius: t.blockRadius }); // still standing → the "stand hit" wobble
     }
     if (!fell) return;
     for (const t of fell) {
@@ -34011,7 +34033,7 @@ export class SimWorld {
     // An UNDEAD worker's axe blights the tree it bites into, on clean ground too: "make them chop
     // one they corrupt it into a permanent blighted one", and it goes by the worker's race
     // (hiveworkshop.com/threads/318644).
-    if (u.race === "undead") tree.blighted = true;
+    if (u.race === "undead") this.blightTree(tree);
     if (w.damagesTree) {
       tree.hp -= w.lumberPerChop;
       if (destructableLifeDead(tree.hp)) {
@@ -34037,7 +34059,7 @@ export class SimWorld {
           return;
         }
       } else {
-        this.treeHits.push({ x: tree.x, y: tree.y, ...(tree.blighted ? { blighted: tree.id } : {}) }); // still standing → "stand hit" wobble
+        this.treeHits.push({ x: tree.x, y: tree.y, blockRadius: tree.blockRadius }); // still standing → "stand hit" wobble
       }
     }
     if (w.carryLumber >= w.lumberCapacity) {

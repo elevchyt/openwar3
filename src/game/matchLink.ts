@@ -196,6 +196,47 @@ function capFx(fx: FxSnapshot): void {
   }
 }
 
+/** Something that happened to a tree, and the footprint it is seen by. */
+export interface TreeNews {
+  id: number;
+  x: number;
+  y: number;
+  blockRadius?: number;
+}
+
+/** What has happened to the map's trees, told to each peer once its eyes are on the tree. */
+class TreeNewsLane {
+  private readonly log: TreeNews[] = [];
+  private readonly untold = new Map<number, TreeNews[]>();
+
+  add(trees: readonly TreeNews[] | undefined): void {
+    for (const t of trees ?? []) {
+      const rec = { id: t.id, x: t.x, y: t.y, blockRadius: t.blockRadius };
+      this.log.push(rec);
+      for (const list of this.untold.values()) list.push(rec);
+    }
+  }
+
+  /** The ids this peer has not been told of and now sees. */
+  seenBy(peer: number, viewer: { fogBlocksAt(p: TreeNews): boolean }): number[] {
+    let list = this.untold.get(peer);
+    if (!list) this.untold.set(peer, (list = [...this.log]));
+    const now: number[] = [];
+    let keep = 0;
+    for (const t of list) {
+      if (viewer.fogBlocksAt(t)) list[keep++] = t;
+      else now.push(t.id);
+    }
+    list.length = keep;
+    return now;
+  }
+
+  /** A returning peer is told all of it again. */
+  forget(peer: number): void {
+    this.untold.delete(peer);
+  }
+}
+
 export function isRefusalMessage(data: unknown): data is RefusalMessage {
   return typeof data === "object" && data !== null && (data as { k?: unknown }).k === "ref";
 }
@@ -523,7 +564,9 @@ export interface HostSources {
   drainItemDeaths?(): WireDeath[];
   /** Trees felled since the last ask (`SimWorld.drainFelledForWire`), for the felled-tree lane
    *  (`WorldSnapshot.felledTrees`). Optional for the stub reason. */
-  drainFelledTrees?(): WireDeath[];
+  drainFelledTrees?(): TreeNews[];
+  /** Trees that turned sickly since the last ask (`WorldSnapshot.blightedTrees`). */
+  drainBlightedTrees?(): TreeNews[];
   /** The engine's announcements since the last ask (`SimWorld.drainNoticesForWire`), for the
    *  notices lane (`WorldSnapshot.notices`), and the alliance test that decides whose alerts a
    *  recipient hears. Optional for the stub reason. */
@@ -911,7 +954,8 @@ export class MatchLink {
     const previousRejoin = channel.onPeerRejoin;
     channel.onPeerRejoin = (peer) => {
       this.owed.add(peer);
-      this.felledUntold.delete(peer);
+      this.felled.forget(peer);
+      this.blighted.forget(peer);
       const player = this.seats.find((s) => s.peer === peer)?.id;
       if (player !== undefined) this.onPlayerBack(player);
       previousRejoin(peer);
@@ -1115,14 +1159,8 @@ export class MatchLink {
       this.noticeBuf.levelUps.push(...notices.levelUps);
       this.noticeBuf.possessed.push(...notices.possessed);
     }
-    const felled = sources.drainFelledTrees?.();
-    if (felled?.length) {
-      for (const t of felled) {
-        const rec = { id: t.id, x: t.x, y: t.y };
-        this.felledLog.push(rec);
-        for (const untold of this.felledUntold.values()) untold.push(rec);
-      }
-    }
+    this.felled.add(sources.drainFelledTrees?.());
+    this.blighted.add(sources.drainBlightedTrees?.());
     this.accum += dt;
     // The host steps at this very rate (game/simRate.ts), so every step is due. The hair of slack
     // is for steps whose floating-point sum falls a whisker short of the interval.
@@ -1203,17 +1241,11 @@ export class MatchLink {
       // dark is told the first payload after somebody on that side looks at the spot.
       // Only the trees this peer has NOT been told of are looked at, and only on the cadence:
       // what is left in the list is exactly what that side has not laid eyes on yet.
-      let untold = this.felledUntold.get(peer);
-      if (!untold) this.felledUntold.set(peer, (untold = [...this.felledLog]));
-      if (due && untold.length) {
-        const now: number[] = [];
-        let keep = 0;
-        for (const t of untold) {
-          if (viewer.fogBlocksAt(t)) untold[keep++] = t;
-          else now.push(t.id);
-        }
-        untold.length = keep;
-        if (now.length) snap.felledTrees = now;
+      if (due) {
+        const down = this.felled.seenBy(peer, viewer);
+        if (down.length) snap.felledTrees = down;
+        const turned = this.blighted.seenBy(peer, viewer);
+        if (turned.length) snap.blightedTrees = turned;
       }
       // The hot lanes go binary HERE, after fx/deaths are seated — the encoder reads the
       // finished payload once. Encoding per recipient is the cost of AoI: no two payloads
@@ -1241,8 +1273,9 @@ export class MatchLink {
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
    *  (`onPeerRejoin`) — a repeat is a no-op on a client, a miss is a tree that stands for ever. */
-  private felledLog: WireDeath[] = [];
-  private readonly felledUntold = new Map<number, WireDeath[]>();
+  private readonly felled = new TreeNewsLane();
+  /** …and every tree that turned sickly (WorldSnapshot.blightedTrees). */
+  private readonly blighted = new TreeNewsLane();
 
   /**
    * A command from this peer was just applied — owe it a snapshot NOW rather than at the
@@ -1290,6 +1323,7 @@ export class MatchLink {
     for (const d of snap.itemDeaths ?? []) this.pendingItemDeaths.add(d.id);
     // Felled trees are events too, and a superseded payload's must still land.
     for (const id of snap.felledTrees ?? []) this.pendingFelled.add(id);
+    for (const id of snap.blightedTrees ?? []) this.pendingBlighted.add(id);
     const n = snap.notices;
     if (n) {
       this.pendingNotices.alerts.push(...(n.alerts ?? []));
@@ -1318,6 +1352,16 @@ export class MatchLink {
     if (!this.pendingFelled.size) return [];
     const out = [...this.pendingFelled];
     this.pendingFelled.clear();
+    return out;
+  }
+
+  private readonly pendingBlighted = new Set<number>();
+
+  /** Client side: every tree the authority reported turned since the last take. */
+  takeBlightedTrees(): number[] {
+    if (!this.pendingBlighted.size) return [];
+    const out = [...this.pendingBlighted];
+    this.pendingBlighted.clear();
     return out;
   }
 

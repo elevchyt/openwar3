@@ -11448,10 +11448,6 @@ export class RtsController {
       this.fxCastFires.push(...fx.castFires);
       this.fxCombatTexts.push(...(fx.texts ?? []));
       this.fxTreeHits.push(...fx.treeHits);
-      for (const h of fx.treeHits) {
-        const tree = h.blighted === undefined ? undefined : this.sim.trees.get(h.blighted);
-        if (tree) tree.blighted = true;
-      }
       this.fxPickups.push(...fx.pickups);
       this.fxMirrors.push(...fx.mirrors);
       this.playNoises(fx.noises);
@@ -11466,6 +11462,7 @@ export class RtsController {
     for (const d of this.matchLink?.takeDeaths() ?? []) this.pendingWireDeaths.set(d.id, { spell: d.spell, collapse: d.collapse });
     // …and the trees it saw come down, into the same renderer queue a local felling fills.
     for (const id of this.matchLink?.takeFelledTrees() ?? []) this.sim.fellTree(id);
+    for (const id of this.matchLink?.takeBlightedTrees() ?? []) this.sim.setTreeBlighted(id);
     // …and the engine's announcements that are ours to hear (WorldSnapshot.notices).
     const notices = this.matchLink?.takeNotices();
     if (notices) this.sim.receiveNotices(notices);
@@ -11862,6 +11859,7 @@ export class RtsController {
         drainDeaths: () => this.takeWireDeaths(),
         drainItemDeaths: () => this.sim.drainItemDeathsForWire(),
         drainFelledTrees: () => this.sim.drainFelledForWire(),
+        drainBlightedTrees: () => this.sim.drainBlightedForWire(),
         drainNotices: () => this.sim.drainNoticesForWire(),
         coAllied: (a, b) => this.playersAreCoAllied(a, b),
         revealsFor: (p) => {

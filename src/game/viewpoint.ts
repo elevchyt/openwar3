@@ -305,8 +305,11 @@ export class Viewpoint {
    *  Neither is remembered under fog the way a building is: a building you have seen keeps
    *  standing on the terrain as an image, but a mine you cannot see is one you cannot send a
    *  worker into, and an item is a live widget that vanishes with the eyes on it. */
-  fogBlocksAt(p: { x: number; y: number }): boolean {
+  fogBlocksAt(p: { x: number; y: number; blockRadius?: number }): boolean {
     if (this.vision.revealed) return false;
+    // A tree blocks sight on the cells it stands on, so it shadows its own middle: it is seen when
+    // any part of it is, the screen's own rule (mapViewer.treeVisible).
+    if (p.blockRadius) return this.vision.bestStateAt(p.x, p.y, p.blockRadius) !== FogState.Visible;
     return this.vision.stateAt(p.x, p.y) !== FogState.Visible;
   }
 

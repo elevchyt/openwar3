@@ -129,7 +129,7 @@ export interface SnapshotViewer {
   invisHides(u: SimUnit): boolean;
   /** No eyes on this spot at all — the test for things with their own pick paths, a mine
    *  and a ground item, neither of which is remembered the way a building is. */
-  fogBlocksAt(p: { x: number; y: number }): boolean;
+  fogBlocksAt(p: { x: number; y: number; blockRadius?: number }): boolean;
   /** The team whose sight this is — an effect stamped with its caster's side
    *  (SimSpellEffect.team) goes to that side's recipients whatever their fog. */
   readonly team: number;
@@ -573,9 +573,8 @@ export interface FxSnapshot {
    *  own thread, landed in silence. */
   noises: Noise[];
   /** Trees an axe has just shaken (`drainTreeHits`) — the "stand hit" wobble. */
-  /** `blighted` is the tree's id when it wears its blighted canopy: blight a client works out for
-   *  itself off the buildings it sees, but not what an undead worker's axe did to a tree. */
-  treeHits: Array<{ x: number; y: number; blighted?: number }>;
+  /** `blockRadius` is the tree's own footprint, which is what is SEEN of it (Viewpoint.fogBlocksAt). */
+  treeHits: Array<{ x: number; y: number; blockRadius: number }>;
   /** Powerups just picked up (`drainPowerupPickups`): the glow on the taker and the chime. */
   pickups: Array<{ unitId: number; art: string; soundLabel: string; x: number; y: number }>;
   /** Mirror Image's missiles, flying out to where the images will stand (`drainMirrorMissiles`). */
@@ -836,6 +835,10 @@ export interface WorldSnapshot {
    *  exactly what the fog hides: WC3 draws the last tree you saw until you look again. Optional,
    *  so a payload from before the lane (a harness's hand-fed one) reads as "none". */
   felledTrees?: number[];
+  /** Trees this recipient has just seen wearing their blighted canopy (SimTree.blighted), told the
+   *  same way and for the same reason as `felledTrees`: once each, when their eyes are on it. A
+   *  client works out the blight of the buildings it sees, but not an undead worker's axe. */
+  blightedTrees?: number[];
   /** The engine's announcements that are THIS recipient's news (SimWorld.noticeWire): alerts
    *  about their own or an ally's property — `showAlert` already speaks only to those two — and
    *  the completion cues of their own buildings and research. Filled by `MatchLink` on due

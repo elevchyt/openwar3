@@ -1060,6 +1060,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
   let sightEdge = 1000;
   const eyes = { ...seer, fogBlocksAt: (p) => p.x >= sightEdge };
   const felledQ = [[{ id: 11, x: 500, y: 0 }, { id: 12, x: 5000, y: 0 }]];
+  const blightedQ = [[{ id: 21, x: 500, y: 0 }, { id: 22, x: 5000, y: 0 }]];
   const noticesQ = [{
     alerts: [
       { kind: "townattack", player: 1, x: 0, y: 0 }, // its own town
@@ -1077,12 +1078,14 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     ...sources,
     viewers: () => [{ player: 0, viewer: seer }, { player: 1, viewer: eyes }],
     drainFelledTrees: () => felledQ.shift() ?? [],
+    drainBlightedTrees: () => blightedQ.shift() ?? [],
     drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], upgraded: [], trained: [], levelUps: [], possessed: [] },
     coAllied: () => false,
   };
   hostLink.tickHost(1 / 20, worldAt(420), src, 1);
   await tick();
   check("only the tree it can see is told", peerLink.takeFelledTrees(), [11]);
+  check("…and the tree an undead axe has turned, the same way", peerLink.takeBlightedTrees(), [21]);
   const n = peerLink.takeNotices();
   check("an enemy's alert is not its news", n.alerts.map((a) => a.player), [1]);
   check("…nor an enemy's finished building or research", [n.built.map((c) => c.buildingId), n.researched], [[5], []]);
@@ -1092,6 +1095,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
   hostLink.tickHost(1 / 20, worldAt(420), src, 2);
   await tick();
   check("the tree felled in the dark is told once it is seen", peerLink.takeFelledTrees(), [12]);
+  check("…with the one that turned in the dark", peerLink.takeBlightedTrees(), [22]);
   hostLink.tickHost(1 / 20, worldAt(420), src, 3);
   await tick();
   check("…and never twice", peerLink.takeFelledTrees(), []);

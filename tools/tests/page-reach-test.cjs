@@ -63,7 +63,7 @@ const FIELDS = {
 };
 const RECORDS = {
   "SimAbility.as": "own: derived on arrival (applyEngineering)",
-  "SimTree.blighted": "own: the page paints its own blight (tickBlight); an undead axe's comes with the hit (fx: treeHits)",
+  "SimTree.blighted": "own: the page paints its own blight (tickBlight); an undead axe's comes in WorldSnapshot.blightedTrees",
   "SimTree.blockRadius": "own: the map's",
   "SimWeapon.acquire": "own: its type's",
   "SimWeapon.showUI": "own: its type's",
@@ -83,7 +83,7 @@ const QUEUES = {
   drainUpgradeCompletions: "notice: upgraded", drainTrainedNotices: "notice: trained", drainLevelUps: "notice: levelUps",
   drainPossessed: "notice: possessed",
   drainDeaths: "other: WorldSnapshot.deaths", drainItemDeathsForWire: "other: WorldSnapshot.itemDeaths",
-  drainFelledForWire: "other: WorldSnapshot.felledTrees", drainFelledTrees: "page: fellTree, off WorldSnapshot.felledTrees",
+  drainFelledForWire: "other: WorldSnapshot.felledTrees", drainBlightedForWire: "other: WorldSnapshot.blightedTrees", drainFelledTrees: "page: fellTree, off WorldSnapshot.felledTrees",
   drainNoticesForWire: "other: WorldSnapshot.notices",
   drainRefusals: "other: MatchLink.refusePlayer", drainFoodStalls: "other: MatchLink.refusePlayer",
   drainRemovals: "state: ApplyResult.removed", drainMorphs: "state: ApplyResult.morphed", drainOwnerChanges: "state: ApplyResult.recoloured",
