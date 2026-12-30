@@ -239,6 +239,41 @@ Frame "GLUEEDITBOX" "MaxZoomEditBox" INHERITS "StandardEditBoxTemplate" {
     }
 }
 
+// "HUD Sidepanels" and "HUD Scale:" (src/ui/hudLayout.ts) — Reforged's two rows about the bottom
+// console, which 1.30.4 does not have: a checkbox a slider row's drop under "Maximum Zoom:" (where
+// Voice Control used to hang), and a slider laid out as that row's is, with the percentage standing
+// where its edit box does. A readout, as Reforged's is, so a plain TEXT.
+Frame "GLUECHECKBOX" "HudSidepanelsCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.0, -0.043,
+}
+
+Frame "TEXT" "HudSidepanelsLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "HudSidepanelsCheckBox", RIGHT, 0.01, 0.0,
+    Text "HUD_SIDEPANELS",
+}
+
+Frame "TEXT" "HudScaleLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint TOPLEFT, "HudSidepanelsCheckBox", BOTTOMLEFT, 0.0, -0.01,
+    Text "COLON_HUD_SCALE",
+}
+
+// The range is ui/hudLayout.ts's HUD_SCALE_MIN … HUD_SCALE_MAX.
+Frame "SLIDER" "HudScaleSlider" INHERITS WITHCHILDREN "StandardSliderTemplate" {
+    Width 0.235,
+    SetPoint TOPLEFT, "HudScaleLabel", BOTTOMLEFT, 0.01, -0.005,
+
+    SliderMinValue 50,
+    SliderMaxValue 100,
+    SliderInitialValue 100,
+    SliderStepSize 1,
+}
+
+Frame "TEXT" "HudScaleValue" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "HudScaleSlider", RIGHT, 0.012, 0.0,
+    Width 0.05,
+    Text "100",
+}
+
 // The Gameplay panel SCROLLS since "Maximum Zoom:" pushed its last two rows past the bottom rail.
 // The game's panel is a bare FRAME with no box of its own (it is the whole screen, and its rows
 // are anchored to `OptionsMenu`), so the manifest's `place` gives it this one: the inside of the
@@ -444,10 +479,10 @@ Frame "GLUETEXTBUTTON" "GamepadButton" INHERITS WITHCHILDREN "StandardButtonTemp
 Frame "FRAME" "VoiceControlBand" {
     Width 0.25,
     Height 0.031,
-    // Under the "Maximum Zoom:" row (below) since that row arrived; it used to hang off
-    // "Show hotkeys on command buttons" at -0.008. Hung off the edit box, the tallest thing on
-    // that row, so the band clears it whatever the slider's art measures.
-    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.0, -0.05,
+    // Under the "HUD Scale:" row (above) since that row arrived, a slider row's drop below its
+    // caption; it used to hang off "Maximum Zoom:", and off "Show hotkeys on command buttons"
+    // before that.
+    SetPoint TOPLEFT, "HudScaleLabel", BOTTOMLEFT, 0.0, -0.04,
 }
 
 Frame "TEXT" "VoiceControlRowLabel" INHERITS "StandardInfoTextTemplate" {

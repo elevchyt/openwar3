@@ -195,6 +195,7 @@ import { DoodadScale, type ScaledDoodad } from "./doodadScale";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
+import { hudScale } from "../ui/hudLayout";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
 import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
@@ -24357,7 +24358,7 @@ export class MapViewerScene {
       // smaller than the icon it was picked up from — so it reads as the same item, held,
       // rather than a second icon. Measured only on pick-up: reading clientWidth every frame
       // would force a layout.
-      const slotPx = document.querySelector(".hud-inv-slot")?.clientWidth || 32;
+      const slotPx = (document.querySelector(".hud-inv-slot")?.clientWidth || 32) * hudScale();
       this.carryPx = Math.max(12, Math.round(slotPx * CARRIED_ITEM_SCALE));
       this.carryEl.style.width = `${this.carryPx}px`;
       this.carryEl.style.height = `${this.carryPx}px`;

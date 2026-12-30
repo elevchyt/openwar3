@@ -41,6 +41,7 @@ import { matchHost } from "./gamepad";
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
 import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { cooldownSweep } from "./cooldownSweep";
+import { hudScale, onHudLayoutChange } from "./hudLayout";
 import { TEAM_COLORS } from "../vfs/derivedArt";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
@@ -1263,6 +1264,9 @@ const TOOLTIP_BOX = {
 /** A length stated in the game's 0.6-tall UI space, as CSS that scales with the game frame
  *  (--stage-h IS that 0.6) rather than a pixel count that only holds on one monitor. */
 const uiPx = (v: number): string => `calc(var(--stage-h) * ${v / UI_HEIGHT})`;
+/** …and a height above the frame's bottom that is really a height above the CONSOLE: it comes down
+ *  with the console's top edge when "HUD Scale" draws it smaller (`--console-drop`, style.css). */
+const overConsole = (v: number): string => `calc(var(--stage-h) * ${v / UI_HEIGHT} - var(--console-drop, 0px))`;
 
 /**
  * The chat ENTRY line — the box the player types into, prompted "Message:" / "To All:".
@@ -1979,6 +1983,8 @@ export class GameHud {
   }
 
   dispose(): void {
+    this.offHudLayout?.();
+    for (const v of ["--hud-scale", "--console-drop"]) document.documentElement.style.removeProperty(v);
     this.touchAbort?.abort();
     this.observerHud?.dispose();
     this.devTools?.dispose();
@@ -2748,6 +2754,8 @@ export class GameHud {
   /** The script has put the class line on screen by itself (see the hero branch of the panel). */
   private stockClassOn = false;
 
+  private offHudLayout: (() => void) | null = null;
+
   private buildConsole(skinned: boolean): HTMLDivElement {
     // Visual background rectangle for the PLACEHOLDER console — the strip the HUD draws for
     // itself when there is no install. With one mounted, the black behind the console's
@@ -2804,6 +2812,15 @@ export class GameHud {
       this.root.style.setProperty("--console-h", `calc(var(--stage-h) * ${CONSOLE_BAND_H / UI_HEIGHT})`);
       this.root.style.setProperty("--console-w", `calc(var(--stage-h) * ${UI_WIDTH / UI_HEIGHT})`);
       this.root.classList.add("hud-skinned-console");
+      // "HUD Scale" (ui/hudLayout.ts), live: one factor, and style.css does the rest. On the
+      // document, because the chat line that rests on the console has a layer of its own.
+      const page = document.documentElement.style;
+      const scaled = (): void => {
+        page.setProperty("--hud-scale", String(hudScale()));
+        page.setProperty("--console-drop", uiPx(CONSOLE_BAND_H * (1 - hudScale())));
+      };
+      scaled();
+      this.offHudLayout = onHudLayoutChange(scaled);
 
       this.placeConsoleSockets();
       // The card's cells are the art's own: four columns and three rows on a 87 × 87-texel
@@ -2852,7 +2869,7 @@ export class GameHud {
     this.devTools = new DevToolsDrawer(this.driver);
     const root = this.devTools.root;
     root.style.top = uiPx(DEV_TOOLS_AREA.top);
-    root.style.bottom = uiPx(DEV_TOOLS_AREA.bottom);
+    root.style.bottom = overConsole(DEV_TOOLS_AREA.bottom);
     return root;
   }
 
@@ -2869,7 +2886,7 @@ export class GameHud {
     // size, rather than a pixel count that is right on one monitor. `left` is measured from
     // the centre because the 0.8 box is what it is anchored to (MSG_AREA).
     column.style.left = `calc(50% - ${uiPx(UI_WIDTH / 2 - MSG_AREA.left)})`;
-    column.style.bottom = uiPx(MSG_AREA.bottom);
+    column.style.bottom = overConsole(MSG_AREA.bottom);
     column.style.width = uiPx(MSG_AREA.width);
 
     this.msgLog = document.createElement("div");
@@ -2890,7 +2907,7 @@ export class GameHud {
     // from there rather than from the centred 0.8 box, because hard left is what it is. Pinned
     // by its bottom, like the message column: the stack grows upward, newest line last.
     column.style.left = uiPx(CHAT_AREA.left);
-    column.style.bottom = uiPx(CHAT_AREA.bottom);
+    column.style.bottom = overConsole(CHAT_AREA.bottom);
     column.style.width = uiPx(CHAT_AREA.width);
 
     this.chatLog = document.createElement("div");
@@ -2907,7 +2924,7 @@ export class GameHud {
   private buildVoice(): HTMLDivElement {
     const el = this.voice.el;
     el.style.right = uiPx(VOICE_AREA.right);
-    el.style.bottom = uiPx(VOICE_AREA.bottom);
+    el.style.bottom = overConsole(VOICE_AREA.bottom);
     el.style.width = uiPx(VOICE_AREA.width);
     el.style.setProperty("--voice-h", uiPx(VOICE_AREA.plate));
     el.style.setProperty("--voice-gap", uiPx(VOICE_AREA.gap));
@@ -2932,7 +2949,7 @@ export class GameHud {
     this.chatBar.hidden = true;
     this.chatBar.style.width = uiPx(CHAT_BAR.width);
     this.chatBar.style.height = uiPx(CHAT_BAR.height);
-    this.chatBar.style.bottom = uiPx(CHAT_BAR.bottom);
+    this.chatBar.style.bottom = overConsole(CHAT_BAR.bottom);
     this.chatBar.style.setProperty("--chat-pad", uiPx(CHAT_BAR.padX));
     this.chatPromptEl = document.createElement("span");
     this.chatPromptEl.className = "hud-chat-prompt";

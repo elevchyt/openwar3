@@ -233,6 +233,11 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
     { frame: "MaxZoomSlider", into: "GameplayPanel" },
     { frame: "MaxZoomEditBox", into: "GameplayPanel" },
+    { frame: "HudSidepanelsCheckBox", into: "GameplayPanel" }, // the bottom console's two (ui/hudLayout.ts)
+    { frame: "HudSidepanelsLabel", into: "GameplayPanel" },
+    { frame: "HudScaleLabel", into: "GameplayPanel" },
+    { frame: "HudScaleSlider", into: "GameplayPanel" },
+    { frame: "HudScaleValue", into: "GameplayPanel" },
     // Voice Control (src/voice/): the row's band first — both faces and "Detect Gamepad" hang
     // off it — then the labelled download button, then the checkbox it becomes.
     { frame: "VoiceControlBand", into: "GameplayPanel" },
@@ -360,6 +365,11 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
     { frame: "MaxZoomSlider", into: "GameplayPanel" },
     { frame: "MaxZoomEditBox", into: "GameplayPanel" },
+    { frame: "HudSidepanelsCheckBox", into: "GameplayPanel" }, // the bottom console's two (ui/hudLayout.ts)
+    { frame: "HudSidepanelsLabel", into: "GameplayPanel" },
+    { frame: "HudScaleLabel", into: "GameplayPanel" },
+    { frame: "HudScaleSlider", into: "GameplayPanel" },
+    { frame: "HudScaleValue", into: "GameplayPanel" },
     // Voice Control's CHECKBOX face only: its download button and "Detect Gamepad" are main-menu
     // Options only, so these rows fit above OK/Cancel (ui/EscMenuOptionsPanel.fdf).
     { frame: "VoiceControlCheckBox", into: "GameplayPanel" }, // Voice Control (src/voice/)

@@ -407,6 +407,41 @@ console.log("\nthe Gameplay panel's two health-bar rows (issue #141)");
   check("an unknown style is the default one", healthBarStyle(), "default");
 }
 
+console.log("\nthe bottom console's two rows (HUD Sidepanels, HUD Scale — ui/hudLayout.ts)");
+{
+  const { applyHudOptions, clampHudScale, hudScale, hudSidePanels, onHudLayoutChange, HUD_SCALE_MIN } =
+    require(join(REPO, ".sim-build", "src", "ui", "hudLayout.js"));
+  store.clear();
+  store.set("openwar3.options", JSON.stringify({ maxZoom: 2400 })); // a store from before the rows
+  applyHudOptions(loadOptions());
+  check("a store that predates them draws the game's console", [hudScale(), hudSidePanels()], [1, true]);
+
+  const heard = [];
+  const off = onHudLayoutChange((panels) => heard.push([hudScale(), hudSidePanels(), panels]));
+  applyHudOptions({ ...defaultOptions(), hudScale: 70 });
+  applyHudOptions({ ...defaultOptions(), hudScale: 70 }); // the same again says nothing
+  applyHudOptions({ ...defaultOptions(), hudScale: 70, hudSidepanels: false });
+  check("a listener hears each change once", heard, [[0.7, true, false], [0.7, false, true]]);
+  off();
+  applyHudOptions(defaultOptions());
+  check("…and nothing after it lets go", heard.length, 2);
+  check("a stored scale is held to the row's range", [clampHudScale(5), clampHudScale(400), clampHudScale("x"), clampHudScale(82.4)], [HUD_SCALE_MIN, 100, 100, 82]);
+
+  saveOptions({ ...defaultOptions(), hudScale: 65, hudSidepanels: false });
+  check("both survive a round trip", [loadOptions().hudScale, loadOptions().hudSidepanels], [65, false]);
+
+  // The range is written twice, here and on each screen's slider, and the two screens' rows must
+  // carry the frame names the options table binds.
+  const { readFileSync } = require("node:fs");
+  for (const file of ["OptionsMenu.fdf", "EscMenuOptionsPanel.fdf"]) {
+    const fdf = readFileSync(join(REPO, "src", "overrides", "ui", file), "utf8");
+    const slider = fdf.slice(fdf.indexOf('Frame "SLIDER" "HudScaleSlider"'));
+    check(`${file}: the slider's range`, [/SliderMinValue (\d+)/.exec(slider)?.[1], /SliderMaxValue (\d+)/.exec(slider)?.[1]], [String(HUD_SCALE_MIN), "100"]);
+    check(`${file}: both rows' controls`, ["hudSidepanels", "hudScale"].every((k) => fdf.includes(`"${OPTION_DEFS.find((d) => d.key === k).frame}"`)), true);
+  }
+  store.clear();
+}
+
 console.log("\nAndroid defaults (ANDROID_DEFAULTS / ANDROID_MARKS)");
 {
   globalThis.ow3native = { platform: "android" };

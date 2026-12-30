@@ -1,6 +1,7 @@
 import { SOUND_GROUP, type SoundBoard } from "../audio/sounds";
 import { plusAllowed } from "../mods/games";
 import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
+import { HUD_SCALE_MAX } from "../ui/hudLayout";
 
 // The game options (issue #81) — the settings the Options screen exposes, persisted to
 // localStorage. The screen itself is built from the real UI\FrameDef\Glue\OptionsMenu.fdf
@@ -243,6 +244,14 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // here — it is the same value, kept in step by the screen (ui/fdfOptions.ts `bindMaxZoomRow`).
   // Live through `applyScrollOptions`; a match reads it as it opens and at every notch.
   { key: "maxZoom", frame: "MaxZoomSlider", kind: "range", panel: "gameplay", def: ZOOM_MAX_DEFAULT },
+  // "HUD Sidepanels" and "HUD Scale" — Reforged's two rows (its strings `HUD_SIDEPANELS` and
+  // `HUD_SCALE`; 1.30.4 has neither), on frames of ours. The first takes the panels either side of
+  // the bottom console away and finishes the console off with an end of its own (ui/consoleCaps.ts);
+  // the second is the bottom console's size, as a percentage of the game's. The strip along the
+  // top is touched by neither. Both default to what the game draws, and both are live through
+  // `applyHudOptions` (ui/hudLayout.ts).
+  { key: "hudSidepanels", frame: "HudSidepanelsCheckBox", kind: "bool", panel: "gameplay", def: true },
+  { key: "hudScale", frame: "HudScaleSlider", kind: "range", panel: "gameplay", def: HUD_SCALE_MAX },
   // "Voice Control": push-to-talk commands on the "." key (src/voice/). Not a WC3 row — nothing
   // in the 2003 game listens — so frame, label and behaviour are all ours. OFF by default: it
   // opens the microphone, and it needs a speech model the player has to fetch first (until it is

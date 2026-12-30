@@ -73,6 +73,7 @@ import { applyVideoOptions } from "./render/videoQuality";
 import { applyHealthBarOptions } from "./render/worldOverlays";
 import { applyHotkeyOptions } from "./data/hotkeys";
 import { applyScrollOptions } from "./render/scrollOptions";
+import { applyHudOptions } from "./ui/hudLayout";
 import { applyVoiceOptions, setMenuVoiceHost, voiceHear, voicePrerollState, voiceSay } from "./voice/control";
 import { forgetOldVoiceModels } from "./voice/model";
 import { makeMenuVoiceHost } from "./voice/menu";
@@ -153,6 +154,8 @@ applyHealthBarOptions(bootOptions);
 applyHotkeyOptions(bootOptions);
 // …and its two scroll sliders, which the camera reads every frame (render/scrollOptions.ts).
 applyScrollOptions(bootOptions);
+// …and the bottom console's two rows, "HUD Sidepanels" and "HUD Scale".
+applyHudOptions(bootOptions);
 // …and "Voice Control", whose push-to-talk key is only read while it is ticked (src/voice/).
 applyVoiceOptions(bootOptions);
 // …and the menus' half of it: every glue screen and in-game panel, read off the page when "." is

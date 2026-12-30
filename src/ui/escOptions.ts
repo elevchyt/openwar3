@@ -18,6 +18,8 @@ import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { bindVoiceRow } from "./voiceOptions";
 import { bindMaxZoomRow } from "./maxZoomRow";
+import { applyHudOptions } from "./hudLayout";
+import { bindHudScaleRow } from "./hudScaleRow";
 import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { applyVoiceOptions } from "../voice/control";
@@ -132,6 +134,7 @@ export class EscOptions {
     applyHealthBarOptions(opts);
     applyHotkeyOptions(opts);
     applyScrollOptions(opts);
+    applyHudOptions(opts);
     applyVoiceOptions(opts);
   }
 
@@ -148,6 +151,7 @@ export class EscOptions {
         applyHealthBarOptions(this.working);
         applyHotkeyOptions(this.working);
         applyScrollOptions(this.working);
+        applyHudOptions(this.working);
         applyVoiceOptions(this.working);
       }
       if (d.key === "hotkeys") this.syncEditorButton(screen);
@@ -217,6 +221,7 @@ export class EscOptions {
       get: () => (typeof this.working.maxZoom === "number" ? this.working.maxZoom : ZOOM_MAX_DEFAULT),
       set: (v) => { this.working.maxZoom = v; applyScrollOptions(this.working); },
     });
+    bindHudScaleRow(screen, () => this.working.hudScale);
     const { locked } = this.host.gameSpeed();
     if (locked) this.workingSpeed = this.host.gameSpeed().speed;
     const speed = screen.slider("GameSpeedSlider");

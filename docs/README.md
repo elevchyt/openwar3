@@ -77,6 +77,7 @@ Their entries below say so.
 ## Input and accessibility
 
 - [`hotkeys.md`](hotkeys.md) — which key presses which button, and the hotkey editor.
+- [`hud-layout.md`](hud-layout.md) — Options → Gameplay → HUD Sidepanels and HUD Scale: the bottom console's size, and the end caps it wears with its side panels off.
 - [`gamepad.md`](gamepad.md) — gamepad support.
 - [`voice-control.md`](voice-control.md) — spoken commands (hold Period, say a command).
 

@@ -961,7 +961,7 @@ body.hud-tooltip-skinned .hud-chatbar::after {
   /* Ride just above the console at ANY resolution — the console's height is a function
      of the window, so this has to be derived from the same value rather than guessed in
      pixels (at 1080p a 186px guess sits 95px INSIDE the console art). */
-  bottom: calc(var(--console-h) + 14px);
+  bottom: calc(var(--console-h) - var(--console-drop, 0px) + 14px);
   text-align: center;
   font-family: var(--game-font);
   font-size: var(--font-WorldFrameMessage); /* MiscUI.txt [FontHeights] WorldFrameMessage=0.015 */
@@ -1413,7 +1413,12 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
   display: block;
   left: 50%;
   right: auto;
-  transform: translateX(-50%);
+  /* "HUD Scale" (ui/hudLayout.ts): the widgets shrink toward the middle of the screen's bottom
+     edge, exactly as ui/consoleUi.ts `placeBottom` shrinks the art they stand in. A transform, so
+     that everything in here — type in pixels and in `cqw`, canvases, the map's own pieces — comes
+     down by the one factor without knowing. */
+  transform: translateX(-50%) scale(var(--hud-scale, 1));
+  transform-origin: 50% 100%;
   /* Sized off the STAGE, not the window — the console belongs to the game frame. */
   height: var(--console-h);
   width: var(--console-w);
@@ -1423,6 +1428,10 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
   border-top: none;
   pointer-events: none;
 }
+/* How far the console's top edge comes DOWN when it is drawn smaller: what everything that floats
+   just above it (the error line, the message and chat columns, the voice plates) comes down by.
+   ui/hud.ts writes it. A watcher has no console, so nothing of theirs moves. */
+body.observer-hud { --console-drop: 0px; }
 .hud-zone { position: absolute; pointer-events: auto; }
 
 /* A map's script has re-arranged the console (GameHud.applyStockLayout, compat/stockFrames.ts).
@@ -1618,10 +1627,10 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
   z-index: 4;
   pointer-events: none; /* the HUD root takes no mouse; the buttons opt back in */
 }
-.hud-touch-left { left: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); }
+.hud-touch-left { left: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080 - var(--console-drop, 0px)); }
 /* The two click buttons, side by side, half as large again as the rest (the developer asked:
    they are pressed most, and a fingertip misses a small target). */
-.hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); flex-direction: row; --touch-btn: calc(var(--stage-h) * 126 / 1080); }
+.hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080 - var(--console-drop, 0px)); flex-direction: row; --touch-btn: calc(var(--stage-h) * 126 / 1080); }
 .hud-touch-corner { right: calc(var(--stage-h) * 10 / 1080); bottom: calc(var(--stage-h) * 10 / 1080); z-index: 6; }
 .hud-touch-btn {
   width: var(--touch-btn);
@@ -1645,6 +1654,7 @@ html.touch-controls body {
 }
 .fdf-topbar.fdf-observer .fdf-frame,
 .fdf-topbar.fdf-observer .console-backing,
+.fdf-topbar.fdf-observer .console-cap,
 .fdf-topbar.fdf-observer .console-backing-top { visibility: hidden !important; }
 .fdf-topbar.fdf-observer .console-clock-bridge,
 .fdf-topbar.fdf-observer .console-clock-bridge * { visibility: visible !important; }
@@ -2446,6 +2456,10 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   text-align: left;
   pointer-events: none;
   z-index: 6;
+  /* The slab is read, not aimed at: it keeps its size when the console it hangs off is drawn
+     smaller ("HUD Scale"), growing back from the corner it is pinned by. */
+  transform: scale(calc(1 / var(--hud-scale, 1)));
+  transform-origin: 100% 100%;
 }
 /* With the real art: drop the placeholder outline and frame the slab with the gold nine-patch.
    It rides on a pseudo-element pulled `--tt-bg-inset` OUTSIDE the fill, because that is what
@@ -4335,6 +4349,8 @@ body.in-game .fdf-screen.fdf-ingame {
   pointer-events: none;
 }
 .console-backing { bottom: 0; }
+/* The bottom console's two end caps, up while "HUD Sidepanels" is off (ui/consoleCaps.ts). */
+.console-cap { position: absolute; background: center / 100% 100% no-repeat; pointer-events: none; }
 .console-backing-top { top: 0; }
 
 /* --- FDF SIMPLEBUTTON (the console's own buttons — the upper Quests/Menu/Allies/Chat bar).

@@ -37,6 +37,7 @@ import type { DataSource } from "../vfs/types";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
 import { type FdfLibrary } from "./fdf/library";
 import { UI_HEIGHT, UI_WIDTH } from "./fdf/layout";
+import { stageAspect } from "./stage";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { fitLine } from "./fdf/widgets";
 import { wc3ToHtml } from "./wc3Text";
@@ -44,6 +45,9 @@ import type { ResourceKind } from "./hud";
 import { isTopBarPiece, RESOURCE_KINDS, stockRect, type ResourceReadouts } from "../jass/index";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { decodeGameText } from "../vfs/gameText";
+import { blpToCanvas } from "../render/blputil";
+import { CAP_WIDTH, capRace, cutCap, type CapSide } from "./consoleCaps";
+import { HUD_SCALE_MIN, hudScale, hudSidePanels, onHudLayoutChange } from "./hudLayout";
 
 const CONSOLE_FDF = "UI\\FrameDef\\UI\\ConsoleUI.fdf";
 const UPPER_BAR_FDF = "UI\\FrameDef\\UI\\UpperButtonBar.fdf";
@@ -205,8 +209,10 @@ export class ConsoleUi {
     private skin: string,
     private actions: ConsoleUiActions,
   ) {
+    this.offLayout = onHudLayoutChange(() => this.placeBottom());
     void this.build();
   }
+  private readonly offLayout: () => void;
 
   /** The element the strip is drawn into, so the host can hang the clock in its gap. */
   element(): HTMLElement | null {
@@ -508,6 +514,7 @@ export class ConsoleUi {
   }
 
   dispose(): void {
+    this.offLayout();
     this.screen?.dispose();
     this.screen = null;
     // The host owns the clock object itself and tears it down with the match; this only
@@ -548,6 +555,8 @@ export class ConsoleUi {
         // that runs on EVERY build instead of only the first.
         onBuild: (built) => {
           this.backing(built);
+          this.caps(built);
+          this.placeBottom(built);
           this.paint(built);
           this.hoverZones(built);
           this.applyScriptResources(built);
@@ -649,11 +658,16 @@ export class ConsoleUi {
     // (0.8 + 2 × 0.256 = an aspect of 2.19 at 0.6 tall), so the same panels are laid again
     // further out, three more a side — wide enough for 32:9 and past it. Inside 16:9 they are
     // all outside the stage and clipped with it. The panel is a run of masonry, so the copies
-    // meet as more of the same wall.
+    // meet as more of the same wall. The bottom band can be drawn SMALLER ("HUD Scale",
+    // `placeBottom`), and then its panels have that much more to fill: as many as the smallest
+    // console needs on this stage.
     if (edge) {
       for (let k = 2; k <= 4; k++) {
         side(`${edge}5`, 0.032, 0, 0.125, "TOPLEFT", -0.256 * k);
         side(`${edge}6`, 0.032, 0, 0.125, "TOPRIGHT", 0.256 * k);
+      }
+      const reach = (UI_HEIGHT * stageAspect()) / 2 / (HUD_SCALE_MIN / 100) - UI_WIDTH / 2;
+      for (let k = 2; k <= Math.max(4, Math.ceil(reach / 0.256)); k++) {
         side(`${edge}5`, 0.176, 0.3125, 1, "BOTTOMLEFT", -0.256 * k);
         side(`${edge}6`, 0.176, 0.3125, 1, "BOTTOMRIGHT", 0.256 * k);
       }
@@ -724,4 +738,95 @@ export class ConsoleUi {
       root.prepend(el);
     }
   }
+
+  /**
+   * Hang the console's two END CAPS where its side panels meet it: what finishes it off with
+   * "HUD Sidepanels" unticked (ui/consoleCaps.ts, which is where their outlines are drawn). Cut
+   * from the very panels this console draws, once per console, and laid over their place;
+   * `placeBottom` shows them or the panels.
+   */
+  private caps(screen: FdfScreen): void {
+    const root = screen.frame("ConsoleUI");
+    if (!root) return;
+    this.capArt ??= this.cutCaps();
+    for (const side of ["left", "right"] as const) {
+      const art = this.capArt[side];
+      if (!art) continue;
+      const el = document.createElement("div");
+      el.className = "console-cap";
+      el.dataset.side = side;
+      el.style.width = `${(CAP_WIDTH / UI_WIDTH) * 100}%`;
+      el.style.height = `${(CONSOLE_BAND_H / UI_HEIGHT) * 100}%`;
+      el.style.left = side === "left" ? `${(-CAP_WIDTH / UI_WIDTH) * 100}%` : "100%";
+      el.style.bottom = "0";
+      el.style.backgroundImage = `url(${art})`;
+      root.append(el);
+    }
+  }
+  private capArt: Partial<Record<CapSide, string>> | null = null;
+
+  private cutCaps(): Partial<Record<CapSide, string>> {
+    const out: Partial<Record<CapSide, string>> = {};
+    const edge = this.sideTile();
+    const race = edge ? capRace(edge) : null;
+    if (!edge || !race) return out;
+    // Whether the panels are the game's or the ones we drew for an install from before 1.29, told
+    // by what `rootFrame` tells it by: such an install's console names no fifth tile.
+    const fdf = this.vfs.rawBytes(CONSOLE_FDF);
+    const remake = !!fdf && !decodeGameText(fdf).includes("ConsoleTexture05");
+    for (const [side, n] of [["left", 5], ["right", 6]] as const) {
+      const bytes = this.vfs.rawBytes(`${edge}${n}.blp`);
+      const panel = bytes ? blpToCanvas(bytes, { reviveDeadAlpha: true }) : null;
+      if (panel) out[side] = cutCap(panel, race, side, remake).toDataURL();
+    }
+    return out;
+  }
+
+  /**
+   * Lay the bottom band out at the player's "HUD Scale", and show its side panels or its end caps
+   * (ui/hudLayout.ts). Everything that stands in the band is shrunk toward the middle of the
+   * screen's bottom edge, which is where the HUD shrinks its half (`.hud-console` in style.css);
+   * the top strip is not touched.
+   *
+   * It moves the boxes the build made rather than scaling them with a CSS transform: a
+   * transformed tile is anti-aliased along its edges, and the console's four would show a hairline
+   * of map where they meet. Moved, each edge is snapped to a pixel by the browser as it is at full
+   * size. So a drag of the slider rebuilds nothing either.
+   */
+  private placeBottom(screen: FdfScreen | null = this.screen): void {
+    const root = screen?.frame("ConsoleUI");
+    if (!root) return;
+    const W = parseFloat(root.style.width), H = parseFloat(root.style.height);
+    if (!(W > 0 && H > 0)) return;
+    const s = hudScale();
+    const panels = hudSidePanels();
+    const capped = !!this.capArt?.left;
+    for (const el of root.children) {
+      if (!(el instanceof HTMLElement)) continue;
+      let r = this.bandRects.get(el);
+      if (!r) {
+        // As the build placed it. A frame's box is in pixels; ours (the backing, the caps) are
+        // percentages of the root, pinned to its bottom.
+        const px = (v: string, of: number): number => (v.endsWith("%") ? (parseFloat(v) / 100) * of : parseFloat(v));
+        const h = px(el.style.height, H);
+        const backing = el.classList.contains("console-backing");
+        const ours = backing || el.classList.contains("console-cap");
+        r = { left: backing ? 0 : px(el.style.left, W), top: ours ? H - h : px(el.style.top, H), w: backing ? W : px(el.style.width, W), h };
+        this.bandRects.set(el, r);
+      }
+      if (!(r.top >= H / 2)) continue; // the strip along the top (or a piece with no box)
+      el.style.left = `${W / 2 + (r.left - W / 2) * s}px`;
+      el.style.top = `${H + (r.top - H) * s}px`;
+      el.style.width = `${r.w * s}px`;
+      el.style.height = `${r.h * s}px`;
+      el.style.right = el.style.bottom = "auto";
+      const cap = el.classList.contains("console-cap");
+      const panel = !cap && (r.left + r.w <= 0.5 || r.left >= W - 0.5);
+      if (cap) el.style.display = panels ? "none" : "";
+      else if (panel) el.style.display = panels || !capped ? "" : "none";
+    }
+    if (screen === this.screen) this.applyScriptHides(); // measured, and what was away is back
+  }
+  /** Where the build put each piece of the bottom band, at full size. */
+  private readonly bandRects = new WeakMap<HTMLElement, { left: number; top: number; w: number; h: number }>();
 }

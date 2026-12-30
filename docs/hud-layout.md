@@ -1,0 +1,46 @@
+# HUD Sidepanels and HUD Scale
+
+Two rows on Options → Gameplay, on both the menu's panel and the in-match one. Both are
+**Reforged's** (its strings are `HUD_SIDEPANELS` and `HUD_SCALE`); 1.30.4 has neither. They are
+about the **bottom console alone**. The strip along the top (menu buttons, clock, resources) keeps
+its size and its side panels.
+
+- State: [`src/ui/hudLayout.ts`](../src/ui/hudLayout.ts) (`hudScale()`, `hudSidePanels()`,
+  `onHudLayoutChange`). It imports nothing from the FDF side, because `data/options.ts` reads it and
+  the headless tests build that. The slider's number is `ui/hudScaleRow.ts`.
+- Range: 50 to 100. Ours: Reforged's own is in no file we can read.
+
+## The two halves
+
+The console is drawn by two overlays that must shrink together, toward the middle of the screen's
+bottom edge.
+
+- **The art** (`ConsoleUi.placeBottom`) is MOVED: every box in the lower half is re-placed in pixels
+  from where the build put it. It is not a CSS transform, because a transformed tile is anti-aliased
+  along its edges and the console's four would show a hairline of map where they meet. A drag of the
+  slider therefore rebuilds nothing.
+- **The widgets** (`.hud-console-skinned`) take one `transform: scale(var(--hud-scale))`, so type in
+  pixels, `cqw` and canvases all come down by the same factor. Anything in there that is MEASURED in
+  layout pixels (`clientWidth`) and used outside it must be multiplied by `hudScale()`: the carried
+  item's icon is the one case. The command tooltip is scaled back up, since it is read, not aimed at.
+- What floats above the console (messages, chat, the error line, voice plates, the touch buttons)
+  comes down by `--console-drop`, zero for a watcher. A new area there takes `overConsole(v)`, not
+  `uiPx(v)`.
+- A smaller band leaves more to fill either side, so `rootFrame` lays as many copies of the side
+  panel as the smallest console needs on this stage.
+
+## The end caps
+
+With the panels away the 1.30.4 console stops dead at a straight line through the minimap's frame:
+its art was only ever drawn to run on. [`src/ui/consoleCaps.ts`](../src/ui/consoleCaps.ts) finishes
+it off. A cap is **an outline of ours, an SVG path, cut at runtime out of the player's own side
+panel**, and it ends where a piece of the art ends: the human merlon on its pilaster, the orc iron
+corner on its post, the undead ridge on a bone post, the night elf's ivied trunk. The cut is
+anti-aliased with a shaded rim, and the side that meets the console is untouched, so there is no
+seam. Nothing of Blizzard's is shipped, and nothing was taken from Reforged's art.
+
+- Paths are in the LEFT panel's texels (512 × 512; x = 512 meets the console, the band starts at
+  row 160). The right panels are the left ones mirrored with their tops lower, hence a path each.
+- `REMAKE` holds the outlines for OUR panels (`src/fallback/art/UI/Console/`), which an install from
+  before 1.29 wears and whose pieces stand elsewhere. Redraw a panel there and its path must follow.
+- A race that is none of the four (a whole-game mod's) has no outline, so it keeps its panels.

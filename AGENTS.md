@@ -815,6 +815,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   **one** of anybody else's — a group is a thing you have command of — which is also why a box
   over your army and an enemy's needs no rule to take only yours. With an order ARMED the pick prefers
   what that order may be aimed at (`aimPrefers`), so a caster never swallows his own click.
+- **HUD Sidepanels / HUD Scale:** read [`docs/hud-layout.md`](docs/hud-layout.md) before touching
+  [`src/ui/hudLayout.ts`](src/ui/hudLayout.ts), `ConsoleUi.placeBottom` or
+  [`src/ui/consoleCaps.ts`](src/ui/consoleCaps.ts). Both rows are about the BOTTOM console alone.
+  Its art is re-placed in pixels and its widgets take one CSS scale, so a size read in layout pixels
+  (`clientWidth`) inside the console is multiplied by `hudScale()` before it is used outside, and an
+  area that floats above it is placed with `overConsole`. The end caps are our own SVG outlines cut
+  at runtime out of the player's own side panels: no art is shipped.
 - **The match's cursor:** the armed reticle, the tinted hover hand and the `none` behind a DOM
   stand-in are worn by the ONE element under the pointer
   ([`src/ui/pointerCursor.ts`](src/ui/pointerCursor.ts)), never by a class on `<body>` with a

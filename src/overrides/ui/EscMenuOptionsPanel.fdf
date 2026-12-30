@@ -195,9 +195,9 @@ Frame "TEXT" "HeroStatusBarsLabel" INHERITS "EscMenuLabelTextTemplate" {
 // absent (ui/voiceOptions.ts hides the box), and once it is, it is the checkbox. Same frame names
 // as the glue panel's, so one OPTION_DEFS row binds on either screen.
 Frame "GLUECHECKBOX" "VoiceControlCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
-    // Under "Maximum Zoom:" (below) since that row arrived, back in the checkbox column (-0.005)
-    // and clear of the row's edit box, the tallest thing on it.
-    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, -0.005, -0.026,
+    // Under "HUD Scale:" (below) since that row arrived, back in the checkbox column (-0.005)
+    // and clear of the slider.
+    SetPoint TOPLEFT, "HudScaleLabel", BOTTOMLEFT, -0.005, -0.022,
 }
 
 Frame "TEXT" "VoiceControlLabel" INHERITS "EscMenuLabelTextTemplate" {
@@ -236,6 +236,41 @@ Frame "EDITBOX" "MaxZoomEditBox" INHERITS WITHCHILDREN "EscMenuEditBoxTemplate" 
     Width 0.06,
     Height 0.026,
     SetPoint LEFT, "MaxZoomSlider", RIGHT, 0.008, 0.0,
+}
+
+// "HUD Sidepanels" and "HUD Scale:" — the glue panel's two rows (see `OptionsMenu.fdf` and
+// src/ui/hudLayout.ts) on this panel's art, under the same frame names, between "Maximum Zoom:"
+// and Voice Control. The console stands under this very panel, so both are seen as they are used.
+Frame "GLUECHECKBOX" "HudSidepanelsCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, -0.005, -0.026,
+}
+
+Frame "TEXT" "HudSidepanelsLabel" INHERITS "EscMenuLabelTextTemplate" {
+    SetPoint LEFT, "HudSidepanelsCheckBox", RIGHT, 0.003, 0.0,
+    Width 0.195,
+    Height 0.024,
+    Text "HUD_SIDEPANELS",
+}
+
+Frame "TEXT" "HudScaleLabel" INHERITS "EscMenuInfoTextTemplate" {
+    SetPoint TOPLEFT, "HudSidepanelsCheckBox", BOTTOMLEFT, 0.005, -0.002,
+    Text "COLON_HUD_SCALE",
+}
+
+Frame "SLIDER" "HudScaleSlider" INHERITS WITHCHILDREN "EscMenuSliderTemplate" {
+    Width 0.16,
+    SetPoint TOPLEFT, "HudScaleLabel", BOTTOMLEFT, 0.00375, -0.0025,
+
+    SliderMinValue 50,
+    SliderMaxValue 100,
+    SliderInitialValue 100,
+    SliderStepSize 1,
+}
+
+Frame "TEXT" "HudScaleValue" INHERITS "EscMenuInfoTextTemplate" {
+    SetPoint LEFT, "HudScaleSlider", RIGHT, 0.01, 0.0,
+    Width 0.04,
+    Text "100",
 }
 
 // --- Sound panel -----------------------------------------------------------------------
