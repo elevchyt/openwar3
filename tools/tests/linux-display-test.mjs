@@ -1,6 +1,6 @@
 // Which launches start themselves again on X11 (electron/linuxDisplay.mjs): a Wayland session's,
-// once, and nobody else's.
-import { X11_ARG, wantsX11 } from "../../electron/linuxDisplay.mjs";
+// once, and nobody else's. And which program that second launch is.
+import { X11_ARG, restartProgram, wantsX11 } from "../../electron/linuxDisplay.mjs";
 
 let failed = 0;
 const ok = (name, cond) => {
@@ -30,6 +30,14 @@ ok("no XWayland", !ask({ env: { WAYLAND_DISPLAY: "wayland-1" } }));
 ok("a DISPLAY whose server is gone", !ask({ env: { DISPLAY: ":7" } }));
 ok("a DISPLAY on another machine", !ask({ env: { DISPLAY: "host:1" } }));
 ok("Windows and macOS", !ask({ platform: "win32" }) && !ask({ platform: "darwin" }));
+
+console.log("what is started again");
+const APPIMAGE = "/home/p/OpenWar3.AppImage";
+const program = (execPath, env = { APPIMAGE }) => restartProgram({ env, execPath });
+ok("an AppImage running from its own mount: the file", program("/tmp/.mount_OpenWaXyZ123/openwar3") === APPIMAGE);
+ok("…or from the runtime's temporary unpacking", program("/tmp/appimage_extracted_0a1b2c/openwar3") === APPIMAGE);
+ok("one NixOS's appimage-run unpacked: our own executable", program("/home/p/.cache/appimage-run/44d39b5d/openwar3") === "/home/p/.cache/appimage-run/44d39b5d/openwar3");
+ok("no AppImage: Electron's own relaunch", program("/opt/openwar3/openwar3", {}) === null);
 
 if (failed) {
   console.error(`\n${failed} failed`);

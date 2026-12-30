@@ -39,6 +39,13 @@ measured.
 - **An AppImage is started again by hand** (`relaunchWith` in `main.mjs`), never with
   `app.relaunch`: its helper runs from the AppImage's mount, which is gone when the old process
   is, so the game closed and never came back. Test any change here on a BUILT AppImage.
+- **On NixOS it is our own executable that is started** (`restartProgram`). `appimage-run` unpacks
+  the AppImage into `~/.cache/appimage-run/<hash>` and runs it in a bubblewrap sandbox, with
+  `APPIMAGE` still naming the packed file, which cannot mount itself in there. Up to 0.4.83 that
+  file was started all the same, so a Wayland launch printed "starting again on X11" and was gone.
+  To reproduce without NixOS: `--appimage-extract` a build, then run its `AppRun` under
+  `bwrap --dev-bind / / --die-with-parent` with `APPIMAGE` and `APPDIR` set, on an Xvfb with
+  `XDG_SESSION_TYPE=wayland` and `WAYLAND_DISPLAY` set.
 - **What Chromium chose** is the `ozone-platform` switch as the main script finds it: `wayland` or
   `x11`. Electron 18 (the i386 build) says nothing there and uses X11 anyway.
 - **It is left alone** when the command line already names a platform (the player's choice, and
