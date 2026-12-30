@@ -31,6 +31,8 @@ export interface MinimapDot {
   /** A HERO — drawn as `UI\Minimap\MiniMap-Hero.mdx` (war3skins `MinimapHero`) over the plain
    *  dots rather than as one of them. A fact about the unit, so it is set here with the dot. */
   hero?: boolean;
+  /** A STRUCTURE, whose square is twice a unit's (ui/hud.ts BUILDING_DOT). */
+  building?: boolean;
 }
 
 /** The slice of the world the minimap reads. Narrow on purpose, the same discipline as
@@ -89,7 +91,7 @@ export function minimapDots(world: MinimapWorld, vp: Viewpoint): MinimapDot[] {
     // the client's copy arrives already named Neutral Passive and is caught by the line above).
     if (u.critterGuise && !vp.seesFor(u.owner)) continue;
     if (isOffField(u) || u.hideOnMinimap) continue;
-    if (!hiddenFor(vp, u) || (u.owner === vp.player && vp.hasExplored(u))) out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero });
+    if (!hiddenFor(vp, u) || (u.owner === vp.player && vp.hasExplored(u))) out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero, building: !!u.building });
   }
   return out;
 }
@@ -109,6 +111,7 @@ export interface SnapshotDotUnit {
   vanished: boolean;
   hidden: boolean;
   hideOnMinimap?: boolean;
+  building?: unknown;
 }
 
 /**
@@ -129,7 +132,7 @@ export function dotsFromSnapshot(units: readonly SnapshotDotUnit[]): MinimapDot[
   for (const u of units) {
     if (u.neutralPassive) continue;
     if (isOffField(u) || u.hideOnMinimap) continue;
-    out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero });
+    out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero, building: !!u.building });
   }
   return out;
 }

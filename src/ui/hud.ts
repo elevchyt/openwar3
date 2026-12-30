@@ -841,7 +841,12 @@ export const SEAT_COLORS: readonly string[] = [
 // then scaled up into the console frame, so the client's fractions come out mushy.
 const CAMP_DOT = 0.045; // weak-camp diameter (× MinimapMiddleCampScale from level 10)
 const MAP_GLYPH = 0.065; // gold-mine / neutral-building glyph side
-const UNIT_DOT = 5; // unit dot, in dots-canvas pixels
+// A unit's square and a building's, read off the real client's own minimap (250 px a side, a
+// Peasant 4 of them and a Town Hall 8): unlike the markers above these are drawn at the client's
+// fractions, on a canvas with the screen's own pixels (`drawDots`). One size for both, 5 of 168,
+// made five Peasants beside a Town Hall read as six buildings.
+const UNIT_DOT = (4 / 250) * 168; // in the minimap's own units (MINIMAP_SIZE a side)
+const BUILDING_DOT = 2 * UNIT_DOT;
 // The hero marker (`MinimapHero`) is drawn at TWICE the size its model is authored at. OURS, the
 // developer's pick: at the model's own scale a hero's diamond is barely larger than a unit dot on
 // a canvas this small (see the note above on the client painting at native resolution), and a
@@ -3310,8 +3315,8 @@ export class GameHud {
     if (Math.abs(aspect - this.minimapAspect) < 1e-6) return;
     this.setMinimapAspect(aspect);
     if (this.dotsCanvas) {
-      this.dotsCanvas.width = this.fogCanvas.width = this.mmW;
-      this.dotsCanvas.height = this.fogCanvas.height = this.mmH;
+      this.fogCanvas.width = this.mmW;
+      this.fogCanvas.height = this.mmH;
     }
     this.fogImage = null; // sized mmW × mmH
     this.fogTurn = 0; // the resized veil canvas is blank: repaint it on the next redraw
@@ -3376,8 +3381,6 @@ export class GameHud {
     view.appendChild(this.marksCanvas);
     this.dotsCanvas = document.createElement("canvas");
     this.dotsCanvas.className = "hud-minimap-dots";
-    this.dotsCanvas.width = this.mmW;
-    this.dotsCanvas.height = this.mmH;
     view.appendChild(this.dotsCanvas);
 
     // The camera box (issue #112): a white hairline rectangle over the map picture marking the
@@ -5772,7 +5775,16 @@ export class GameHud {
 
   private drawDots(): void {
     const ctx = this.dotsCanvas.getContext("2d")!;
-    ctx.clearRect(0, 0, this.mmW, this.mmH);
+    // The squares are three or four screen pixels a side, so the canvas has the SCREEN's pixels:
+    // drawn at 168 across and stretched, a unit's was a blur between two sizes.
+    const k = Math.max(1, (this.minimapCssWidth * (window.devicePixelRatio || 1)) / this.mmW);
+    const cw = Math.round(this.mmW * k), ch = Math.round(this.mmH * k);
+    if (this.dotsCanvas.width !== cw || this.dotsCanvas.height !== ch) {
+      this.dotsCanvas.width = cw;
+      this.dotsCanvas.height = ch;
+    }
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, this.mmW + 1, this.mmH + 1);
     const [ox, oy, w, h] = this.driver.mapBounds();
     this.paintBlight();
     // A phone re-reads the veil on every third redraw (~3 Hz; vision itself moves at 10): the whole
@@ -5783,7 +5795,7 @@ export class GameHud {
     this.drawMapMarkers(ox, oy, w, h);
     // Unit dots last, so a creep's dot sits over whatever it is standing on. Neutral
     // passives are absent from dots() — a glyph, or nothing, marks those.
-    const d = UNIT_DOT / 2;
+    const unitPx = Math.max(2, Math.round(UNIT_DOT * k)), housePx = Math.max(3, Math.round(BUILDING_DOT * k));
     const heroModel = this.minimapModel("hero");
     const heroes: Array<{ x: number; y: number; colour: string }> = [];
     for (const dot of this.driver.dots()) {
@@ -5810,7 +5822,8 @@ export class GameHud {
         continue;
       }
       ctx.fillStyle = colour;
-      ctx.fillRect(p[0] - d, p[1] - d, UNIT_DOT, UNIT_DOT);
+      const px = dot.building ? housePx : unitPx; // whole pixels, on whole pixels: a hard-edged square
+      ctx.fillRect(Math.round(p[0] * k - px / 2) / k, Math.round(p[1] * k - px / 2) / k, px / k, px / k);
     }
     for (const hero of heroes) heroModel!.draw(ctx, hero.x, hero.y, MINIMAP_PX_PER_UNIT * HERO_MARKER_SCALE, "Stand", 0, 0, hero.colour);
     this.drawPings(ctx, ox, oy, w, h); // over everything: a ping is meant to be seen
