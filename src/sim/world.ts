@@ -1,5 +1,4 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
-import { NearIndex, TargetScan } from "./nearUnits";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
 import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
@@ -5561,28 +5560,6 @@ export class SimWorld {
    */
   private unitList: SimUnit[] = [];
   private unitListVersion = -1;
-  /** Who stands near whom, for the target searches — true only inside `tick`'s units pass
-   *  (sim/nearUnits.ts, which says why, and what every writer of a unit's position owes it). */
-  private near = new NearIndex<SimUnit>();
-  /** What a target search walks: the units that can be within `range` of `u` in the world's own
-   *  order (an array, lent — hand it to `scanDone`), or the whole world when the index is not
-   *  live. Either way the search's own distance test decides. */
-  private scanPool(u: SimUnit, range: number): Iterable<SimUnit> {
-    const near = this.near;
-    if (!near.live) return this.units.values();
-    const list = this.unitsInOrder();
-    if (near.filedFrom !== list) near.file(list); // a unit was made or removed during the pass
-    return near.near(u, range) ?? this.units.values();
-  }
-  /** Hands the pool back; under `TargetScan.verify`, the search's answer must be the whole
-   *  world's (`whole` is the same search over `this.units.values()`). */
-  private scanDone(pool: Iterable<SimUnit>, what: string, u: SimUnit, found: SimUnit | null, whole: SimUnit | null): SimUnit | null {
-    if (Array.isArray(pool)) this.near.done(pool);
-    if (TargetScan.verify && found !== whole) {
-      throw new Error(`target index: ${what} for unit ${u.id} (${u.typeId}) found ${found ? found.id : "nobody"}, the whole world gives ${whole ? whole.id : "nobody"}`);
-    }
-    return found;
-  }
   private unitsVersion = 0;
   /** upgradeBonuses' cache: owner → unit type → the sum, the research version it was taken at
    *  and the def it was taken from. */
@@ -8637,10 +8614,7 @@ export class SimWorld {
     const n = Math.max(w.footprint || footprintCells(w.radius), 1);
     const [cx, cy] = this.grid.footprintAnchor(w.x, w.y, n);
     const fit = this.grid.nearestFit(cx, cy, n) ?? this.grid.nearestWalkable(cx, cy);
-    if (fit) {
-      [w.x, w.y] = this.grid.footprintCenter(fit[0], fit[1], n);
-      this.near.moved(w);
-    }
+    if (fit) [w.x, w.y] = this.grid.footprintCenter(fit[0], fit[1], n);
     this.settle(w);
   }
 
@@ -8651,7 +8625,6 @@ export class SimWorld {
     this.unsettle(w); // stop blocking cells while invisible inside
     w.x = b.x;
     w.y = b.y;
-    this.near.moved(w);
     w.insideBuild = true;
     w.order = "idle";
     w.moving = false;
@@ -8684,10 +8657,7 @@ export class SimWorld {
     // (they differ by half a cell for an even footprint — see PathingGrid.footprintCenter).
     const [bcx, bcy] = this.grid.footprintAnchor(b.x, b.y, n);
     const fit = this.grid.nearestFit(bcx, bcy, n) ?? this.grid.nearestWalkable(bcx, bcy);
-    if (fit) {
-      [w.x, w.y] = this.grid.footprintCenter(fit[0], fit[1], n);
-      this.near.moved(w);
-    }
+    if (fit) [w.x, w.y] = this.grid.footprintCenter(fit[0], fit[1], n);
     w.order = "idle";
     w.moving = false;
     w.path = [];
@@ -9086,7 +9056,6 @@ export class SimWorld {
     passenger.noCollision = false;
     passenger.x = host.x;
     passenger.y = host.y;
-    this.near.moved(passenger);
     if (!host.garrison.includes(passenger.id)) host.garrison.push(passenger.id);
     this.recomputeStats(host); // switch the burrow's arrow attack on / rescale its cooldown
     this.noteLoad(passenger, host);
@@ -9137,7 +9106,6 @@ export class SimWorld {
     passenger.inBurrow = false;
     passenger.garrisonHost = 0;
     [passenger.x, passenger.y] = spot;
-    this.near.moved(passenger);
     passenger.order = "idle";
     passenger.moving = false;
     passenger.path = [];
@@ -9577,7 +9545,6 @@ export class SimWorld {
         if (!p) continue;
         p.x = u.x;
         p.y = u.y;
-        this.near.moved(p);
       }
     }
   }
@@ -10367,7 +10334,6 @@ export class SimWorld {
       this.unsettle(u);
       u.x = sx;
       u.y = sy;
-      this.near.moved(u);
       this.settle(u, false); // snap=false: the station IS the spot, not the nearest grid cell
       u.atNode = true;
       u.nodeRetries = 0;
@@ -11630,7 +11596,6 @@ export class SimWorld {
     // Down: a walker again from this instant, holding ground the way `spawn` gives it.
     u.flying = false;
     u.radius = def.collision || u.radius;
-    this.near.moved(u);
     u.footprint = u.baseSpeed > 0 && !u.noBody ? footprintCells(u.radius) : 0;
     u.altitudeShift = { to: 0, rate, wait: false };
     // …and it comes down somewhere a GROUND body can be. A Gargoyle that turns to stone over a
@@ -11838,7 +11803,6 @@ export class SimWorld {
       u.flying = true;
       u.footprint = 0;
       u.radius = this.unitReg?.get(u.typeId)?.collision || u.radius;
-      this.near.moved(u);
     }
     // A net's DRAG (netAltitude): the body is hauled along the ground toward the thrower on
     // the same clock as the fall. The unit is pinned, so nothing else moves it meanwhile.
@@ -11850,12 +11814,10 @@ export class SimWorld {
       if (!Number.isFinite(go) || d <= go) {
         u.x = a.drag.x;
         u.y = a.drag.y;
-        this.near.moved(u);
         a.drag = undefined;
       } else {
         u.x += (dx / d) * go;
         u.y += (dy / d) * go;
-        this.near.moved(u);
       }
     }
     const step = a.rate * dt;
@@ -13586,7 +13548,6 @@ export class SimWorld {
           if (free) {
             u.x = free[0];
             u.y = free[1];
-            this.near.moved(u);
             [ccx0, ccy0] = this.grid.footprintOrigin(u.x, u.y, n);
           }
         }
@@ -13614,7 +13575,6 @@ export class SimWorld {
       }
       u.x = sx;
       u.y = sy;
-      this.near.moved(u);
       this.grid.reserve(cx0, cy0, n);
       u.resX = cx0;
       u.resY = cy0;
@@ -13678,7 +13638,6 @@ export class SimWorld {
     if (spot) {
       u.x = u.prevX = spot[0];
       u.y = u.prevY = spot[1];
-      this.near.moved(u);
     }
     this.settle(u);
     return spot !== null;
@@ -13842,7 +13801,6 @@ export class SimWorld {
     }
     u.x = sx;
     u.y = sy;
-    this.near.moved(u);
     this.grid.reserve(cx0, cy0, n);
     u.resX = cx0;
     u.resY = cy0;
@@ -13963,7 +13921,6 @@ export class SimWorld {
     if (!this.claimsCells(u)) {
       u.x = nx;
       u.y = ny;
-      this.near.moved(u);
       return true;
     }
     const n = u.footprint;
@@ -13971,7 +13928,6 @@ export class SimWorld {
     if (u.hasClaim && cx0 === u.claimX && cy0 === u.claimY) {
       u.x = nx; // still inside the block we hold — free movement
       u.y = ny;
-      this.near.moved(u);
       return true;
     }
     if (!this.blockClaimable(u, cx0, cy0)) return false;
@@ -13982,7 +13938,6 @@ export class SimWorld {
     u.hasClaim = true;
     u.x = nx;
     u.y = ny;
-    this.near.moved(u);
     return true;
   }
 
@@ -16526,10 +16481,7 @@ export class SimWorld {
         this.unsettle(o);
         this.releaseClaim(o);
         const fit = this.grid.nearestFit(ax, ay, o.footprint, 24, undefined, domain) ?? this.grid.nearestWalkable(ax, ay);
-        if (fit) {
-          [o.x, o.y] = this.grid.footprintCenter(fit[0], fit[1], o.footprint);
-          this.near.moved(o);
-        }
+        if (fit) [o.x, o.y] = this.grid.footprintCenter(fit[0], fit[1], o.footprint);
       }
       if (o.moving) {
         const approach = o.chaseHX > 0 ? { hx: o.chaseHX, hy: o.chaseHY } : undefined;
@@ -16781,7 +16733,6 @@ export class SimWorld {
       mine.busy = false;
       mine.busyBy = 0;
       [u.x, u.y] = this.mineApproach(u, mine);
-      this.near.moved(u);
     }
   }
 
@@ -16823,10 +16774,7 @@ export class SimWorld {
     const n = Math.max(u.footprint || footprintCells(u.radius), 1);
     const [cx, cy] = this.grid.footprintAnchor(u.x, u.y, n);
     const fit = this.grid.nearestFit(cx, cy, n) ?? this.grid.nearestWalkable(cx, cy);
-    if (fit) {
-      [u.x, u.y] = this.grid.footprintCenter(fit[0], fit[1], n);
-      this.near.moved(u);
-    }
+    if (fit) [u.x, u.y] = this.grid.footprintCenter(fit[0], fit[1], n);
   }
 
   /** Route a QueuedOrder to the matching issue* method. Shared by immediate
@@ -18882,7 +18830,6 @@ export class SimWorld {
       if (site) {
         u.x = site.x;
         u.y = site.y;
-        this.near.moved(u);
       }
       // Planting. Stand still and LET GO of the walker's cells before asking whether the
       // building fits, in that order: an uprooted Ancient holds a mover's reservation (and,
@@ -18903,7 +18850,6 @@ export class SimWorld {
         if (!footprintBuildable(this.grid, fp, ax, ay)) {
           u.x = x0; // it stays a walker, so it stays where the walk left it
           u.y = y0;
-          this.near.moved(u);
           this.settle(u); // genuinely too tight — take the walker's cell back
           return false;
         }
@@ -18911,7 +18857,6 @@ export class SimWorld {
         // ends up aligned with everything else rather than half a cell off wherever it stopped.
         u.x = ax;
         u.y = ay;
-        this.near.moved(u);
         stampFootprint(this.grid, fp, ax, ay);
         u.pathStamp = { fp, x: ax, y: ay };
         u.rootedStamp = null;
@@ -18920,7 +18865,6 @@ export class SimWorld {
         if (!this.grid.footprintFits(cx, cy, n)) {
           u.x = x0;
           u.y = y0;
-          this.near.moved(u);
           this.settle(u);
           return false;
         }
@@ -19018,7 +18962,6 @@ export class SimWorld {
     if (u.morphT <= 0 || s.dur <= 0) {
       u.x = s.x1;
       u.y = s.y1;
-      this.near.moved(u);
       u.facing = u.builtFacing;
       u.desiredFacing = u.builtFacing;
       snapBody(u);
@@ -19028,7 +18971,6 @@ export class SimWorld {
     const k = Math.min(1, Math.max(0, 1 - u.morphT / s.dur)); // 0 → 1 across the transition
     u.x = s.x0 + (s.x1 - s.x0) * k;
     u.y = s.y0 + (s.y1 - s.y0) * k;
-    this.near.moved(u);
     // The short way round, like every other turn in the sim (turnToward) — but at the turn's
     // own pace rather than the settle's (ROOT_TURN_SPEEDUP), so the tree is square with the
     // base well before the clip ends instead of rotating all the way into the ground.
@@ -20221,7 +20163,6 @@ export class SimWorld {
       prey.prevY = prey.y;
       prey.x = u.x;
       prey.y = u.y;
-      this.near.moved(prey);
       // The DIGEST RATE is not on the Devour button: `Dev1` on `Adev`/`ACdv` is **"Max Creep
       // Level"** (enforced at the click, see TARGET_RULES), and the damage lives on the
       // HOLD that carries the prey — `Advc` "Cargo Hold (Devour)", whose `Dev2` is **"Damage
@@ -20245,10 +20186,7 @@ export class SimWorld {
     this.boardedFrom.delete(prey.id);
     const [cx, cy] = this.grid.worldToCell(kodo.x, kodo.y);
     const fit = this.grid.nearestWalkable(cx, cy, 6);
-    if (fit) {
-      [prey.x, prey.y] = this.grid.cellToWorld(fit[0], fit[1]);
-      this.near.moved(prey);
-    }
+    if (fit) [prey.x, prey.y] = this.grid.cellToWorld(fit[0], fit[1]);
     prey.order = "idle";
     prey.moving = false;
     prey.path = [];
@@ -22427,7 +22365,6 @@ export class SimWorld {
     this.releaseClaim(u);
     u.x = x;
     u.y = y;
-    this.near.moved(u);
     this.recomputeStats(u);
   }
 
@@ -24056,7 +23993,6 @@ export class SimWorld {
       this.removeUnit(b.id);
       a.x = still.x;
       a.y = still.y;
-      this.near.moved(a);
       this.morphUnit(a, c.into);
       this.shiftAltitude(a, undefined);
       a.hp = Math.max(1, a.maxHp * frac);
@@ -28312,7 +28248,6 @@ export class SimWorld {
     }
     u.x = x;
     u.y = y;
-    this.near.moved(u);
     u.prevX = x;
     u.prevY = y;
     u.path = [];
@@ -28616,7 +28551,6 @@ export class SimWorld {
     if (this.spotHolds(x, y, u.footprint, pathDomain(u))) {
       u.x = x;
       u.y = y;
-      this.near.moved(u);
       u.prevX = x;
       u.prevY = y;
       this.settle(u, false);
@@ -28684,7 +28618,6 @@ export class SimWorld {
     }
     u.x = x;
     u.y = y;
-    this.near.moved(u);
     u.prevX = x;
     u.prevY = y;
     u.path = [];
@@ -29477,16 +29410,9 @@ export class SimWorld {
   tick(dt: number): void {
     this.tickBegin(dt);
     simProfile.begin("sim.world.units");
-    // The target searches' index is true for exactly this loop (sim/nearUnits.ts).
-    if (TargetScan.indexed) this.near.file(this.unitsInOrder());
     for (const u of this.units.values()) {
       this.tickUnit(u, dt);
     }
-    if (TargetScan.verify && this.near.live && this.near.filedFrom === this.unitsInOrder()) {
-      const lost = this.near.misfiled();
-      if (lost) throw new Error(`target index: unit ${lost.id} (${lost.typeId}) was moved during the units pass and nothing told the index (near.moved)`);
-    }
-    this.near.drop();
     simProfile.end("sim.world.units");
     this.tickEnd(dt);
   }
@@ -31412,14 +31338,9 @@ export class SimWorld {
    * `distSkip` is the exact form of `gap >= bestGap`, without the square root — see there.
    */
   private nearestEnemy(u: SimUnit, range: number, needSight = false): SimUnit | null {
-    const pool = this.scanPool(u, range);
-    const found = this.nearestEnemyIn(pool, u, range, needSight);
-    return this.scanDone(pool, "nearestEnemy", u, found, TargetScan.verify ? this.nearestEnemyIn(this.units.values(), u, range, needSight) : found);
-  }
-  private nearestEnemyIn(pool: Iterable<SimUnit>, u: SimUnit, range: number, needSight: boolean): SimUnit | null {
     let best: SimUnit | null = null;
     let bestGap = range;
-    for (const t of pool) {
+    for (const t of this.units.values()) {
       if (t === u) continue;
       if (distSkip(u, t, bestGap)) continue;
       if (!this.engageable(u, t, needSight)) continue;
@@ -31458,32 +31379,16 @@ export class SimWorld {
    *  farther off still outranks a nearer Farm, so the skip is against the fixed `range` (the
    *  same shape, and for the same reason, as `bestCreepTarget`). */
   private attackMoveTarget(u: SimUnit, range: number): SimUnit | null {
-    const pool = this.scanPool(u, range);
-    const found = this.attackMoveTargetIn(pool, u, range);
-    return this.scanDone(pool, "attackMoveTarget", u, found, TargetScan.verify ? this.attackMoveTargetIn(this.units.values(), u, range) : found);
-  }
-  private attackMoveTargetIn(pool: Iterable<SimUnit>, u: SimUnit, range: number): SimUnit | null {
     let best: SimUnit | null = null;
     let bestTier = -1;
     let bestGap = Infinity;
-    for (const t of pool) {
+    for (const t of this.units.values()) {
       if (t === u) continue;
       if (distSkip(u, t, range, true)) continue; // still the cheapest question — see nearestEnemy
       const tier = this.attackMoveTier(t);
       if (tier < bestTier) continue; // outranked already; don't pay for the predicates
       if (t.magicSleep) continue; // an A-move walks past a sleeper — only an explicit attack wakes it (SimUnit.magicSleep)
       if (this.leftSleeping(u, t)) continue;
-      // A soldier plainly farther off than the one in hand is turned away BEFORE the predicates,
-      // which are the dear part (`engageable` was 14% of the sim in a 500-unit fight, most of it
-      // proving that bodies it would not have picked were hostile, hittable and in sight). Every
-      // clause is pure and they are ANDed, so this changes the work and never the answer: it
-      // turns away only what the gap test below would — squared, with a world unit of margin so
-      // no rounding of `Math.hypot` can make the two disagree.
-      if (tier === bestTier) {
-        const far = bestGap + u.radius + t.radius + 1;
-        const dx = t.x - u.x, dy = t.y - u.y;
-        if (far > 0 && dx * dx + dy * dy >= far * far) continue;
-      }
       if (!this.engageable(u, t, true)) continue;
       const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
       if (tier === bestTier && gap >= bestGap) continue;
@@ -31839,15 +31744,10 @@ export class SimWorld {
    * flyer that has stopped, or is attack-moving, is.
    */
   private bestCreepTarget(u: SimUnit, range: number, idle = false): SimUnit | null {
-    const pool = this.scanPool(u, range);
-    const found = this.bestCreepTargetIn(pool, u, range, idle);
-    return this.scanDone(pool, "bestCreepTarget", u, found, TargetScan.verify ? this.bestCreepTargetIn(this.units.values(), u, range, idle) : found);
-  }
-  private bestCreepTargetIn(pool: Iterable<SimUnit>, u: SimUnit, range: number, idle: boolean): SimUnit | null {
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
     const dz = u.weapon ? this.deadZone(u.weapon) : 0; // a creep catapult cannot shoot what is on top of it
-    for (const t of pool) {
+    for (const t of this.units.values()) {
       if (t === u) continue;
       // `gap > range` skips, so the bound is `range` itself and it never shrinks — the tier
       // ordering below means this scan cannot narrow as it goes. Same rule as `nearestEnemy`:
@@ -33697,7 +33597,6 @@ export class SimWorld {
           // toward the drop-off (forming the mine→hall line) whatever side it
           // entered from. `mine` is still a valid object even if just depleted.
           [u.x, u.y] = this.mineApproach(u, mine);
-          this.near.moved(u);
           // …and facing OUT, for the same reason: it walked in facing the rock, and what it
           // did about that in the dark is nobody's business. Left on its old heading it would
           // stand at the mouth turning round on every trip (the propulsion window).
@@ -33916,7 +33815,6 @@ export class SimWorld {
         u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x); // the heading it slipped in on
         u.x = tree.x;
         u.y = tree.y;
-        this.near.moved(u);
       }
     } else {
       u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x);
@@ -39998,11 +39896,6 @@ export class SimWorld {
    *  however much nearer the building stands — the bottom rung of `attackMoveTier`, which is the
    *  same question asked by an army on the march. */
   private acquireTarget(u: SimUnit, range: number, strikeOnly = false, airOnly = false): SimUnit | null {
-    const pool = this.scanPool(u, range);
-    const found = this.acquireTargetIn(pool, u, range, strikeOnly, airOnly);
-    return this.scanDone(pool, "acquireTarget", u, found, TargetScan.verify ? this.acquireTargetIn(this.units.values(), u, range, strikeOnly, airOnly) : found);
-  }
-  private acquireTargetIn(pool: Iterable<SimUnit>, u: SimUnit, range: number, strikeOnly: boolean, airOnly: boolean): SimUnit | null {
     if (u.swarm) return null; // a locust bites what its swarm hands it (tickLocustSwarms)
     // A Gargoyle on PRIORITIZE takes the nearest enemy FLYER in reach before anything on the
     // ground (prioritizesAir) — and whatever it would have taken anyway when there is none.
@@ -40018,7 +39911,7 @@ export class SimWorld {
     // not a target of its own choosing (deadZone). Read off the primary slot — `minRange` is
     // the unit's, and every slot of the siege four is a thrown one.
     const dz = u.weapon ? this.deadZone(u.weapon) : 0;
-    for (const t of pool) {
+    for (const t of this.units.values()) {
       if (t === u) continue;
       if (t.building && best) continue; // outranked already
       if (distSkip(u, t, t.building ? hallGap : bestGap)) continue; // the cheapest thing there is to know — see nearestEnemy
@@ -40084,11 +39977,6 @@ export class SimWorld {
    * switch re-targets it to whatever it can reach.
    */
   private acquireOrAssist(u: SimUnit, range: number, assistRange: number): SimUnit | null {
-    const pool = this.scanPool(u, Math.max(range, assistRange));
-    const found = this.acquireOrAssistIn(pool, u, range, assistRange);
-    return this.scanDone(pool, "acquireOrAssist", u, found, TargetScan.verify ? this.acquireOrAssistIn(this.units.values(), u, range, assistRange) : found);
-  }
-  private acquireOrAssistIn(pool: Iterable<SimUnit>, u: SimUnit, range: number, assistRange: number): SimUnit | null {
     if (u.swarm) return null; // a locust neither picks nor answers a fight (see both halves)
     if (this.prioritizesAir(u)) {
       const air = this.acquireTarget(u, range, false, true);
@@ -40101,7 +39989,7 @@ export class SimWorld {
     let assist: SimUnit | null = null;
     let assistGap = assistRange;
     const dz = u.weapon ? this.deadZone(u.weapon) : 0;
-    for (const t of pool) {
+    for (const t of this.units.values()) {
       if (t === u) continue;
       // --- the acquire half: acquireTarget's loop body, clause for clause ---
       if (
@@ -41567,10 +41455,10 @@ export class SimWorld {
    * thing that changes what the route is a route through. Bodies are not its problem —
    * repairs mend a route around those as it is walked.
    */
+  private sharedRoute: { cells: Array<[number, number]>; goal: [number, number]; domain: PathDomain; footprint: number; version: number } | null = null;
   /** Did the last ground `pathTo` come back SHORT — a best-effort route that does not arrive, with
    *  neither a shared route nor a detour taking it the rest of the way? (AttackMoveResume) */
   private planShort = false;
-  private sharedRoute: { cells: Array<[number, number]>; goal: [number, number]; domain: PathDomain; footprint: number; version: number } | null = null;
 
   /**
    * Did the cheap search fall short of somewhere we can prove is reachable, and may we pay
@@ -42802,7 +42690,6 @@ export class SimWorld {
       if (!this.footprintWalkableAt(u, u.x + px, u.y + py)) continue;
       u.x += px;
       u.y += py;
-      this.near.moved(u);
     }
   }
 

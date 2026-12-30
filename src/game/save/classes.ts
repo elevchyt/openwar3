@@ -82,7 +82,7 @@ export function registerSaveClasses(): void {
     // A phone's sliced step (`beginSlicedTick`): its work lists, the two grids it lays each step and
     // how it is paced. A save is taken between steps (MapViewerScene.finishSlicedStep), where they
     // hold nothing. What a dormant unit is OWED (`dormantOwed`) is state, and is saved.
-    "sliceUnits", "sliceAt", "sliceDoneObj", "sliceDoneStep", "near", "scanGrid", "scanIndex", "scanVersion", "scanMaxRadius",
+    "sliceUnits", "sliceAt", "sliceDoneObj", "sliceDoneStep", "scanGrid", "scanIndex", "scanVersion", "scanMaxRadius",
     "ownerCells", "nearHostile", "dormantStride", "stepMul"]);
   // `kernel` is the sim kernel's copy of the grid's layers (src/sim/kernel.ts) — a copy, not
   // state. A load writes the layers themselves, so the copy is marked stale and made again.

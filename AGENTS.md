@@ -182,11 +182,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `tools/tests/sim-kernel-path-test.cjs` compares them cell for cell. The kernel reads COPIES of
   the grid's layers that every writer in `PathingGrid` mirrors (`OW3_KERNEL=verify` throws on a
   writer that forgot), its bytes are checked in (`pnpm kernel:build`; CI rebuilds and compares),
-  and a machine without it runs the TypeScript and plays the same match. The TARGET SEARCHES
-  (`nearestEnemy`, `attackMoveTarget`, `acquireTarget`…) walk an index instead of the world
-  (`src/sim/nearUnits.ts`, TypeScript): it only names candidates, in the world's order, and is
-  true only inside `tick`'s units pass, so **a new writer of a unit's `x`/`y`/`radius` in
-  world.ts calls `this.near.moved(u)`** (`OW3_SCAN=verify` throws on one that forgot).
+  and a machine without it runs the TypeScript and plays the same match.
   An attack-move's RESUME toward its destination is capped and backed off behind a fight
   (`AttackMoveResume`, ours; both halves switchable): do not undo it without re-measuring the
   700-unit fight in docs/sim-kernel.md.
