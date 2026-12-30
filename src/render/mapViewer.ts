@@ -10745,7 +10745,7 @@ export class MapViewerScene {
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
       if (u.hp < u.maxHp && (u.building || u.mechanical || u.abilities.length)) this.collectBuildingFire(active, u);
-      if (u.building?.queue.length) this.collectTreeUpgradeFx(active, u);
+      if (u.building) this.collectTreeUpgradeFx(active, u);
       if (u.building) this.collectUpgradeArt(active, u, world);
       if (!u.buffs.length) continue;
       seen.clear();
@@ -10913,7 +10913,8 @@ export class MapViewerScene {
   }
 
   /**
-   * The art a Tree of Life wears while it grows into the next tree.
+   * The art of a Tree of Ages and a Tree of Eternity — what each grows into it with and then
+   * stands in, for as long as it is rooted.
    *
    *     [Atol]  Targetart     = …\TreeofLifeUpgradeTargetArt.mdl,
    *                             …\TreeofLifeUpgradeTargetArtHand.mdl, …\TreeofLifeUpgradeTargetArtHand.mdl
@@ -10924,25 +10925,37 @@ export class MapViewerScene {
    * Both models carry one Birth · Stand · Death set PER UPGRADE — "Birth Upgrade First" …
    * "Death Upgrade Second" beside a plain set nothing uses — and the qualifier is the TARGET
    * tree's own `Animprops` (`[etoa] Animprops=Upgrade,First`, `[etoe] Upgrade,Second`), so the
-   * set is read off the type being grown into rather than typed in here. It rides the ordinary
-   * persistent-FX pool, whose three acts are exactly the upgrade's: Birth as it starts, Stand
-   * looped while the job is at the head of the queue, and Death the frame it is not — finished
-   * or cancelled alike (dropBuffFx keeps the anim, so the Death is the same upgrade's). The
-   * tree's own body is held still underneath (RtsController.upgradePose).
+   * set is read off the type being grown into rather than typed in here.
+   *
+   * It is worn for GOOD, not for the length of the upgrade, and the two models' clocks say so.
+   * The art's three acts sit on the very frames of the tree's own: "Birth Upgrade First" is
+   * 9000–12333 beside "stand birth alternate WORK upgrade first second" (growing), "Stand
+   * Upgrade First" 15000–16667 beside "Stand Alternate Upgrade First Second" (the grown tree,
+   * rooted) and "Death Upgrade First" 18333–20333 beside "Morph Alternate" (pulling its roots
+   * up, the same burst from both hands). It is also why the plain set exists, every emitter in
+   * it shut: that is what a Tree of Life wears. So a finished Tree of Ages keeps its blue-green
+   * lights and a Tree of Eternity its gold ones, where ours put them out as the upgrade ended.
+   *
+   * It rides the ordinary persistent-FX pool: Birth as the upgrade starts, Stand from there on
+   * (the key names the TIER, so finishing changes nothing), Death on a cancel or an uproot
+   * (dropBuffFx keeps the anim, so the Death is the same tier's). The tree's own body is held
+   * still underneath while it grows (RtsController.upgradePose).
    */
   private collectTreeUpgradeFx(active: Set<string>, u: SimUnit): void {
     const world = this.rts?.simWorld;
     if (!world) return;
     {
+      if (u.hp <= 0 || u.uprooted) return;
       const job = u.building?.queue[0];
-      if (u.hp <= 0 || job?.kind !== "upgrade") return;
+      const tier = job?.kind === "upgrade" ? job.unitId : u.typeId;
+      const anim = (this.registry.get(tier)?.animProps ?? []).join(" ");
+      if (!anim) return; // a Tree of Life: the plain set, which draws nothing
       // The TYPE's `abilList`: a row with no behaviour is never seated on the sim unit.
       const abil = this.registry.get(u.typeId)?.abilities.find((id) => this.abilities.get(id)?.code === TREE_UPGRADE_ABILITY);
       const def = abil ? this.abilities.get(abil) : undefined;
       if (!def?.targetArts.length) return;
-      const anim = (this.registry.get(job.unitId)?.animProps ?? []).join(" ");
       def.targetArts.forEach((path, i) =>
-        this.trackBuffFx(active, `tolup|${u.id}|${job.unitId}|${i}`, { path, attach: def.targetAttaches?.[i] ?? [], anim }, u.id),
+        this.trackBuffFx(active, `tolup|${u.id}|${tier}|${i}`, { path, attach: def.targetAttaches?.[i] ?? [], anim }, u.id),
       );
     }
   }

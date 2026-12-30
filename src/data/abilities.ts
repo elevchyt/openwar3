@@ -672,8 +672,8 @@ export function aoeCursorRadius(def: AbilityDef, level: AbilityLevel | undefined
 }
 
 /** `[Atol]` — "tree of life upgrade ability" (Units\NightElfAbilityFunc.txt). It has no button
- *  and no data worth the name: it exists to say what a Tree of Life WEARS while it grows into
- *  the next tree — three `Targetart` models, one on the origin and one in each hand. All three
+ *  and no data worth the name: it exists to say what a Tree of Ages and a Tree of Eternity WEAR
+ *  from the start of the upgrade on (MapViewerScene.collectTreeUpgradeFx) — three `Targetart` models, one on the origin and one in each hand. All three
  *  trees carry it (UnitAbilities.slk). Asked by its code, so a map's clone counts. */
 export const TREE_UPGRADE_ABILITY = "Atol";
 
