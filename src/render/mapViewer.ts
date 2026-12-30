@@ -12585,6 +12585,7 @@ export class MapViewerScene {
     const map = this.viewer.map;
     for (const p of this.rts?.drainTreePulses() ?? []) {
       const inst = map ? this.nearestDoodad(p.x, p.y, map.doodads) : null;
+      if (inst) this.widgetBase(inst as unknown as HideableWidget["instance"]); // its own colour, before the yellow
       if (inst) this.treePulses.push({ inst, t: MapViewerScene.TREE_PULSE });
     }
     for (let i = this.treePulses.length - 1; i >= 0; i--) {
@@ -12594,12 +12595,10 @@ export class MapViewerScene {
       const on = tp.t > 0 && tp.t % 0.35 > 0.14;
       // OVER-BRIGHT, fully-saturated yellow when on (heavy red so a green canopy
       // reads as yellow; zero blue; RGB >1 glows).
-      tp.inst.setVertexColor(on ? [3.2, 1.5, 0, 1] : [1, 1, 1, 1]);
+      if (on) tp.inst.setVertexColor([3.2, 1.5, 0, 1]);
+      else this.wearFogTint(tp.inst as unknown as HideableWidget["instance"]);
       this.fogRecheck.add(tp.inst); // the fog pass must look at it again (see fogRecheck)
-      if (tp.t <= 0) {
-        tp.inst.setVertexColor([1, 1, 1, 1]); // restore
-        this.treePulses.splice(i, 1);
-      }
+      if (tp.t <= 0) this.treePulses.splice(i, 1);
     }
   }
 
@@ -13673,8 +13672,9 @@ export class MapViewerScene {
 
   // Tree doodads currently glowing green under an armed tree-destroying AoE. Painted
   // green every frame while armed (so the highlight tracks the cursor) and skipped by
-  // fogWidgets so its 10Hz fog pass doesn't fight the tint; a tree that leaves the set
-  // is no longer skipped, so fogWidgets restores it on its next pass.
+  // fogWidgets so its 10Hz fog pass doesn't fight the tint. A tree that leaves the set is put
+  // back on the spot (wearFogTint): handed to the fog pass it FADED out of the green, slowest in
+  // the dark, and a sweep of the cursor left a trail of lit trees behind it.
   private aoeTreeInsts = new Set<object>();
   private updateAoeTreeHighlight(points: Array<{ x: number; y: number }>): void {
     const map = this.viewer.map;
@@ -13684,12 +13684,36 @@ export class MapViewerScene {
         const inst = this.nearestDoodad(p.x, p.y, map.doodads);
         if (inst) {
           next.add(inst as object);
+          this.widgetBase(inst as unknown as HideableWidget["instance"]); // its own colour, before the green
           inst.setVertexColor(AOE_TREE_TINT);
           this.fogRecheck.add(inst as object); // the fog pass must look at it again (see fogRecheck)
         }
       }
     }
+    for (const inst of this.aoeTreeInsts) if (!next.has(inst)) this.wearFogTint(inst as HideableWidget["instance"]);
     this.aoeTreeInsts = next;
+  }
+
+  /** Put a doodad straight into the colour the fog has it in, with no fade: for one that has just
+   *  been wearing somebody else's (a spell's green, a harvest blink). */
+  private wearFogTint(inst: HideableWidget["instance"]): void {
+    this.fogRecheck.add(inst); // the fog pass has the last word, and a hidden one is still its to hide
+    this.widgetFades.delete(inst);
+    const loc = inst.localLocation;
+    const vision = this.rts?.getVision();
+    const lit = !vision || !loc || vision.bestStateAt(loc[0], loc[1], this.doodadFogRadius(loc[0], loc[1])) === FogState.Visible;
+    const t = lit ? MapViewerScene.FOG_LIT_TINT : MapViewerScene.FOG_EXPLORED_TINT;
+    const base = this.widgetBase(inst);
+    const s = this.tintScratch;
+    for (let k = 0; k < 3; k++) s[k] = base[k] * t[k];
+    s[3] = base[3];
+    inst.setVertexColor?.(s);
+  }
+
+  /** The half-extent a placed prop is lit by (see fogWidgets): a tree's blocker, else its body. */
+  private doodadFogRadius(x: number, y: number): number {
+    const key = fogKey(x, y);
+    return this.treeFogRadius.get(key) ?? this.propFogRadius.get(key) ?? 0;
   }
 
   private armedAbilityArea(code: string): number {
@@ -22926,10 +22950,7 @@ export class MapViewerScene {
     // front-line tree as explored-grey (#43). Props with no footprint use their cell.
     // A tree's own blocker radius first (it is the number that also shadows the ground
     // behind it), then the prop's body — see propFogRadius for why a bridge needs one.
-    const fogRadius = (x: number, y: number): number => {
-      const key = fogKey(x, y);
-      return this.treeFogRadius.get(key) ?? this.propFogRadius.get(key) ?? 0;
-    };
+    const fogRadius = (x: number, y: number): number => this.doodadFogRadius(x, y);
     /** Put `state`'s tint on `inst`. False = it was not this pass's to tint (something else
      *  owns its colour this frame, or it has no location yet) — the doodad table then keeps
      *  asking. */
