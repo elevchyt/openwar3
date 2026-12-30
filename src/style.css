@@ -3099,6 +3099,9 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
   gap: var(--sel-gap, 3px);
   padding: 2px;
   align-content: start;
+  /* Each icon ends with its OWN bars. Stretched to its row, an Archer beside a Demon Hunter was as
+     tall as he is, and the glow round her read as an empty mana bar under a unit that has none. */
+  align-items: start;
 }
 /* One icon: the art, then the HP bar, then the mana bar — stacked UNDER the picture rather
    than drawn over it, which is where WC3 puts them. */
