@@ -174,13 +174,14 @@ Frame "DIALOG" "ModsImportDialog" {
         FontJustificationH JUSTIFYLEFT,
     }
     Frame "EDITBOX" "ModsImportLink" INHERITS WITHCHILDREN "StandardEditBoxTemplate" {
+        // The template's own height, as the Multiplayer screen's name box has it. The border's corners
+        // are 0.032 each: in a lower box the two of a side are drawn over each other.
         Width 0.29,
-        Height 0.034,
         SetPoint TOPLEFT, "ModsImportLinkLabel", BOTTOMLEFT, 0.0, -0.004,
     }
     Frame "GLUETEXTBUTTON" "ModsImportGet" INHERITS WITHCHILDREN "StandardBorderedButtonTemplate" {
         Width 0.126,
-        Height 0.03,
+        Height 0.032,
         SetPoint LEFT, "ModsImportLink", RIGHT, 0.004, 0.0,
         ButtonText "ModsImportGetText",
         Frame "TEXT" "ModsImportGetText" INHERITS "StandardButtonTextTemplate" {
