@@ -466,6 +466,7 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
         rec.heldBy = c.heldBy ?? 0; // loaded/dropped is host state, like `raised`
         rec.eatenBy = c.eatenBy ?? 0; // …and so is being eaten
         rec.fallingLeft = c.fallingLeft ?? 0; // …and so is still falling
+        rec.grave = c.grave; // …and so is a Graveyard's hold on its body
         rec.x = c.x;
         rec.y = c.y; // …and a dropped body lands somewhere new
       } else {

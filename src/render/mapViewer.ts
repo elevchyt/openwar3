@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, graveSpot, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -9816,8 +9816,10 @@ export class MapViewerScene {
     if (!model || !this.viewer.map || !world?.corpses.has(corpseId) || epoch !== this.loadEpoch) return; // gone while it streamed in
     const instance = model.addInstance();
     instance.setScene(map.worldScene);
-    const owner = world.corpses.get(corpseId)?.owner ?? -1;
-    instance.setTeamColor(this.rts.unitColor(owner));
+    // A Graveyard's bodies are nobody's: on the original's screen their armbands are the neutral
+    // black beside a building in its owner's colour.
+    const body = world.corpses.get(corpseId);
+    instance.setTeamColor(this.rts.unitColor(body?.grave ? -1 : body?.owner ?? -1));
     if (def.modelScale && def.modelScale !== 1) instance.setUniformScale(def.modelScale); // the type's own scale, as a live body wears it (Entry.baseScale)
     const anims = buildAnimSet(instance.model.sequences, animPropsFor(def, false));
     if (!this.rts.adoptCorpseBody(corpseId, instance, anims, x, y, facing)) {
@@ -9825,6 +9827,88 @@ export class MapViewerScene {
       return;
     }
     instance.show();
+  }
+
+  /** The gravestones of every Graveyard on screen, by the building's sim id (syncGravestones). */
+  private readonly gravestones = new Map<number, { stones: SpawnInstance[]; shown: boolean; bright: number }>();
+  /** Which unit types raise gravestones: the Create Corpse row a type carries, null for none. */
+  private readonly graveRows = new Map<string, AbilityDef | null>();
+
+  /**
+   * The Graveyard's five GRAVESTONES (`[Agyd] Specialart`, GraveMarker.mdx: a Birth, a looping
+   * Stand and a Death). "The Graveyard possesses five gravestones which are initially empty"
+   * (Warcraft Wiki, "Graveyard (Warcraft III)"), so they rise the moment the building is finished,
+   * bodies or none, and sink with it. `DataB` "Radius of Gravestones" out, on graveSpot's pentagon.
+   *
+   * Set up off the BUILDING, not off an effect the sim sends: a client that first sees a Graveyard
+   * long after it was built, a loaded game and a replay's keyframe all have it standing there, and
+   * none of them would ever have heard the one-shot.
+   */
+  private syncGravestones(world: SimWorld): void {
+    for (const u of world.units.values()) {
+      if (!u.building) continue;
+      let row = this.graveRows.get(u.typeId);
+      if (row === undefined) {
+        const id = this.registry.get(u.typeId)?.abilities.find((a) => this.abilities.get(a)?.code === "Agyd");
+        row = (id && this.abilities.get(id)) || null;
+        this.graveRows.set(u.typeId, row);
+      }
+      if (!row?.specialArt || u.hp <= 0) continue;
+      const look = this.rts!.buildingLook(u.id);
+      if (!look) continue;
+      let set = this.gravestones.get(u.id);
+      if (!set) {
+        // One only remembered says nothing about whether it was ever finished, so it waits.
+        if (look.hidden || look.remembered || u.building.constructionLeft > 0) continue;
+        set = { stones: [], shown: true, bright: 1 };
+        this.gravestones.set(u.id, set);
+        const data = row.levelData[0]?.data ?? [];
+        const graves = Math.max(1, Math.round(data[0] || 5));
+        for (let i = 0; i < graves; i++) void this.raiseGravestone(u.id, set, row.specialArt, graveSpot(u.x, u.y, data[1] || 200, i, graves));
+      }
+      if (set.shown === !look.hidden && set.bright === look.bright) continue;
+      set.shown = !look.hidden;
+      set.bright = look.bright;
+      for (const inst of set.stones) this.lookGravestone(inst, set);
+    }
+    for (const [id, set] of this.gravestones) {
+      if ((world.units.get(id)?.hp ?? 0) > 0) continue;
+      this.gravestones.delete(id);
+      for (const inst of set.stones) {
+        const bi = this.effectBirthing.findIndex((b) => b.inst === inst);
+        if (bi >= 0) this.effectBirthing.splice(bi, 1);
+        this.fadeOutFx(inst);
+      }
+    }
+  }
+
+  private async raiseGravestone(yard: number, set: { stones: SpawnInstance[]; shown: boolean; bright: number }, path: string, at: { x: number; y: number }): Promise<void> {
+    let model = this.effectModels.get(path);
+    if (model === undefined) {
+      model = ((await this.viewer.load(path, this.solver)) as SpawnModel | undefined) ?? null;
+      this.effectModels.set(path, model);
+    }
+    if (!model || !this.viewer.map || this.gravestones.get(yard) !== set) return; // it fell, or the match ended, while this loaded
+    const inst = model.addInstance();
+    inst.setScene(this.viewer.map.worldScene);
+    this.loc3[0] = at.x;
+    this.loc3[1] = at.y;
+    this.loc3[2] = this.rts!.floorAt(at.x, at.y);
+    inst.setLocation(this.loc3);
+    const birth = this.effectSequence(inst);
+    inst.setSequence(birth);
+    inst.setSequenceLoopMode(0);
+    const standIdx = this.seqIndex(inst, /^stand/i);
+    const iv = inst.model?.sequences?.[birth]?.interval;
+    if (standIdx >= 0 && iv) this.effectBirthing.push({ inst, standIdx, birthEnd: iv[1] });
+    set.stones.push(inst);
+    this.lookGravestone(inst, set);
+  }
+
+  private lookGravestone(inst: SpawnInstance, set: { shown: boolean; bright: number }): void {
+    inst.setVertexColor([set.bright, set.bright, set.bright, 1]);
+    if (set.shown) inst.show();
+    else inst.hide();
   }
 
   /** Spawn the ground model for a dropped item (its own .mdx, its Birth clip and then
@@ -21836,6 +21920,7 @@ export class MapViewerScene {
           void this.spawnCorpseBody(c.id, c.unitId, c.x, c.y, c.facing);
         }
         if (this.corpseBodies.size) for (const id of this.corpseBodies) if (!world.corpses.has(id)) this.corpseBodies.delete(id);
+        this.syncGravestones(world);
         // A PowerUp was consumed: play the ability's own effect model on the unit that took
         // it, and sound it. The sound is the model's business first — a tome names no
         // Effectsound at all and carries an SND…AITM event inside AI?mTarget.mdx that
@@ -22344,6 +22429,9 @@ export class MapViewerScene {
     for (const e of this.effects) e.inst.detach();
     this.effects = [];
     this.endedFx.clear();
+    for (const g of this.gravestones.values()) for (const inst of g.stones) inst.detach();
+    this.gravestones.clear();
+    this.graveRows.clear(); // the next map may give a building a Create Corpse row of its own
     this.effectBirthing = [];
     this.effectModels.clear();
     this.lightning?.clear(); // bolts hold unit ids the next match will reuse

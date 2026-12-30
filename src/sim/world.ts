@@ -952,8 +952,20 @@ export interface SimCorpse {
   foodFree?: boolean;
   /** The unit that fell carried Locust, so no area search lists its body either. */
   locust?: boolean;
+  /** The Graveyard this body was laid by, and at which of its gravestones (tickGraveyards). It
+   *  does not decay while that building stands; one taken off its spot has left it for good. */
+  grave?: { yard: number; slot: number };
   /** Laid by a script (`CreateCorpse`): a unit to that script, though none ever stood here. */
   laid?: boolean;
+}
+
+/** Which way every body a Graveyard lays is turned: all five lie alike on the original's screen. */
+const GRAVE_FACING = 0;
+/** Where a Graveyard's `slot`-th gravestone (or the body beside it, by `radius`) goes: evenly
+ *  spaced round the building with the first due north, as the original sets its five out. */
+export function graveSpot(x: number, y: number, radius: number, slot: number, graves: number): { x: number; y: number } {
+  const a = Math.PI / 2 + (slot / graves) * Math.PI * 2;
+  return { x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius };
 }
 
 /** The unit ids of the bodies a script laid: clear of every real unit's and of the gold mines'
@@ -10372,30 +10384,34 @@ export class SimWorld {
 
 
   /**
-   * The Graveyard's hidden CREATE CORPSE (`Agyd`): every `Cool1` = 15 seconds it lays a
-   * fresh Ghoul body on the ground beside itself, and keeps doing so until `DataA` = 5 of
-   * them lie within `DataC` = 250 units — the corpses a Necromancer's Raise Dead and a
-   * Ghoul's Cannibalize feed on when the field has not provided any. All of it is the
+   * The Graveyard's hidden CREATE CORPSE (`Agyd`): every `Cool1` = 15 seconds a Ghoul's body lies
+   * at the next of its five gravestones that has none — the corpses a Necromancer's Raise Dead
+   * and a Ghoul's Cannibalize feed on when the field has not provided any. The numbers are the
    * row's own (`Units\AbilityData.slk` + the editor's names for the columns, read out of
    * `UI\WorldEditStrings.txt`):
    *
    *     Cool1  15     the pulse
    *     DataA  5      "Maximum Number of Corpses"
-   *     DataB  200    "Radius of Gravestones"  — how far out the `SpecialArt` gravestone
-   *                   (`…\Graveyard\GraveMarker.mdl`) is set down
-   *     DataC  250    "Radius of Corpses"      — how far out a body may lie, and the circle
-   *                   the count is taken over
+   *     DataB  200    "Radius of Gravestones"  — how far out the `SpecialArt` gravestones
+   *                   (`…\Graveyard\GraveMarker.mdl`) stand
+   *     DataC  250    "Radius of Corpses"      — how far out the bodies lie
    *     UnitID ugho   "Corpse Unit Type"       — a Ghoul, which is why they raise as skeletons
    *                   and never as the units that died
    *
    * `UnitAbilities.slk` puts it on `ugrv` beside Blight Growth and the lumber return, hidden
    * (the row's Tip/Ubertip/Hotkey are commented out in UndeadAbilityStrings.txt), so there is
    * no button and nothing to press: it runs the moment the building stands. A site still
-   * going up has no clock (raising); the counted bodies are the owner's own, lying free —
-   * one carried off in a Meat Wagon or spent by a spell no longer fills the quota, which is
-   * what makes it a SUPPLY rather than a pile. Where a body lands is a cell the ground
-   * admits, past the building's own hull and inside the radius, at an angle from the sim's
-   * rng — so every peer lays the same corpse on the same tile.
+   * going up has no clock (raising).
+   *
+   * What no column says is the Warcraft Wiki's (warcraft.wiki.gg, "Graveyard (Warcraft III)"):
+   * the building "possesses five gravestones which are initially empty", a body comes "until all
+   * gravestones are occupied", and the bodies "will not decay while the Graveyard is intact"
+   * (SimCorpse.grave, tickCorpses). WHERE they stand is read off the original's screen: a regular
+   * pentagon with one point due north, each body on its stone's own bearing (graveSpot), all five
+   * lying the same way round. A body raised, eaten or carried off frees its stone.
+   *
+   * The stones are not here: they are the picture of a standing Graveyard and nothing asks where
+   * they are, so the renderer sets them up off the building (MapViewerScene.syncGravestones).
    */
   private tickGraveyards(dt: number): void {
     if (!this.abilities) return;
@@ -10403,9 +10419,8 @@ export class SimWorld {
       if (u.hp <= 0 || !u.building || this.raising(u)) continue;
       const ab = u.abilities.find((a) => a.code === "Agyd" && a.level >= 1 && this.unitMeets(u, a.id));
       if (!ab) continue;
-      const def = this.abilityDefOf(ab);
-      const lvl = def?.levelData[0];
-      if (!def || !lvl) continue;
+      const lvl = this.abilityDefOf(ab)?.levelData[0];
+      if (!lvl) continue;
       // A clock at exactly 0 has not been STARTED: the first body comes a full pulse after the
       // building stands, not with its last brick — a fresh Graveyard's yard is empty for 15 s.
       if (u.corpseT === 0) {
@@ -10415,35 +10430,22 @@ export class SimWorld {
       u.corpseT -= dt;
       if (u.corpseT > 0) continue;
       u.corpseT = lvl.cooldown || 15;
-      const unitId = lvl.summon || "ugho";
-      const max = this.dataOf(lvl, 0, 5);
-      const stoneRadius = this.dataOf(lvl, 1, 200);
-      const radius = this.dataOf(lvl, 2, 250);
-      let lying = 0;
-      for (const c of this.corpses.values()) {
-        if (c.owner !== u.owner || c.raised || c.heldBy) continue;
-        if (Math.hypot(c.x - u.x, c.y - u.y) <= radius) lying++;
-      }
-      if (lying >= max) continue;
-      // Past the hull (a building's `radius` is its shove hull, inside its stamp — a cell of
-      // slack clears the stamp's edge) and no further than the row allows.
-      const inner = Math.min(u.radius + PATHING_CELL, radius);
-      const angle = this.rng() * Math.PI * 2;
-      const dist = inner + this.rng() * Math.max(0, radius - inner);
-      let x = u.x + Math.cos(angle) * dist;
-      let y = u.y + Math.sin(angle) * dist;
+      const graves = Math.max(1, Math.round(this.dataOf(lvl, 0, 5)));
+      const taken = new Set<number>();
+      for (const c of this.corpses.values()) if (c.grave?.yard === u.id && !c.raised && !c.heldBy) taken.add(c.grave.slot);
+      let slot = 0;
+      while (taken.has(slot)) slot++;
+      if (slot >= graves) continue; // every stone has its body: the clock simply comes round again
+      let { x, y } = graveSpot(u.x, u.y, this.dataOf(lvl, 2, 250), slot, graves);
       if (this.grid) {
         const [cx, cy] = this.grid.worldToCell(x, y);
-        const cell = this.grid.walkable(cx, cy) ? [cx, cy] as [number, number] : this.grid.nearestWalkable(cx, cy, 6);
-        if (!cell) continue; // nothing to lie on within reach this pulse — the clock simply comes round again
-        [x, y] = this.grid.cellToWorld(cell[0], cell[1]);
+        if (!this.grid.walkable(cx, cy)) {
+          const cell = this.grid.nearestWalkable(cx, cy, 6);
+          if (!cell) continue; // nothing to lie on within reach this pulse
+          [x, y] = this.grid.cellToWorld(cell[0], cell[1]);
+        }
       }
-      this.spawnCorpseOf(unitId, x, y, u.owner);
-      // …and the gravestone, set down within its own (smaller) radius on the same bearing.
-      if (def.specialArt) {
-        const sd = Math.min(dist, stoneRadius);
-        this.spellEffects.push({ art: def.specialArt, x: u.x + Math.cos(angle) * sd, y: u.y + Math.sin(angle) * sd, targetId: 0, z: 0, life: 0 });
-      }
+      this.spawnCorpseOf(lvl.summon || "ugho", x, y, u.owner, 0, GRAVE_FACING, { yard: u.id, slot });
     }
   }
 
@@ -27322,6 +27324,13 @@ export class SimWorld {
           this.decayEvents.push({ id: c.deadId, typeId: c.unitId, owner, x: c.x, y: c.y, facing: c.facing });
         }
       }
+      // A Graveyard's own "will not decay while the Graveyard is intact" (tickGraveyards). Its
+      // clock has not run at all until then, so the building's fall starts the rot from fresh.
+      if (c.grave) {
+        const yard = this.units.get(c.grave.yard);
+        if (yard && yard.hp > 0 && !c.heldBy) continue;
+        c.grave = undefined;
+      }
       if (c.decaySuspended) continue; // UnitSuspendDecay (SimCorpse.decaySuspended)
       c.decayLeft -= dt;
       if (c.decayLeft <= 0) this.corpses.delete(c.id);
@@ -27699,7 +27708,7 @@ export class SimWorld {
   /** Make a corpse from nothing, of a named type — Exhume Corpses, which is the only thing in
    *  the game that does it. `heldBy` puts it straight into a hold: the upgrade "generates a
    *  Crypt Fiend corpse WITHIN the Meat Wagon" (Liquipedia), not on the ground beside it. */
-  spawnCorpseOf(unitId: string, x: number, y: number, owner: number, heldBy = 0, facing = 0): void {
+  spawnCorpseOf(unitId: string, x: number, y: number, owner: number, heldBy = 0, facing = 0, grave?: SimCorpse["grave"]): void {
     const def = this.unitReg?.get(unitId);
     // A type whose `deathType` has no "raise" bit leaves nothing to raise, by a script's CreateCorpse
     // either: Animate Dead gave no Gryphon Rider back on the 1.30.4 client (tools/abilities-lab A 64).
@@ -27708,6 +27717,7 @@ export class SimWorld {
       id: this.nextCorpseId, deadId: 0, unitId, x, y, facing, owner,
       isHero: false, mechanical: !!def?.classification.includes("mechanical"),
       decayLeft: CORPSE_TOTAL_TIME(), raised: false, heldBy, eatenBy: 0, fallingLeft: 0, // never fell: usable at once
+      ...(grave ? { grave } : {}),
     });
     this.nextCorpseId++;
   }

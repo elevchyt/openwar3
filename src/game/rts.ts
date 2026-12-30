@@ -7321,16 +7321,34 @@ export class RtsController {
   adoptCorpseBody(corpseId: number, instance: Instance, anims: AnimSet, x: number, y: number, facing: number): boolean {
     const sc = this.sim.corpses.get(corpseId);
     if (!sc || sc.raised) return false; // spent while the model streamed in
-    this.loc[0] = x;
-    this.loc[1] = y;
-    this.loc[2] = this.groundOrDeck(x, y);
-    instance.setLocation(this.loc);
-    setZQuat(this.quat, facing);
-    instance.setRotation(this.quat);
+    this.layBody(instance, x, y, facing);
     const c = { instance, corpseId, anims, phaseT: 0, phase: "death" as CorpsePhase };
     this.enterDecay(c, "flesh");
     this.corpses.push(c);
     return true;
+  }
+
+  /** Lay a body ALONG the ground rather than level: a fresh Ghoul is two hundred units of arms and
+   *  legs, and on a slope a level one had its upper half inside the hill. */
+  private layBody(instance: Instance, x: number, y: number, facing: number): void {
+    this.loc[0] = x;
+    this.loc[1] = y;
+    this.loc[2] = this.groundOrDeck(x, y);
+    instance.setLocation(this.loc);
+    const R = 60; // about where a body's head and feet are
+    const nx = (this.groundOrDeck(x - R, y) - this.groundOrDeck(x + R, y)) / (2 * R);
+    const ny = (this.groundOrDeck(x, y - R) - this.groundOrDeck(x, y + R)) / (2 * R);
+    const nz = 1 / Math.hypot(nx, ny, 1);
+    // The turn that takes straight up onto the ground's normal, laid over the facing.
+    setZQuat(this.quat, facing);
+    const [, , s, c] = this.quat;
+    const ax = -ny * nz, ay = nx * nz, aw = 1 + nz;
+    const k = 1 / Math.hypot(ax, ay, aw);
+    this.quat[0] = (ax * c + ay * s) * k;
+    this.quat[1] = (ay * c - ax * s) * k;
+    this.quat[2] = aw * s * k;
+    this.quat[3] = aw * c * k;
+    instance.setRotation(this.quat);
   }
 
   /** Does a renderer body already lie for this sim corpse? (What mapViewer asks before it
@@ -7528,6 +7546,13 @@ export class RtsController {
           this.corpses.splice(i, 1);
         }
       } else if (c.phase === "flesh") {
+        // A Graveyard's body does not rot while its building stands (SimCorpse.grave): it lies as
+        // it was laid, and the clip starts when the building goes.
+        c.instance.timeScale = sc?.grave ? 0 : 1;
+        if (sc?.grave) {
+          c.phaseT = 0;
+          continue;
+        }
         // Play the flesh-rot clip at 2x: nudge the instance an extra frame-step
         // (the viewer's baseUpdate advances it once more the same frame → double
         // rate), and end the phase at HALF the clip length so the bones follow the
@@ -7786,6 +7811,16 @@ export class RtsController {
   renderedModelPath(simId: number): string {
     const e = this.byId.get(simId);
     return e ? e.skinPath || e.modelPath : ""; // what is DRAWN — a hexed unit's critter
+  }
+
+  /** How a building is drawn right now — for models that belong to it but are not part of it (the
+   *  Graveyard's stones): gone with it, and greyed with it when it is only remembered. Null for a
+   *  unit nothing is drawn for. */
+  buildingLook(simId: number): { hidden: boolean; remembered: boolean; bright: number } | null {
+    const e = this.byId.get(simId);
+    if (!e) return null;
+    const remembered = this.drawnFromMemory(simId);
+    return { hidden: e.hidden, remembered, bright: remembered ? FOG_EXPLORED_BRIGHT : 1 };
   }
 
   /** The rendered model instance for a unit — for effects that ride the model's

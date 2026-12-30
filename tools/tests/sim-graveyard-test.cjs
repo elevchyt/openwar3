@@ -2,8 +2,8 @@
 //
 // `Units\UnitAbilities.slk` gives `ugrv` `abilList = Abgs,Agyd,Arlm`, and the middle one is
 // the ability the row's own strings file keeps commented out (no Tip, no Ubertip, no Hotkey):
-// a button-less pulse that lays a Ghoul corpse beside the building every `Cool1` = 15 s until
-// `DataA` = 5 of them lie within `DataC` = 250 units. The editor names the columns
+// a button-less pulse that lays a Ghoul corpse at one of the building's `DataA` = 5 gravestones
+// every `Cool1` = 15 s until each has one, `DataC` = 250 units out. The editor names the columns
 // (UI\WorldEditStrings.txt): GYD1 "Maximum Number of Corpses", GYD2 "Radius of Gravestones",
 // GYD3 "Radius of Corpses", GYDU "Corpse Unit Type" = `ugho`.
 //
@@ -12,6 +12,7 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+const { KNOWN_ABILITIES } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 
 let failed = 0;
@@ -49,7 +50,9 @@ const base = (over) => ({
 });
 const BUILT = (x, y) => ({ constructionLeft: 0, buildTimeTotal: 1, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: x, rallyY: y, rallyKind: "point", rallyTargetId: 0, producesUnits: false });
 const RISING = (x, y, left) => ({ ...BUILT(x, y), constructionLeft: left, buildTimeTotal: left });
-const AGYD = { abilities: [{ id: "Agyd", code: "Agyd", level: 1, cooldownLeft: 0, autocastOn: false }] };
+// The card a unit is given is what KNOWN_ABILITIES names and nothing else (buildAbilitiesFor), so
+// it is built through that here: `Agyd` was once missing there, and no Graveyard laid a thing.
+const AGYD = { abilities: [{ id: "Agyd", code: "Agyd", level: 1, cooldownLeft: 0, autocastOn: false }].filter((a) => KNOWN_ABILITIES[a.code]) };
 const graveyard = (world, building) => world.add(base({ id: 1, typeId: "ugrv", x: 2000, y: 2000, hp: 800, maxHp: 800, speed: 0, radius: 96, isBuilding: true, name: "Graveyard" }), building, AGYD);
 const run = (world, seconds) => { for (let t = 0; t < seconds / 0.05; t++) world.tickGraveyards(0.05); };
 const bodies = (world) => [...world.corpses.values()].filter((c) => !c.raised && !c.heldBy);
@@ -67,29 +70,51 @@ console.log("A standing Graveyard lays a Ghoul corpse beside itself every 15 sec
   check("…a Ghoul (UnitID `ugho`)", c?.unitId === "ugho", c?.unitId);
   check("…the owner's own", c?.owner === gy.owner);
   const d = c ? Math.hypot(c.x - gy.x, c.y - gy.y) : 0;
-  check("…inside DataC = 250 of the building", d <= 250, d.toFixed(0));
-  check("…and past its hull", d > gy.radius, d.toFixed(0));
+  check("…DataC = 250 from the building, due north", Math.abs(d - 250) < 1 && Math.abs(c.x - gy.x) < 1 && c.y > gy.y, d.toFixed(0));
   check("…on ground a unit could stand on", !!c && world.grid.walkable(...world.grid.worldToCell(c.x, c.y)));
-  check("…with the grave marker set down", world.drainSpellEffects().some((e) => /GraveMarker/.test(e.art)));
   run(world, 15);
   check("two after the second", bodies(world).length === 2, String(bodies(world).length));
 }
 
-console.log("The supply is capped at DataA = 5 lying within the radius, and a spent body is not counted");
+console.log("Five gravestones, one body each, and a spent body's stone is filled again");
 {
   const world = newWorld();
   const gy = graveyard(world, BUILT(2000, 2000));
   run(world, 15 * 8);
   check("eight pulses lay five, not eight", bodies(world).length === 5, String(bodies(world).length));
-  // A Necromancer raising one (or a Meat Wagon carrying it off) opens a place in the quota.
+  const bearings = bodies(world).map((c) => Math.round((Math.atan2(c.y - gy.y, c.x - gy.x) * 180 / Math.PI + 360) % 360)).sort((p, q) => p - q);
+  check("…on a pentagon with one point due north", [18, 90, 162, 234, 306].every((w, i) => Math.abs(w - bearings[i]) <= 1), bearings.join(" "));
+  check("…all lying the same way round", new Set(bodies(world).map((c) => c.facing)).size === 1);
+  // A Necromancer raising one, or a Meat Wagon carrying one off, frees ITS stone.
+  const gone = bodies(world)[1];
+  const at = [gone.x, gone.y];
+  gone.raised = true;
+  const carried = bodies(world)[3];
+  carried.heldBy = 99;
+  run(world, 30);
+  check("both are replaced, a pulse each", bodies(world).length === 5, String(bodies(world).length));
+  check("…where they lay", bodies(world).some((c) => c.x === at[0] && c.y === at[1]));
+  // Bodies that fell in the yard are not at a stone, whoever they belonged to.
+  world.spawnCorpseOf("ugho", gy.x + 100, gy.y, gy.owner);
   bodies(world)[0].raised = true;
   run(world, 15);
-  check("a spent body is replaced on the next pulse", bodies(world).length === 5, String(bodies(world).length));
-  // Somebody else's dead lying nearby are not the Graveyard's supply.
-  world.spawnCorpseOf("ugho", gy.x + 100, gy.y, 3);
-  bodies(world)[0].raised = true;
-  run(world, 15);
-  check("another player's corpse does not fill the quota", bodies(world).filter((c) => c.owner === gy.owner).length === 5);
+  check("the player's own dead lying nearby fill no stone", bodies(world).filter((c) => c.grave).length === 5);
+}
+
+console.log("Its bodies do not decay while it stands, and do once it has gone");
+{
+  const world = newWorld();
+  const gy = graveyard(world, BUILT(2000, 2000));
+  run(world, 15 * 5 + 1);
+  const rot = (seconds) => { for (let t = 0; t < seconds; t++) world.tickCorpses(1); };
+  rot(300);
+  check("five minutes on, all five still lie there", bodies(world).length === 5, String(bodies(world).length));
+  check("…and none has begun to rot", bodies(world).every((c) => c.decayLeft === bodies(world)[0].decayLeft && c.decayLeft > 60), String(bodies(world)[0].decayLeft));
+  world.units.delete(gy.id);
+  rot(60);
+  check("a minute after the building fell they are still there", bodies(world).length === 5);
+  rot(60);
+  check("…and two minutes after, gone", bodies(world).length === 0, String(bodies(world).length));
 }
 
 console.log("A site still going up has no clock, and neither does a wreck");

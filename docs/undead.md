@@ -577,15 +577,26 @@ columns read out of `UI\WorldEditStrings.txt`:
 | column   | value  | editor name                  | what it is                                              |
 |----------|--------|------------------------------|---------------------------------------------------------|
 | `Cool1`  | 15     |                              | the pulse — one body a pulse, the first a pulse after it stands |
-| `DataA`  | 5      | Maximum Number of Corpses    | the quota, counted over `DataC`                          |
+| `DataA`  | 5      | Maximum Number of Corpses    | one to a gravestone                                      |
 | `DataB`  | 200    | Radius of Gravestones        | how far out the `SpecialArt` (`GraveMarker.mdl`) goes   |
-| `DataC`  | 250    | Radius of Corpses            | how far out a body may lie                               |
+| `DataC`  | 250    | Radius of Corpses            | how far out the bodies lie                               |
 | `UnitID` | `ugho` | Corpse Unit Type             | a Ghoul — which is why they rise as skeletons            |
 
-Three things are not numbers. The counted bodies are the OWNER's own, lying FREE: one carried
-off in a Meat Wagon or spent by a spell opens a place in the quota, which is what makes it a
-supply rather than a pile; a site still being raised has no clock; and where a body lands is a
-cell the ground admits, past the building's own hull, at an angle off the sim's rng — so every
-peer lays the same corpse on the same tile. A corpse that was never a unit has no death to adopt
+The rest is the [Warcraft Wiki](https://warcraft.wiki.gg/wiki/Graveyard_(Warcraft_III))'s and the
+original's own screen. The building "possesses five **gravestones** which are initially empty", a
+body comes until each has one, and the bodies "will not decay while the Graveyard is intact"
+(`SimCorpse.grave`, `tickCorpses`): when it falls they start to rot from fresh. The stones stand on a
+regular pentagon with one point due north and each body lies on its stone's own bearing, all five
+the same way round (`graveSpot`), in the first frame of Decay Flesh and in the neutral black rather
+than the owner's colour. A body raised, eaten or carried off in a Meat Wagon frees its stone, which
+is what makes it a supply rather than a pile; which stone is filled first is ours. The stones
+themselves are set up off the building and not off an effect the sim sends
+(`mapViewer.syncGravestones`), so a client that first sees a Graveyard late, a loaded game and a
+replay's keyframe all have them. A site still being raised has no clock.
+
+`Agyd` has to be in `KNOWN_ABILITIES`, as every passive does: without the row the unit is given no
+ability and nothing here ever runs, which is how it shipped for a while.
+
+A corpse that was never a unit has no death to adopt
 a model from, so the renderer bodies it itself (`mapViewer.spawnCorpseBody` →
 `RtsController.adoptCorpseBody`), joining the ordinary decay run at its flesh stage.

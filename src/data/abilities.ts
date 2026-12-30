@@ -1262,6 +1262,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Atdg: { target: "passive" }, // Building Damage Aura (Tornado) — 100/s under it, 14/s out to 650
   Atsp: { target: "passive" }, // Tornado Spin — tosses an enemy ground unit every 3 s
   Aasl: { target: "passive" }, // Slow Aura (Tornado) — −60% move speed, 600
+  Agyd: { target: "passive" }, // Create Corpse — the Graveyard's hidden pulse (SimWorld.tickGraveyards)
   Atru: { target: "passive" }, // True Sight — the Shade (`ushd`), Rng1 900
   Adts: { target: "passive" }, // Magic Sentry — the four Human towers, Rng1 900, gated on `Rhse`
   Amim: { target: "passive" }, // Magic Immunity — Dryad, Faerie Dragon, Spirit Walker, nbel
