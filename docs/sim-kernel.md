@@ -149,7 +149,23 @@ line — `tickAttackMove`'s resume, a unit with nothing in reach planning the wh
 order's far destination — and half of all expansions are 2,372 searches that spend the entire
 floor budget without arriving, because a fight's front line is a wall of standing bodies and the
 destination is behind it. Making that cheaper means asking less often or searching less far,
-which changes what units do; it is a design decision and was not taken here.
+which changes what units do, so it is a RULE of ours and not an optimisation — the developer's
+call (2026-12-30), `AttackMoveResume` in world.ts, with a switch on each half:
+
+- a unit that held a target in the last 4 s, or whose last plan from this spot came back short,
+  plans with 2,048 expansions first, not the 8,192 floor (it may still escalate, so a forest is
+  still gone round);
+- a plan that came back short is not asked again from the same spot at once: the n-th in a row
+  waits n × 0.5 s, to 3 s. A unit queued for a detour counts, and keeps its place in the queue.
+
+Nearly all of the floods turned out to be the BACK RANKS — units that never held a target,
+queued for the one detour slot and re-asking with a full flood every time their walk ended —
+which is why "in a fight" has to include the unit standing behind one. Same fight, two runs
+each: 40–41 M expansions → 26–28 M, sim step median 15.0 → 12.9 ms and p95 26 → 21 ms, 56 → 61
+frames a second; units alive, hit points left and units fighting at 40 s are the same within
+the run-to-run spread. `tools/tests/sim-attack-move-resume-test.cjs` holds what it must not
+cost: a column behind a blocked gap arrives as soon as it did, a unit fresh from a fight still
+rounds a forest, and a 240-unit brawl deals as much damage.
 
 **The fog was not ported, and its one exact saving was taken back out.** What costs is
 `applyCells`, a loop that writes three byte arrays the page owns. WebAssembly can only write its

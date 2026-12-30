@@ -187,6 +187,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   (`src/sim/nearUnits.ts`, TypeScript): it only names candidates, in the world's order, and is
   true only inside `tick`'s units pass, so **a new writer of a unit's `x`/`y`/`radius` in
   world.ts calls `this.near.moved(u)`** (`OW3_SCAN=verify` throws on one that forgot).
+  An attack-move's RESUME toward its destination is capped and backed off behind a fight
+  (`AttackMoveResume`, ours; both halves switchable): do not undo it without re-measuring the
+  700-unit fight in docs/sim-kernel.md.
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching
   [`src/game/save/`](src/game/save/), the interpreter's `Trace`/`captureThreads`, a class that holds
   match state, or `MapViewerScene.captureSave`/`applySave`. A save (`.o3s`, `saves/` beside

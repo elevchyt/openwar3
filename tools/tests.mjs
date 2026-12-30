@@ -75,6 +75,7 @@ export const SUITES = {
     { file: "sim-unit-news-test.cjs", data: true },
     "sim-unstick-test.cjs",
     "sim-detour-test.cjs",
+    "sim-attack-move-resume-test.cjs",
     "sim-path-floor-test.cjs",
     "sim-kernel-path-test.cjs",
     "sim-near-index-test.cjs",
