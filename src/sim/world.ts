@@ -60,7 +60,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, STUN_BUFF, markBuff, wearsDispellable, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, TOP_SPEED_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, MAX_AREA_TARGETS, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, waveReaches, waveWidth, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, STUN_BUFF, markBuff, wearsDispellable, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, replenishBill, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, TOP_SPEED_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, MAX_AREA_TARGETS, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, waveReaches, waveWidth, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -22644,6 +22644,8 @@ export class SimWorld {
       // Touch never found the full-health caster standing at the back with an empty mana pool.
       if (REPLENISH_BAR[def.code]) {
         if (replenishRefusal(this.spellApi, u, def, ab.level)) continue;
+        // …and saves up for a pulse that reaches them all, or a drained statue never does again.
+        if (u.mana < replenishBill(this.spellApi, u, def, ab.level)) continue;
         if (this.issueCast(u.id, def.code, 0, u.x, u.y, true)) return true;
         continue;
       }

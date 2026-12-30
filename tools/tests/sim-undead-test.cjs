@@ -535,5 +535,34 @@ console.log("Both replenishes AUTOCAST — and only when somebody in reach is sh
   check("…and the statue paid for it", statue.mana < before - 1, `${before} -> ${statue.mana}`);
 }
 
+// ---------------------------------------------------------------------------------------
+console.log("A DRAINED statue on autocast saves up for a pulse that reaches everyone");
+{
+  const world = newWorld();
+  const statue = world.add(
+    base({ id: 1, typeId: "uobs", x: 2000, y: 2000, hp: 425, maxHp: 425, mana: 2.5, maxMana: 200, speed: 190, radius: 16, mechanical: true, name: "Obsidian Statue" }),
+    null,
+    { mechanical: true, abilities: [{ id: "Arpm", code: "Arpm", level: 1, cooldownLeft: 0, autocastOn: true }] },
+  );
+  // The Destroyer is always the one furthest from full, so a statue that spent 2 mana the
+  // moment it had it fed the Destroyer and nobody else, pulse after pulse.
+  const destroyer = world.add(base({ id: 2, typeId: "ugho", x: 2100, y: 2000, hp: 900, maxHp: 900, mana: 0, maxMana: 400, speed: 270, radius: 16, name: "Destroyer" }));
+  const banshees = [0, 1, 2, 3].map((i) => world.add(base({ id: 3 + i, typeId: "ugho", x: 2000, y: 2100 + i * 60, hp: 400, maxHp: 400, mana: 100, maxMana: 200, speed: 270, radius: 16, name: `Banshee ${i}` })));
+  for (let i = 0; i < 20; i++) { statue.mana = 2.5; world.tick(0.05); }
+  check("2.5 mana is not spent on the one worst off", destroyer.mana === 0, `${destroyer.mana}`);
+  check("…though a press by hand still is", world.issueCast(1, "Arpm") === true && destroyer.mana === 3, `${destroyer.mana}`);
+  for (let i = 0; i < 40; i++) { statue.mana = 1; world.tick(0.05); } // the cooldown runs out
+  statue.mana = 10; // Cost1 = 2 for each of the five
+  for (let i = 0; i < 3; i++) world.tick(0.05);
+  check("ten mana restores all five of them", destroyer.mana >= 6 && banshees.every((b) => b.mana >= 103), `${destroyer.mana} / ${banshees.map((b) => b.mana.toFixed(1)).join(" ")}`);
+  // Alone with one ally the price is one ally's, so nothing is held back that could be given.
+  for (const b of banshees) b.mana = b.maxMana;
+  for (let i = 0; i < 40; i++) { statue.mana = 1; world.tick(0.05); }
+  const had = destroyer.mana;
+  statue.mana = 2.5;
+  for (let i = 0; i < 3; i++) world.tick(0.05);
+  check("one ally short is served at the price of one", destroyer.mana >= had + 3, `${had} -> ${destroyer.mana}`);
+}
+
 console.log(failed ? `\nsim-undead: ${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

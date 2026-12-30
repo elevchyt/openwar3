@@ -1827,6 +1827,28 @@ export function replenishRefusal(api: SpellApi, caster: SimUnit, def: AbilityDef
   return bar === "life" ? "UnitHPmaxed" : "UnitManaMaxed";
 }
 
+/** The heads one pulse is paid for: `DataE` "Maximum Units Charged To Caster", 5 on both rows. */
+const replenishCharged = (lvl: AbilityDef["levelData"][number]): number => Math.max(1, Math.round(d(lvl, 4, 5)));
+
+/**
+ * What a pulse that reaches EVERYBODY it should would cost right now: `Cost1` for each ally
+ * short of the bar, up to the heads it is charged for, and never more than the caster could
+ * ever hold.
+ *
+ * The AUTOCAST waits for this much. OURS: no column says when the engine fires it, and a pool
+ * run dry on "can I pay for one" stays dry for good. A statue regenerating past 2 mana spent it
+ * at once, on the one ally furthest from full, so an army stood round a statue that pulsed every
+ * few seconds and restored nobody but a Destroyer (whose own mana runs out faster than 3 a pulse
+ * fills it). A press by hand still pays for as many as it can.
+ */
+export function replenishBill(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number): number {
+  const bar = REPLENISH_BAR[def.code];
+  const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
+  if (!bar || !lvl) return 0;
+  const heads = Math.min(replenishRecipients(api, caster, def, lvl, bar).length, replenishCharged(lvl));
+  return Math.min(heads * lvl.cost, caster.maxMana);
+}
+
 function replenishCasterArt(api: SpellApi, caster: SimUnit, def: AbilityDef): void {
   if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id, 0, def.casterAttach);
   if (def.specialArt) api.emitEffect(def.specialArt, caster.x, caster.y, caster.id, 0, def.specialAttach);
@@ -1883,7 +1905,7 @@ function replenishPulse(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: n
   const gain = bar === "life" ? d(lvl, 0, 10) : d(lvl, 1, 3);
   if (gain <= 0) return;
   const maxAffected = Math.max(1, Math.round(lvl.castTime) || 6);
-  const maxCharged = Math.max(1, Math.round(d(lvl, 4, 5)));
+  const maxCharged = replenishCharged(lvl);
   const picked = replenishRecipients(api, caster, def, lvl, bar);
   if (!picked.length) return;
   replenishCasterArt(api, caster, def);

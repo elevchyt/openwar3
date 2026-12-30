@@ -472,6 +472,12 @@ cast. `UI\TriggerData.txt` files both orders (`replenishlife`, `replenishmana`) 
   to go home between fights, which on a melee map *is* the fight.
 - **`Arpm` Spirit Touch** — restores mana.
 
+**On autocast it saves up** (`replenishBill`, OURS): the pulse waits until the pool can pay for every
+ally it would be charged for (`Cost1` a head, up to `DataE` = 5). Fired whenever it could afford ONE,
+a drained statue spent each 2 mana as it regenerated on whoever was furthest from full, which is
+always the Destroyer, and the rest of the army got nothing. A press by hand still pays for as many
+as it can.
+
 Both live on every statue and **both draw on the same mana pool**, so a statue with both switched
 on does neither job well. That is why an undead player builds two and splits them, and it is what
 `ComputerPlusAi.statuePass` does (life to the first — see [`computer-plus.md`](./computer-plus.md)).
