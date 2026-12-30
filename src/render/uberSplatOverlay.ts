@@ -22,10 +22,13 @@ import { pipelineState } from "./glPipelineState";
 const VERT_SRC = `
 attribute vec3 aPos;
 attribute vec2 aUv;
+attribute vec3 aNormal;
 uniform mat4 uViewProj;
 varying vec2 vUv;
+varying vec3 vNormal;
 void main() {
   vUv = aUv;
+  vNormal = aNormal;
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }`;
 
@@ -37,7 +40,12 @@ uniform float uAlpha; // whole-splat opacity — a temporary spell splat's Birth
 uniform float uMask;
 uniform float uDotted; // 1 = the DOTTED ring (shared control, issue #397)
 uniform float uHalf; // ring outer radius in WORLD units (the splat half-width) — for mask mode
+uniform float uLit; // 1 = shaded by the hour, exactly as the ground under it is
+uniform vec3 uAmbient;
+uniform vec3 uDiffuse;
+uniform vec3 uLightDir;
 varying vec2 vUv;
+varying vec3 vNormal;
 void main() {
   // Clip to the splat's [0,1] box: cells we tessellated may spill past it.
   if (vUv.x < 0.0 || vUv.x > 1.0 || vUv.y < 0.0 || vUv.y > 1.0) discard;
@@ -71,7 +79,11 @@ void main() {
   // Foundation / AoE splats: the texture as-authored, recoloured by uTint (white = as-is).
   vec4 c = texture2D(uTex, vUv);
   if (c.a < 0.01) discard; // skip the fully-transparent margin of the splat texture
-  gl_FragColor = vec4(c.rgb * uTint, c.a * uAlpha);
+  c.rgb *= uTint;
+  // A foundation is ground: the terrain shader's own formula (the viewer patch's ground.frag), so a
+  // building's dirt goes dark at night with the earth round it.
+  if (uLit > 0.5) c.rgb *= clamp(uAmbient + uDiffuse * max(dot(normalize(vNormal), uLightDir), 0.0), 0.0, 1.0);
+  gl_FragColor = vec4(c.rgb, c.a * uAlpha);
 }`;
 
 // A hair of world lift + a slope-scaled depth bias so the coplanar decal reliably wins
@@ -87,6 +99,7 @@ export type TextureLoader = (path: string) => HTMLCanvasElement | null;
 
 interface SplatEntry {
   posBuf: WebGLBuffer;
+  normalBuf: WebGLBuffer;
   uvBuf: WebGLBuffer;
   count: number; // vertex count (non-indexed triangles)
   texture: string; // BLP path (key into the texture cache)
@@ -94,6 +107,7 @@ interface SplatEntry {
   additive: boolean; // ADDITIVE blend vs alpha blend (default)
   mask: boolean; // draw a PROCEDURAL `tint` ring from UV, ignoring the texture (selection rings)
   dotted: boolean; // …broken into the dotted ring's eight arcs (`mask` only)
+  unlit: boolean; // an aiming mark, not ground: the hour does not shade it
   half: number; // the splat half-width in world units (ring outer radius, for `mask`)
   alpha: number; // whole-splat opacity (1 = as-authored); driven by setAlpha for fading splats
   /** Withheld from the frame without forgetting the geometry — a building's splat is part of
@@ -116,6 +130,8 @@ export interface SplatOptions {
   /** With `mask`: the DOTTED ring — a unit of ours an ally is commanding (issue #397). */
   dotted?: boolean;
   alpha?: number;
+  /** An aiming mark (the spell's area circle) keeps its own colours at night; ground does not. */
+  unlit?: boolean;
   /**
    * Draw the splat FLAT at this world height instead of conforming to the terrain.
    *
@@ -132,6 +148,13 @@ export interface SplatOptions {
   halfY?: number;
 }
 
+/** The ground's light at this hour (render/dayNight.ts), as the terrain shader is given it. */
+export interface SplatLight {
+  ambient: ArrayLike<number>;
+  diffuse: ArrayLike<number>;
+  direction: ArrayLike<number>;
+}
+
 interface CachedTexture {
   canvas: HTMLCanvasElement | null; // decoded once at add time
   tex: WebGLTexture | null; // GL texture, created lazily inside the render pass
@@ -144,6 +167,7 @@ export class UberSplatOverlay {
   private program: WebGLProgram;
   private aPos: number;
   private aUv: number;
+  private aNormal: number;
   private uViewProj: WebGLUniformLocation;
   private uTex: WebGLUniformLocation;
   private uTint: WebGLUniformLocation;
@@ -151,6 +175,10 @@ export class UberSplatOverlay {
   private uMask: WebGLUniformLocation;
   private uDotted: WebGLUniformLocation;
   private uHalf: WebGLUniformLocation;
+  private uLit: WebGLUniformLocation;
+  private uAmbient: WebGLUniformLocation;
+  private uDiffuse: WebGLUniformLocation;
+  private uLightDir: WebGLUniformLocation;
   private maxAttribs: number;
   private entries = new Map<string, SplatEntry>();
   private textures = new Map<string, CachedTexture>();
@@ -163,6 +191,7 @@ export class UberSplatOverlay {
     this.program = compileProgram(gl, VERT_SRC, FRAG_SRC);
     this.aPos = gl.getAttribLocation(this.program, "aPos");
     this.aUv = gl.getAttribLocation(this.program, "aUv");
+    this.aNormal = gl.getAttribLocation(this.program, "aNormal");
     this.uViewProj = gl.getUniformLocation(this.program, "uViewProj")!;
     this.uTex = gl.getUniformLocation(this.program, "uTex")!;
     this.uTint = gl.getUniformLocation(this.program, "uTint")!;
@@ -170,6 +199,10 @@ export class UberSplatOverlay {
     this.uMask = gl.getUniformLocation(this.program, "uMask")!;
     this.uDotted = gl.getUniformLocation(this.program, "uDotted")!;
     this.uHalf = gl.getUniformLocation(this.program, "uHalf")!;
+    this.uLit = gl.getUniformLocation(this.program, "uLit")!;
+    this.uAmbient = gl.getUniformLocation(this.program, "uAmbient")!;
+    this.uDiffuse = gl.getUniformLocation(this.program, "uDiffuse")!;
+    this.uLightDir = gl.getUniformLocation(this.program, "uLightDir")!;
   }
 
   has(id: string | number): boolean {
@@ -194,6 +227,7 @@ export class UberSplatOverlay {
       prev.additive = opts?.additive ?? false;
       prev.mask = opts?.mask ?? false;
       prev.dotted = opts?.dotted ?? false;
+      prev.unlit = opts?.unlit ?? false;
       prev.half = scale;
       prev.alpha = opts?.alpha ?? 1;
       prev.hidden = false;
@@ -201,12 +235,13 @@ export class UberSplatOverlay {
       return;
     }
     this.remove(key); // drop any prior geometry for this id
-    const { pos, uv, count } = this.buildGeometry(x, y, scale, halfY, floor);
+    const { pos, uv, normal, count } = this.buildGeometry(x, y, scale, halfY, floor);
     if (count === 0) return;
     const gl = this.gl;
     const posBuf = createBuffer(gl, gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
     const uvBuf = createBuffer(gl, gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
-    this.entries.set(key, { posBuf, uvBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, dotted: opts?.dotted ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
+    const normalBuf = createBuffer(gl, gl.ARRAY_BUFFER, normal, gl.STATIC_DRAW);
+    this.entries.set(key, { posBuf, uvBuf, normalBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, dotted: opts?.dotted ?? false, unlit: opts?.unlit ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
     // Decode the BLP once (synchronous); the GL texture is uploaded lazily in render().
     if (!this.textures.has(texture)) {
       this.textures.set(texture, { canvas: this.loader(texture), tex: null });
@@ -241,6 +276,7 @@ export class UberSplatOverlay {
     if (!e) return;
     this.gl.deleteBuffer(e.posBuf);
     this.gl.deleteBuffer(e.uvBuf);
+    this.gl.deleteBuffer(e.normalBuf);
     this.entries.delete(key);
   }
 
@@ -256,7 +292,7 @@ export class UberSplatOverlay {
    *  sits at the terrain's own height (cornerHeight·CELL) so the decal is coplanar
    *  with the ground; UVs map the [center ± scale] box to [0,1]. Non-indexed tris,
    *  BR–TL diagonal to match the viewer's terrain + the fog mesh. */
-  private buildGeometry(cx: number, cy: number, scale: number, halfY: number, floor?: number): { pos: Float32Array; uv: Float32Array; count: number } {
+  private buildGeometry(cx: number, cy: number, scale: number, halfY: number, floor?: number): { pos: Float32Array; uv: Float32Array; normal: Float32Array; count: number } {
     // A splat on a DECK follows no terrain: one quad at the deck's own height (see
     // SplatOptions.floor). Same two triangles and the same UV box as a cell of the
     // tessellation below, so nothing downstream can tell the two apart.
@@ -266,6 +302,7 @@ export class UberSplatOverlay {
       return {
         pos: new Float32Array([x0, y0, z, x1, y0, z, x0, y1, z, x1, y0, z, x1, y1, z, x0, y1, z]),
         uv: new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
+        normal: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
         count: 6,
       };
     }
@@ -286,12 +323,18 @@ export class UberSplatOverlay {
     const cellsY = gy1 - gy0;
     const pos = new Float32Array(cellsX * cellsY * 6 * 3);
     const uv = new Float32Array(cellsX * cellsY * 6 * 2);
+    const normal = new Float32Array(cellsX * cellsY * 6 * 3);
     let pi = 0;
     let ui = 0;
+    // The slope the terrain shader lights by: the RAW ground height, never a cliff's layer.
+    const raw = (gxi: number, gyi: number): number => corners[clamp(gyi, 0, height - 1) * width + clamp(gxi, 0, width - 1)].groundHeight;
     const cw = (gxi: number, gyi: number): number => cornerHeight(corners[gyi * width + gxi]) * CELL + LIFT;
     const emit = (gxi: number, gyi: number): void => {
       const wx = ox + gxi * CELL;
       const wy = oy + gyi * CELL;
+      normal[pi] = raw(gxi - 1, gyi) - raw(gxi + 1, gyi);
+      normal[pi + 1] = raw(gxi, gyi - 1) - raw(gxi, gyi + 1);
+      normal[pi + 2] = 2;
       pos[pi++] = wx;
       pos[pi++] = wy;
       pos[pi++] = cw(gxi, gyi);
@@ -305,12 +348,13 @@ export class UberSplatOverlay {
         emit(gx + 1, gy); emit(gx + 1, gy + 1); emit(gx, gy + 1);
       }
     }
-    return { pos, uv, count: cellsX * cellsY * 6 };
+    return { pos, uv, normal, count: cellsX * cellsY * 6 };
   }
 
   /** Draw all splats. Call every frame AFTER the viewer renders the world and BEFORE
-   *  the fog (so the fog veil dims the decals like the ground). No-op if empty. */
-  render(viewProj: Float32Array | Iterable<number>): void {
+   *  the fog (so the fog veil dims the decals like the ground). No-op if empty. `light` is
+   *  the ground's at this hour; null draws every splat as its texture is. */
+  render(viewProj: Float32Array | Iterable<number>, light: SplatLight | null = null): void {
     if (this.entries.size === 0) return;
     const gl = this.gl;
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
@@ -344,12 +388,18 @@ export class UberSplatOverlay {
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(POLYGON_OFFSET_FACTOR, POLYGON_OFFSET_UNITS);
     for (let i = 0; i < this.maxAttribs; i++) {
-      if (i !== this.aPos && i !== this.aUv) gl.disableVertexAttribArray(i);
+      if (i !== this.aPos && i !== this.aUv && i !== this.aNormal) gl.disableVertexAttribArray(i);
     }
     gl.uniformMatrix4fv(this.uViewProj, false, viewProj as Float32Array);
     gl.uniform1i(this.uTex, 0);
     gl.enableVertexAttribArray(this.aPos);
     gl.enableVertexAttribArray(this.aUv);
+    gl.enableVertexAttribArray(this.aNormal);
+    if (light) {
+      gl.uniform3f(this.uAmbient, light.ambient[0], light.ambient[1], light.ambient[2]);
+      gl.uniform3f(this.uDiffuse, light.diffuse[0], light.diffuse[1], light.diffuse[2]);
+      gl.uniform3f(this.uLightDir, light.direction[0], light.direction[1], light.direction[2]);
+    }
 
     for (const e of this.entries.values()) {
       if (e.hidden || e.alpha <= 0) continue; // fog-withheld, or fully faded out
@@ -364,11 +414,14 @@ export class UberSplatOverlay {
       gl.uniform1f(this.uMask, e.mask ? 1 : 0);
       gl.uniform1f(this.uDotted, e.dotted ? 1 : 0);
       gl.uniform1f(this.uHalf, e.half);
+      gl.uniform1f(this.uLit, light && !e.unlit && !e.additive ? 1 : 0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.bindBuffer(gl.ARRAY_BUFFER, e.posBuf);
       gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, e.uvBuf);
       gl.vertexAttribPointer(this.aUv, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, e.normalBuf);
+      gl.vertexAttribPointer(this.aNormal, 3, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, e.count);
     }
 
@@ -419,6 +472,7 @@ export class UberSplatOverlay {
     for (const e of this.entries.values()) {
       gl.deleteBuffer(e.posBuf);
       gl.deleteBuffer(e.uvBuf);
+      gl.deleteBuffer(e.normalBuf);
     }
     this.entries.clear();
     for (const t of this.textures.values()) if (t.tex) gl.deleteTexture(t.tex);

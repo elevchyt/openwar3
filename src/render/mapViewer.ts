@@ -10406,6 +10406,7 @@ export class MapViewerScene {
   private placeScriptImage(img: ScriptImage): void {
     this.splats?.add(img.key, img.x, img.y, img.halfX, img.file, {
       halfY: img.halfY,
+      unlit: true, // a script's image is a picture; nothing seen says the hour shades one
       floor: img.constZ ?? undefined,
       tint: [img.color[0], img.color[1], img.color[2]],
       alpha: img.color[3],
@@ -13662,7 +13663,7 @@ export class MapViewerScene {
       return;
     }
     // `scale` is the splat's half-width, so a radius-`area` circle maps directly.
-    this.splats.add("aoe", hit[0], hit[1], area, this.localModRace ? this.skinPath("PlacementCursor") : AOE_SPLAT_TEXTURE[this.localRace]);
+    this.splats.add("aoe", hit[0], hit[1], area, this.localModRace ? this.skinPath("PlacementCursor") : AOE_SPLAT_TEXTURE[this.localRace], { unlit: true });
     this.aoeSplatShown = true;
     // Green-tint the units this cast would actually affect (applied in applyFogTint).
     this.rts?.setAoeHighlight(this.rts?.aoeTargetIds(hit[0], hit[1]) ?? []);
@@ -22279,7 +22280,7 @@ export class MapViewerScene {
           // water sheet dims itself, and the rest of the veil, drawn last, no longer crosses it.
           if (this.fog) this.fog.renderUnderWater(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
           map.renderWater();
-          if (this.splats) this.splats.render(fogScene.camera.viewProjectionMatrix);
+          if (this.splats) this.splats.render(fogScene.camera.viewProjectionMatrix, fogScene.dncEnabled ? fogScene.dncTerrain : null);
           // Building shadows draw AFTER the foundation decals so a building's shadow darkens
           // its own ubersplat, not just the grass around it (issue #58 f/u). The building
           // body (opaque, already drawn) still occludes it at the base via depth.
@@ -22301,7 +22302,7 @@ export class MapViewerScene {
           // off) keeps units in front of both shadow passes even when drawn late.
           this.viewer.render();
           if (this.shadows && fogScene && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
-          if (this.splats && fogScene) this.splats.render(fogScene.camera.viewProjectionMatrix);
+          if (this.splats && fogScene) this.splats.render(fogScene.camera.viewProjectionMatrix, fogScene.dncEnabled ? fogScene.dncTerrain : null);
           if (this.buildingShadows && fogScene && unitShadows) this.buildingShadows.render(fogScene.camera.viewProjectionMatrix);
           if (this.ringSplats && fogScene) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
           if (fogScene) this.renderLightning(fogScene.camera);

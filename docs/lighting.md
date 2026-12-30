@@ -16,6 +16,9 @@ shadowing engine would move us *away* from the original rather than toward it:
 | **Static map shadows** | **`war3map.shd`** — the mask the World Editor bakes for cliffs, doodads and scenery | [`render/terrainShadowOverlay.ts`](../src/render/terrainShadowOverlay.ts) |
 | Time-of-day shading | `Environment\DNC\*.mdx` — a keyframed directional light per tileset | [`render/dayNight.ts`](../src/render/dayNight.ts) + the shader patch |
 
+A building's FOUNDATION decal is ground, so it takes the terrain's light at the hour
+(`UberSplatOverlay.render`'s `light`, the ground shader's own formula); an aiming circle does not.
+
 All three shadow layers are ground decals tessellated over the terrain's own corner grid, so
 they morph across slopes and ramps instead of floating over them.
 
