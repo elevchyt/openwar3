@@ -1143,6 +1143,8 @@ export function invisTransition(seconds: number): number {
  */
 /** The buff group Bladestorm puts on the Blademaster for its whole run — its spell immunity,
  *  and the flag that switches his Critical Strike off (world.ts rollCriticalStrike). */
+/** Faerie Fire's mark, which also lends its wearer's sight to who cast it (Viewpoint.revealsFor). */
+export const FAERIE_FIRE_GROUP = "faeriefire";
 export const BLADESTORM_GROUP = "bladestorm";
 export const SELF_INVIS_GROUP: Record<string, string> = {
   AOwk: "windwalk", // Wind Walk
@@ -2504,7 +2506,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     if (!t || !api.hostile(caster, t)) return;
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(t, { kind: "armor", group: "faeriefire", timeLeft: dur(lvl, t) || 90, sourceId: caster.id, value: -d(lvl, 0, 4), ...fx(def) });
+    api.applyBuff(t, { kind: "armor", group: FAERIE_FIRE_GROUP, timeLeft: dur(lvl, t) || 90, sourceId: caster.id, value: -d(lvl, 0, 4), ...fx(def) });
   },
 
   // Unholy Frenzy — dataA "Attack Speed Bonus (%)" and dataB "Damage per Second", the

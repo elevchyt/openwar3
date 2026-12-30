@@ -85,6 +85,26 @@ console.log("\nyour own team survives the fog; the enemy does not");
   check("an own unit is on the minimap wherever it walks", minimapDots(world, set.viewpointFor(0)).map((d) => d.x), [600]);
 }
 
+// "Reduces a target enemy unit's armor by 4 and gives vision of that unit" ([Afae] Ubertip): the
+// burning unit's sight is the caster's too, wherever it walks, until the buff is gone.
+console.log("\nan enemy under your Faerie Fire is seen out in the fog, by you and nobody else");
+{
+  const lit = { group: "faeriefire", kind: "armor", reveals: { owner: 0, team: 0 } };
+  const world = worldOf([
+    unit({ id: 1, owner: 0, team: 0, x: 100, y: 100, sightDay: 200 }),
+    unit({ id: 2, owner: 1, team: 1, x: 900, y: 900, sightDay: 200, buffs: [lit] }),
+    unit({ id: 3, owner: 2, team: 2, x: 100, y: 900, sightDay: 200 }),
+  ]);
+  const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
+  set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }, { player: 2, team: 2 }]);
+  set.rebuildAll();
+  check("the caster's owner sees it", minimapDots(world, set.viewpointFor(0)).map((d) => d.owner), [0, 1]);
+  check("a third player does not", minimapDots(world, set.viewpointFor(2)).map((d) => d.owner), [2]);
+  world.units.get(2).buffs = [];
+  set.rebuildAll();
+  check("…and it is gone with the buff", minimapDots(world, set.viewpointFor(0)).map((d) => d.owner), [0]);
+}
+
 // …except on ground nobody has EXPLORED, where only a 0-sight unit of ours can stand (anything
 // that sees lifts the mask under itself). Measured on the real 1.30.4 client (2026-12-19): a
 // 0-sight Footman of Player 0's on unexplored ground is drawn neither on the map nor on the

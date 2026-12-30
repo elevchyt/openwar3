@@ -1,5 +1,6 @@
 import { VisionMap, FogState, fogStateOf, SightStamps, sightNow } from "../sim/vision";
 import type { AllianceTable } from "../sim/alliances";
+import { FAERIE_FIRE_GROUP } from "../sim/spells";
 import type { SimUnit } from "../sim/world";
 import type { HeightSampler } from "./heightmap";
 import type { FogArea, FogModifier } from "./fog";
@@ -171,6 +172,10 @@ export class Viewpoint {
     // campaign's way of letting you watch an ally's scout without opening their whole map.
     if (this.player >= 0 && u.visionSharedWith?.includes(this.player)) return true;
     if (this.slotLendsSight(u)) return true;
+    // FAERIE FIRE "gives vision of that unit" (`[Afae]` Ubertip): the burning unit's own sight is
+    // lent to whoever cast it, for as long as the buff is worn. Its mark (REVEAL_GROUPS) only takes
+    // its invisibility back, so one that walked off into the fog was lost from sight.
+    if (u.buffs?.some((b) => b.group === FAERIE_FIRE_GROUP && b.reveals && this.revealsForOwner(b.reveals.owner, b.reveals.team))) return true;
     return this.revealsForOwner(u.owner, u.team);
   }
 
