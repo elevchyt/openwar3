@@ -2073,9 +2073,12 @@ const eventInfo = (u: SimUnit): EventUnitInfo => ({ id: u.id, typeId: u.typeId, 
  * through the altar, a unit's automatic choice of target, and an invisible unit uncovered.
  * `unit` is the subject (the hero; the unit that acquired; the unit that was detected),
  * `other` the target an acquire is about, `player` the side that did the detecting.
+ *
+ * `changedOwner` is a unit an ability took (`SimWorld.takeUnit`): `unit` as it was BEFORE, so its
+ * `owner` is the one who lost it, and `player` says the same.
  */
 export interface UnitNewsEvent {
-  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected";
+  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected" | "changedOwner";
   unit: EventUnitInfo;
   other: EventUnitInfo | null;
   player: number;
@@ -5729,6 +5732,7 @@ export class SimWorld {
   captureAcquires = false; // EVENT_UNIT_ACQUIRED_TARGET (60)
   captureInRange = false; // EVENT_UNIT_TARGET_IN_RANGE (61)
   captureDetects = false; // EVENT_PLAYER_UNIT_DETECTED (22) / EVENT_UNIT_DETECTED (55)
+  captureOwnerChanges = false; // EVENT_PLAYER_UNIT_CHANGE_OWNER (270) / EVENT_UNIT_CHANGE_OWNER (287)
   private unitNews: UnitNewsEvent[] = [];
   /** The detection sweep's clock (`tickDetections`). */
   private detectT = 0;
@@ -28193,7 +28197,14 @@ export class SimWorld {
    *    Druid of the Claw brings Mark of the Claw as an elf and not as a bear.
    *  • a Kodo lets its meal out alive (1:41), and Doom is off ("Everything about Doom").
    *
-   * Only these: a script's SetUnitOwner is not on the video and hands over the body alone.
+   *  • a creep's LOOT, on the ground where it was taken. The map's own script does it: the World
+   *    Editor's `Unit000NN_DropItems` is registered on EVENT_UNIT_CHANGE_OWNER beside
+   *    EVENT_UNIT_DEATH, drops only if Neutral Hostile is who lost the unit, and destroys its
+   *    trigger, so nothing falls a second time when the unit dies (seen in play by the developer).
+   *    We raise the event here; `takeSide` drops the .doo's table where no script owns it.
+   *
+   * Of these a script's SetUnitOwner brings the loot alone: the rest is the abilities' video, and
+   * the native raises the event itself, inside the call.
    *
    * What does NOT come with it is what it was doing: every order is dropped, the queued ones and a
    * cast under way included (the developer's rule), and a creep stops being one (`takeSide`). Both
@@ -28215,6 +28226,7 @@ export class SimWorld {
       }
     }
     this.changedHands.add(u.id);
+    if (this.captureOwnerChanges && u.owner !== owner) this.unitNews.push({ kind: "changedOwner", unit: eventInfo(u), other: null, player: jassOwnerOf(u) });
     // Before the owner changes: a queue cleared pays back what its old owner had paid.
     this.clearQueue(u.id);
     this.stop(u.id);
@@ -28244,6 +28256,8 @@ export class SimWorld {
       u.aggroRange = u.weapon?.acquire ?? u.aggroRange;
     } else if (side !== "creep" && u.isCreep) {
       u.isCreep = false;
+      if (!u.hidden) this.rollCreepDrops(u); // the script's own test: `not IsUnitHidden(trigUnit)`
+      this.unitDrops.delete(u.id); // once: not again when it dies
       u.asleep = false;
       u.returning = false;
       u.campGuard = false;
@@ -36965,7 +36979,7 @@ export class SimWorld {
     this.unitDrops.delete(id);
   }
 
-  /** Roll a dead unit's drop table and scatter the results on the ground. Each SET
+  /** Roll the drop table of a creep that died, or was taken (takeSide), and scatter the results on the ground. Each SET
    *  drops at most one item, chosen among its entries by their `chance` percentages
    *  (WC3 dropped-item-set semantics); leftover probability = no drop. */
   private rollCreepDrops(u: SimUnit): void {

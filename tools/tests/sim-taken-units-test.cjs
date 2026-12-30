@@ -131,6 +131,30 @@ const near = (a, b, e = 1) => Math.abs(a - b) <= e;
     each(w, 14, () => { kept &&= creep.order === "attack" && creep.targetId === prey.id; });
     check("…and carries out an ordered attack far from its old camp", kept && prey.hp < 9000, [creep.order, creep.targetId === prey.id, prey.hp]);
   }
+  // Its LOOT falls where it is taken, once. A map's script owns the drop (jass-change-owner-test.cjs):
+  // the world raises the event for it, and drops the .doo's own table where no script has claimed it.
+  for (const [name, code] of [["Charm", "ANch"], ["the Scepter of Mastery", "AIco"], ["Control Magic", "Acmg"], ["Possession", "possess"]]) {
+    const { w, creep, take } = scene(code);
+    w.setUnitDrops(creep.id, [{ items: [{ id: "rst1", chance: 100 }] }]);
+    w.captureOwnerChanges = true;
+    const lying = () => [...w.items.values()].map((i) => i.itemId);
+    take();
+    check(`${name}: the creep's item falls at the handover`, lying().join() === "rst1", lying());
+    const news = w.drainUnitNews().filter((e) => e.kind === "changedOwner");
+    check(`${name}: …and the script is told once, who lost it`, news.length === 1 && news[0].unit.id === creep.id && news[0].player === 12 && news[0].unit.owner === 12, news);
+    w.kill(creep, 0);
+    check(`${name}: …and nothing more when it dies`, lying().length === 1, lying());
+  }
+  {
+    const { w, creep, take } = scene("ANch");
+    w.captureOwnerChanges = true; w.setUnitDrops(creep.id, [{ items: [{ id: "rst1", chance: 100 }] }]);
+    creep.hidden = true; take();
+    check("a hidden creep's item does not fall", w.items.size === 0);
+    const foe = spawn(w, "hfoo", POST + 400, POST, 1, IDLE);
+    w.drainUnitNews();
+    cast(w, "ANch", spawn(w, "Nbrn", POST, POST, 0, { isHero: true, ...IDLE }), foe);
+    check("a player's unit taken names that player", w.drainUnitNews().map((e) => e.player).join() === "1");
+  }
   { // The other way round: a creep's own Charm brings a player's unit to the CREEPS' side.
     const w = S.world(200, { tech: true });
     const witch = spawn(w, "nftt", POST, POST, -1, { team: -1, isCreep: true, guardX: POST, guardY: POST, ...IDLE });

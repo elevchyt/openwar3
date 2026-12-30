@@ -457,6 +457,10 @@ Charm, the Scepter of Mastery, Control Magic and Possession all hand a unit over
 `SimWorld.takeUnit`, and an ability that takes a unit must come through it too. It drops every order
 the unit had, queued ones and a cast under way included (the developer's rule), and `takeSide`, which
 the script's `SetUnitOwner` shares, ends the creep in it: no post to walk home to, no sleep, no camp.
+Its LOOT falls there and then, once: the map's own `Unit000NN_DropItems` trigger is registered on
+EVENT_UNIT_CHANGE_OWNER beside EVENT_UNIT_DEATH and destroys itself when it runs, so `takeUnit` raises
+that event (`captureOwnerChanges`; `tools/tests/jass-change-owner-test.cjs`), and `takeSide` rolls the
+.doo's table for a creep no script claims.
 `changeUnitOwner` alone changes the colours and nothing else. Charm used it bare once, and a charmed
 Troll let go of every target it was ordered onto while it still obeyed a move. The other way round, a
 unit a creep charms (`ACch`) goes on guard where it stands. `tools/tests/sim-taken-units-test.cjs`.

@@ -113,7 +113,7 @@ export interface SummonEvent {
 }
 /** The hero-revive, acquire and detect events (issue #376) — mirrors SimWorld's UnitNewsEvent. */
 export interface UnitNewsEvent {
-  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected";
+  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected" | "changedOwner";
   unit: UnitSnapshot;
   other: UnitSnapshot | null;
   player: number;
@@ -128,6 +128,7 @@ const UNIT_NEWS: Record<UnitNewsEvent["kind"], { player: number; unit: number; k
   acquired: { player: -1, unit: 60, key: "" }, // EVENT_UNIT_ACQUIRED_TARGET
   inRange: { player: -1, unit: 61, key: "" }, // EVENT_UNIT_TARGET_IN_RANGE
   detected: { player: 22, unit: 55, key: "DetectedUnit" }, // EVENT_(PLAYER_)UNIT_DETECTED
+  changedOwner: { player: 270, unit: 287, key: "ChangingUnit" }, // EVENT_(PLAYER_)UNIT_CHANGE_OWNER
 };
 /** A hero levelling up or learning a skill (7.17). */
 export interface HeroEvent {
@@ -3039,7 +3040,7 @@ export class Interpreter {
    *  GetTriggerUnit and its own response (GetRevivableUnit, GetRevivingUnit, GetDetectedUnit);
    *  an acquire's target is GetEventTargetUnit; a detection's detector is
    *  GetEventDetectingPlayer. A player-unit event is filed under the SUBJECT's owner — the hero's,
-   *  or the detected unit's — and the two acquire events have only a unit form. */
+   *  or the detected unit's, or whoever a taken unit was taken from — and the two acquire events have only a unit form. */
   pumpUnitNews(events: ReadonlyArray<UnitNewsEvent>): void {
     for (const e of events) {
       const ev = UNIT_NEWS[e.kind];
@@ -3048,6 +3049,11 @@ export class Interpreter {
       if (ev.key) responses.set(ev.key, unit);
       if (e.other) responses.set("EventTargetUnit", this.rt.unitForSim(e.other));
       if (e.kind === "detected" && e.player >= 0) responses.set("EventDetectingPlayer", this.rt.playerHandle(e.player));
+      if (e.kind === "changedOwner") {
+        // As SetUnitOwner raises it: the player is the one who LOST the unit.
+        responses.set("ChangingUnitPrevOwner", this.rt.playerHandle(e.player));
+        responses.set("TriggerPlayer", this.rt.playerHandle(e.player));
+      }
       this.dispatchToRegs(responses, this.unitEventRegs(ev.unit, ev.player), (reg) =>
         (ev.player >= 0 && reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, ev.player, e.unit.owner, unit)) ||
         (reg.kind === "unitEvent" && this.unitEventIs(reg, ev.unit) && this.paramUnitIs(reg, unit)));

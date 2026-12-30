@@ -281,7 +281,9 @@ export function registerWorldNatives(rt: Runtime): void {
     u.player = newOwner;
     if (u.simId >= 0) c.rt.hooks?.setUnitOwner?.(u.simId, newOwner, changeColor);
     // EVENT_PLAYER_UNIT_CHANGE_OWNER = ConvertPlayerUnitEvent(270). Fire it for the
-    // losing player's registration (the common "any unit" reg covers every slot).
+    // losing player's registration (the common "any unit" reg covers every slot), and its
+    // unit form EVENT_UNIT_CHANGE_OWNER = ConvertUnitEvent(287), which is what a creep's loot
+    // trigger is registered on. A unit an ability takes raises both off SimWorld.takeUnit.
     if (prev !== newOwner) {
       const resp = new Map<string, JassValue>([
         ["ChangingUnit", a[0]],
@@ -290,6 +292,7 @@ export function registerWorldNatives(rt: Runtime): void {
         ["TriggerPlayer", c.rt.playerHandle(prev)],
       ]);
       c.fireEvent?.("playerUnitEvent", resp, (p) => c.rt.enumIndex(p[1] ?? JNULL) === 270 && c.rt.data<JassPlayer>(p[0])?.index === prev);
+      c.fireEvent?.("unitEvent", resp, (p) => c.rt.enumIndex(p[1] ?? JNULL) === 287 && c.rt.data<JassUnit>(p[0]) === u);
     }
     return JNULL;
   });

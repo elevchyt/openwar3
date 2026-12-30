@@ -8008,6 +8008,9 @@ export class MapViewerScene {
     sw.captureAcquires = any("unitEvent", 60);
     sw.captureInRange = any("unitEvent", 61);
     sw.captureDetects = any("playerUnitEvent", 22) || any("unitEvent", 55);
+    // CHANGE_OWNER — 270 player / 287 unit: a unit taken by Charm, the Scepter, Control Magic or
+    // Possession (SetUnitOwner raises its own). Every creep's loot trigger is registered on it.
+    sw.captureOwnerChanges = any("playerUnitEvent", 270) || any("unitEvent", 287);
     // SELECTED / DESELECTED — 24/25 player, 57/58 unit. Not a sim capture: a selection is
     // not world state, so the RTS diffs its own (see RtsController.drainSelectionEvents) and
     // this flag only decides whether we bother asking.
