@@ -54,6 +54,92 @@ const near = (a, b, e = 1) => Math.abs(a - b) <= e;
   check("Charm takes Doom off", !doomed.doomed && !doomed.silenced);
 }
 
+// ── A creep taken is a creep no longer ──────────────────────────────────────────────────────────
+// Charm changed the owner and left the creep in it: the unit went on leashing to its old camp,
+// dropping the target it had been ordered onto and dozing off at night (reported from play: "it was
+// not following my attack orders but i could move it"). Every ability that takes a unit goes
+// through SimWorld.takeUnit, so each of them is asked.
+{
+  const POST = 2000;
+  const each = (w, secs, fn) => { for (let t = 0; t < secs; t += S.DT) { w.tick(S.DT); fn(); } };
+  const order = (w, c, t) => w.issueAttack(c.id, t.id, false, true); // a player's right click
+  const scene = (code, over = {}) => {
+    const w = S.world(200, { tech: true });
+    const taker = spawn(w, "Nbrn", POST, POST - 300, 0, { isHero: true, ...IDLE });
+    const creep = spawn(w, "nftt", POST, POST, -1, { team: -1, isCreep: true, guardX: POST, guardY: POST, campPostX: POST, campPostY: POST, aggroRange: 500, canSleep: true, isSummon: code === "Acmg", ...over });
+    const mate = spawn(w, "nftt", POST + 150, POST, -1, { team: -1, isCreep: true, guardX: POST + 150, guardY: POST, campPostX: POST + 150, campPostY: POST, aggroRange: 500, ...IDLE });
+    return { w, creep, mate, take: () => (code === "possess" ? w.takeUnit(creep, 0, 0) : cast(w, code, taker, creep)) };
+  };
+  for (const [name, code] of [["Charm", "ANch"], ["the Scepter of Mastery", "AIco"], ["Control Magic", "Acmg"], ["Possession", "possess"]]) {
+    { // Ordered onto something past MaxGuardDistance (1000) from the camp it came from.
+      const { w, creep, take } = scene(code);
+      take();
+      const prey = spawn(w, "hfoo", POST + 2200, POST, 1, { ...IDLE, maxHp: 9000, baseMaxHp: 9000, hp: 9000 });
+      order(w, creep, prey);
+      let kept = true;
+      each(w, 14, () => { kept &&= creep.order === "attack" && creep.targetId === prey.id; });
+      check(`${name}: an ordered attack is carried out, however far from the old camp`, kept && prey.hp < 9000, [creep.owner, creep.order, creep.targetId === prey.id, Math.round(creep.x - POST), prey.hp]);
+    }
+    { // …and it stays on the one it was ordered onto, with others about and hitting it.
+      const { w, creep, take } = scene(code);
+      take();
+      const prey = spawn(w, "hpea", POST + 700, POST, 1, { ...IDLE, maxHp: 9000, baseMaxHp: 9000, hp: 9000 });
+      const rival = spawn(w, "hfoo", POST + 350, POST, 1, { hp: 9000, maxHp: 9000, baseMaxHp: 9000 });
+      creep.hp = creep.maxHp = creep.baseMaxHp = 9000;
+      order(w, creep, prey);
+      const seen = new Set();
+      each(w, 8, () => { seen.add(creep.targetId); });
+      check(`${name}: …on the target it was given`, seen.size === 1 && seen.has(prey.id), [...seen].map((id) => (id === prey.id ? "prey" : id === rival.id ? "rival" : id)));
+    }
+    { // Left where it is told to stand: it neither walks home nor sleeps.
+      const { w, creep, take } = scene(code);
+      take();
+      w.timeOfDay = 0; // midnight
+      w.issueMove(creep.id, POST, POST + 900);
+      run(w, 16);
+      check(`${name}: it stays where it is sent, awake`, Math.hypot(creep.x - POST, creep.y - (POST + 900)) < 80 && !creep.asleep && !creep.returning, [Math.round(creep.y - POST), creep.asleep, creep.returning]);
+    }
+    { // Taken on its way home, asleep, or on its new owner's own unit: none of that comes with it.
+      const { w, creep, mate, take } = scene(code);
+      const ours = spawn(w, "hfoo", POST + 60, POST + 60, 0, IDLE);
+      w.issueAttack(creep.id, ours.id);
+      run(w, 0.2);
+      take();
+      run(w, 1);
+      check(`${name}: it leaves off its new owner's unit`, creep.targetId !== ours.id, creep.targetId);
+      const q = scene(code);
+      q.w.issueMove(q.creep.id, POST, POST + 900);
+      q.w.queueOrder(q.creep.id, { kind: "move", x: POST, y: POST - 900 });
+      q.take();
+      run(q.w, 2);
+      check(`${name}: every order it had is dropped, the queued ones too`, q.creep.order === "idle" && !q.creep.orderQueue.length && Math.hypot(q.creep.x - POST, q.creep.y - POST) < 40, [q.creep.order, q.creep.orderQueue.length, Math.round(q.creep.y - POST)]);
+      const b = scene(code); b.creep.asleep = true; b.take();
+      check(`${name}: a sleeper wakes`, !b.creep.asleep && !b.creep.isCreep, [b.creep.asleep, b.creep.isCreep]);
+      check(`${name}: its old camp-mate is still a creep`, mate.isCreep && mate.owner === -1);
+    }
+  }
+  { // Possession from the button on: a Banshee's cast, her channel, her soul landing in the creep.
+    const { w, creep } = scene("cast");
+    w.tech.setResearchLevel(0, "Ruba", 2); // Banshee Master Training
+    const her = teach(spawn(w, "uban", POST, POST - 250, 0, { ...IDLE, maxMana: 400, mana: 400, maxHp: 9000, baseMaxHp: 9000, hp: 9000 }), "Aps2");
+    const went = w.issueCast(her.id, def("Aps2").code, creep.id, creep.x, creep.y);
+    each(w, 9, () => {});
+    check("a possessed creep is its new owner's, idle, and no creep", went && creep.owner === 0 && creep.order === "idle" && !creep.isCreep, [went, w.castError(her.id, def("Aps2").code, creep.id), creep.owner, creep.order, creep.isCreep]);
+    const prey = spawn(w, "hfoo", POST + 2200, POST, 1, { ...IDLE, maxHp: 9000, baseMaxHp: 9000, hp: 9000 });
+    order(w, creep, prey);
+    let kept = true;
+    each(w, 14, () => { kept &&= creep.order === "attack" && creep.targetId === prey.id; });
+    check("…and carries out an ordered attack far from its old camp", kept && prey.hp < 9000, [creep.order, creep.targetId === prey.id, prey.hp]);
+  }
+  { // The other way round: a creep's own Charm brings a player's unit to the CREEPS' side.
+    const w = S.world(200, { tech: true });
+    const witch = spawn(w, "nftt", POST, POST, -1, { team: -1, isCreep: true, guardX: POST, guardY: POST, ...IDLE });
+    const foot = spawn(w, "hfoo", POST + 300, POST, 0);
+    cast(w, "ANch", witch, foot);
+    check("a creep's Charm makes a creep of it, on guard where it stands", foot.isCreep && foot.owner === -1 && foot.team === -1 && Math.abs(foot.guardX - foot.x) < 1, [foot.isCreep, foot.owner, foot.guardX]);
+  }
+}
+
 // ── Control Magic ───────────────────────────────────────────────────────────────────────────────
 {
   const w = S.world(64, { tech: true });

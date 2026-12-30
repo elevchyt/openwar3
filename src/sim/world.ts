@@ -28194,6 +28194,10 @@ export class SimWorld {
    *  • a Kodo lets its meal out alive (1:41), and Doom is off ("Everything about Doom").
    *
    * Only these: a script's SetUnitOwner is not on the video and hands over the body alone.
+   *
+   * What does NOT come with it is what it was doing: every order is dropped, the queued ones and a
+   * cast under way included (the developer's rule), and a creep stops being one (`takeSide`). Both
+   * are done here and nowhere else, so an ability that takes a unit has them by coming through here.
    */
   private takeUnit(u: SimUnit, owner: number, team: number): void {
     if (u.devouring > 0) {
@@ -28211,8 +28215,43 @@ export class SimWorld {
       }
     }
     this.changedHands.add(u.id);
+    // Before the owner changes: a queue cleared pays back what its old owner had paid.
+    this.clearQueue(u.id);
+    this.stop(u.id);
     this.changeUnitOwner(u, owner, team);
+    // To the creeps' side when a creep is what took it (`ACch`), to a player's otherwise.
+    this.takeSide(u, owner < 0 && team === -1 ? "creep" : "player");
     this.recomputeStats(u);
+  }
+
+  /**
+   * What a unit IS follows who it now belongs to: the half of a change of owner that
+   * `changeUnitOwner` does not do, shared by the abilities (`takeUnit`) and the script's
+   * SetUnitOwner. A creep handed to a player stops guarding a camp, sleeping at it and walking home
+   * to it: left on, a charmed Ogre let go of the target it was ordered onto for whatever its old
+   * camp would have fought. A unit handed to Neutral Hostile starts guarding where it stands, as a
+   * creep the script creates does (RtsController.createScriptUnit); and only the passive slots'
+   * units are held out of the fight.
+   */
+  private takeSide(u: SimUnit, side: "creep" | "passive" | "victim" | "player", slot = -1): void {
+    u.neutralPassive = side === "passive";
+    u.neutralSlot = side === "passive" || side === "victim" ? slot : -1; // Neutral Victim/Extra's own slot (jassOwnerOf)
+    if (side === "creep" && !u.isCreep && !u.isHero) {
+      u.isCreep = true;
+      u.guardX = u.campPostX = u.x;
+      u.guardY = u.campPostY = u.y;
+      u.guardFacing = u.facing;
+      u.aggroRange = u.weapon?.acquire ?? u.aggroRange;
+    } else if (side !== "creep" && u.isCreep) {
+      u.isCreep = false;
+      u.asleep = false;
+      u.returning = false;
+      u.campGuard = false;
+      u.campHelper = false;
+      u.creepFighting = false;
+      u.ensnareSeen = null;
+      u.strayT = 0;
+    }
   }
 
   /** SetUnitOwner: hand a unit to another player (Charm, and the JASS native). The COLOUR
@@ -28752,23 +28791,7 @@ export class SimWorld {
     if (u) {
       this.changeUnitOwner(u, owner, team);
       if (!side) return;
-      // What the unit IS follows who it now belongs to. A creep handed to a player stops
-      // guarding a camp and walking home to it; a unit handed to Neutral Hostile starts guarding
-      // where it stands, as a creep the script creates does (RtsController.createScriptUnit);
-      // and only the passive slots' units are held out of the fight.
-      u.neutralPassive = side === "passive";
-      u.neutralSlot = side === "passive" || side === "victim" ? slot : -1; // Neutral Victim/Extra's own slot (jassOwnerOf)
-      if (side === "creep" && !u.isCreep && !u.isHero) {
-        u.isCreep = true;
-        u.guardX = u.campPostX = u.x;
-        u.guardY = u.campPostY = u.y;
-        u.guardFacing = u.facing;
-        u.aggroRange = u.weapon?.acquire ?? u.aggroRange;
-      } else if (side !== "creep" && u.isCreep) {
-        u.isCreep = false;
-        u.asleep = false;
-        u.returning = false;
-      }
+      this.takeSide(u, side, slot);
     }
   }
   /** JASS SetUnitMoveSpeed — the current move speed (buffs recompute from baseSpeed,

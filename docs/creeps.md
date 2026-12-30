@@ -451,6 +451,16 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).
 
+## A creep that is taken is a creep no longer
+
+Charm, the Scepter of Mastery, Control Magic and Possession all hand a unit over through ONE door,
+`SimWorld.takeUnit`, and an ability that takes a unit must come through it too. It drops every order
+the unit had, queued ones and a cast under way included (the developer's rule), and `takeSide`, which
+the script's `SetUnitOwner` shares, ends the creep in it: no post to walk home to, no sleep, no camp.
+`changeUnitOwner` alone changes the colours and nothing else. Charm used it bare once, and a charmed
+Troll let go of every target it was ordered onto while it still obeyed a move. The other way round, a
+unit a creep charms (`ACch`) goes on guard where it stands. `tools/tests/sim-taken-units-test.cjs`.
+
 ## Traps
 
 - `creepInFight` walks the camp (`campFightTarget`); ask it on an edge or for the few creeps that

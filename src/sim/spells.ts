@@ -1973,6 +1973,17 @@ function keepAbilities(api: SpellApi, t: SimUnit): void {
   if (t.abilities.every((a) => api.unitMeets(t, a.id))) t.mercenary = true;
 }
 
+/** Charm and the Scepter of Mastery: the unit is the caster's from here on, with the abilities it
+ *  could use before (keepAbilities). What it leaves behind — its orders, its camp — is
+ *  `SimWorld.takeUnit`'s, which Control Magic and Possession come through as well. */
+const takeControl: Handler = (api, caster, def, _rank, ctx) => {
+  const t = api.getUnit(ctx.targetId);
+  if (!t || api.popIllusion(t) || t.isHero) return;
+  keepAbilities(api, t);
+  api.changeOwner(t, caster.owner, caster.team);
+  if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
+};
+
 /** Frost Armor's cast, shared by its two codes (`AUfu` autocast, `AUfa` plain) — see the
  *  handlers' own comment for the row's columns. */
 const frostArmor: Handler = (api, caster, def, rank, ctx) => {
@@ -4356,17 +4367,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.possess(caster.id, t.id, hold, def);
   },
 
-  // Charm (Dark Ranger, ult) — take control of a non-hero enemy of level ≤ dataA. The unit
-  // keeps the abilities it could use before (keepAbilities).
-  ANch: (api, caster, def, _rank, ctx) => {
-    const t = api.getUnit(ctx.targetId);
-    // The level cap is a CREEP's, and `targetError` keeps it (creepLevel): a player's Frost Wyrm and a
-    // Mountain Giant with no skin, both level 6, are charmed ("Everything about Charm", 2:10, 10:28).
-    if (!t || api.popIllusion(t) || t.isHero) return;
-    keepAbilities(api, t);
-    api.changeOwner(t, caster.owner, caster.team);
-    if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
-  },
+  // Charm (Dark Ranger, ult) — take control of a non-hero enemy of level ≤ dataA. The level cap is a
+  // CREEP's, and `targetError` keeps it (creepLevel): a player's Frost Wyrm and a Mountain Giant with
+  // no skin, both level 6, are charmed ("Everything about Charm", 2:10, 10:28).
+  ANch: takeControl,
 
   // Transmute (Alchemist, ult) — melt a non-hero target down for gold. Its whole effect is a
   // transaction, and both halves are the row's own numbers.
@@ -5010,16 +5014,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Scepter of Mastery (`AIco`, "ItemCommand") — "Transfers control of the targeted non-Hero
   // unit to the player who uses the Scepter. The transfer of control is PERMANENT." Charm in
-  // everything but the code, and like Charm it is capped by `DataA "Maximum Creep Level"` = 5
-  // (enforced with the rest of the refusals, in itemUseError, so a click on something too big
-  // costs no charge).
-  AIco: (api, caster, def, _rank, ctx) => {
-    const t = api.getUnit(ctx.targetId);
-    if (!t || api.popIllusion(t) || t.isHero) return;
-    keepAbilities(api, t);
-    api.changeOwner(t, caster.owner, caster.team);
-    if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
-  },
+  // everything but the code, so it IS Charm's handler; and like Charm it is capped by `DataA
+  // "Maximum Creep Level"` = 5 (enforced with the rest of the refusals, in itemUseError, so a
+  // click on something too big costs no charge).
+  AIco: takeControl,
 
   // CLOUD (`Aclf`, the Dragonhawk Rider's) and the Horn of the Clouds (`AIfg`, the same code)
   // — "Cast on enemy buildings with ranged attacks to stop the buildings from attacking.
