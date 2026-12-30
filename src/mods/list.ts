@@ -18,19 +18,25 @@ export interface Mod {
   enabled: boolean;
   /** Files this mod has in common with another, by that mod's id. Read both ways round. */
   shares: Record<string, number>;
+  /** A whole game: chosen on the main menu, not laid over the others. */
+  game: boolean;
+  /** An archive in it is locked by its author, so nothing in that can be read. */
+  locked: boolean;
 }
 
 /** One mod as the shell lists it. */
 export interface ModRow {
   id: string; title: string; file: string; from: string; about: string;
   bytes: number; files: number; enabled: boolean; shares: Record<string, number>;
+  /** Absent on a shell older than them. */
+  game?: boolean; locked?: boolean;
 }
 
 /** `window.ow3native.mods` (electron/preload.cjs). An import resolves to the new mod's id, or null when it was cancelled. */
 export interface ModsBridge {
   list(): Promise<ModRow[]>;
   /** The switched-on mods and their files, for the game to read. Absent on a shell older than it. */
-  started?(): Promise<Array<{ id: string; title: string; paths: string[] }>>;
+  started?(): Promise<Array<{ id: string; title: string; paths: string[]; archives?: Array<{ path: string; size: number }>; game?: boolean }>>;
   arrange(rows: Array<{ id: string; enabled: boolean }>): Promise<void>;
   remove(id: string): Promise<boolean>;
   reveal(id: string): Promise<void>;
@@ -48,6 +54,7 @@ export const modsBridge = (): ModsBridge | null =>
 export const modFromRow = (r: ModRow): Mod => ({
   id: r.id, name: plain(r.title || modNameFrom(r.file) || r.file) || "Mod", from: plain(r.from), about: plain(r.about),
   mb: r.bytes / (1024 * 1024), files: r.files, enabled: r.enabled, shares: r.shares,
+  game: r.game === true, locked: r.locked === true,
 });
 
 export interface Conflicts { wins: Array<{ mod: Mod; files: number }>; loses: Array<{ mod: Mod; files: number }> }
@@ -75,7 +82,7 @@ export class ModList {
     const at = this.index(m.id);
     this.mods.forEach((o, i) => {
       const files = m.shares[o.id] ?? o.shares[m.id] ?? 0;
-      if (o.id !== m.id && o.enabled && files) (at < i ? out.wins : out.loses).push({ mod: o, files });
+      if (o.id !== m.id && o.enabled && o.game === m.game && files) (at < i ? out.wins : out.loses).push({ mod: o, files });
     });
     return out;
   }

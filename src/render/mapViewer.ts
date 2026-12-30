@@ -237,6 +237,8 @@ import { loadTechRegistry, type TechRegistry } from "../data/techtree";
 import { loadUpgradeRegistry, type UpgradeRegistry } from "../data/upgrades";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { MAP_SKIN_FILE, mapSkinOverlay, parseMapSkin, setMapSkinOverlay, type MapSkin } from "../data/mapSkin";
+import { gameHeader, gameName } from "../mods/games";
+import { modRace, type ModRace } from "../mods/races";
 import { setMapFont } from "../ui/gameFont";
 import { decodeGameText } from "../vfs/gameText";
 
@@ -2123,6 +2125,30 @@ export class MapViewerScene {
   private readonly talkers = new Talkers();
   private voiceTimer = 0;
   private localRace: PlayableRace = "human";
+  /** …and in a whole-game mod, the race of the mod's own that each seat plays (mods/races.ts). */
+  private modRaces = new Map<number, ModRace>();
+  private get localModRace(): ModRace | null {
+    return this.modRaces.get(this.localPlayer) ?? null;
+  }
+  /** The local player's section of UI\war3skins.txt. */
+  private get skinSection(): string {
+    return this.localModRace?.skin ?? SKIN_SECTION[this.localRace];
+  }
+  /** A line that is worded per race ("Build more Farms", "Summon more Ziggurats"). */
+  private raceLine(key: string): string {
+    return this.strings.forRace(key, this.localRace, this.localModRace?.index);
+  }
+  /** A race's own voice for a UI cue: NoGold + Orc → NoGoldOrc. A mod's race names its row in its
+   *  skin section ("NoGoldSound=NoGoldNaga"), since most of them speak with one of the four's. */
+  private raceCue(cue: string): string {
+    if (this.localModRace) {
+      for (const key of [`${cue}Sound`, cue]) {
+        const row = this.skinValue(key);
+        if (row) return row;
+      }
+    }
+    return `${cue}${UI_SOUND_RACE[this.localRace]}`;
+  }
   // Footprints of registered resource nodes, for unstamping on removal.
   private nodeFootprints = new Map<number, { fp: Footprint; x: number; y: number }>();
   /** Every tree and mine the MAP laid out, as `registerResourceNodes` laid it — `nodeFootprints`
@@ -2942,7 +2968,7 @@ export class MapViewerScene {
       this.rts.onAllianceChange = (source, other, type, value) => {
         if (other !== this.localPlayer || type !== AllianceType.SharedControl) return;
         // The giver named as a chat line names its speaker: the dot, then the Ally Color Mode's colour.
-        this.announce(fillSlots(this.strings.forRace(value ? "Controlgranted" : "Controlrevoked", this.localRace), [this.colouredName(source, true)]));
+        this.announce(fillSlots(this.raceLine(value ? "Controlgranted" : "Controlrevoked"), [this.colouredName(source, true)]));
       };
       // Ally Color Mode changed (the button right of the minimap, Alt-A, or a script's
       // SetAllyColorFilterState): the field has already been re-tinted by the controller —
@@ -3777,6 +3803,10 @@ export class MapViewerScene {
     const races = new Map(config.slots.map((s) => [s.id, resolveRace(s.race)]));
     this.localRace = races.get(this.localPlayer) ?? "human";
     this.matchRaces = races;
+    this.modRaces = new Map(config.slots.flatMap((s) => {
+      const race = modRace(this.vfs, s.modRace);
+      return race ? [[s.id, race] as const] : [];
+    }));
     this.randomSeats = new Set(config.slots.filter((s) => s.random || s.race === "random").map((s) => s.id));
     this.meleeTeams = new Map(config.slots.map((s) => [s.id, s.team]));
     this.logSlots = config.slots;
@@ -3984,7 +4014,7 @@ export class MapViewerScene {
           ...(s.controller === "computer"
             ? { ai: !melee ? "map" as const : s.aiPlus ? "plus" as const : "classic" as const, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL }
             : {}),
-          race: races.get(s.id) ?? String(s.race),
+          race: modRace(this.vfs, s.modRace)?.label ?? races.get(s.id) ?? String(s.race),
           team: s.team,
           color: rts.playerColor(s.id),
           // The recording player's anonymous id (game/replayUpload.ts) is written onto their seat
@@ -3994,7 +4024,7 @@ export class MapViewerScene {
       localPlayer: this.rulesHere ? this.pageSeat : this.localPlayer,
       observer: this.observer && !this.rulesHere,
       simHz: this.simHz,
-      edition: isRoc() ? "roc" : "tft",
+      ...gameHeader(),
       patch: patchLevel(),
     };
     const rec = new ReplayRecorder(header, () => ({ t: this.simTick - this.replayTick0, ph: this.replayPhase() }));
@@ -5823,7 +5853,8 @@ export class MapViewerScene {
       ? config.slots.filter((s) => s.controller === "user" || s.controller === "computer").map((s) => s.id)
       : [this.localPlayer];
     const spawned = [...this.rts.simView.units.values()].some((u) => seats.includes(u.owner));
-    if (!engine || !spawned) {
+    // A mod's script asks each player for their race first, and founds the bases when it has heard.
+    if (!engine || (!spawned && !this.modRaces.size)) {
       console.warn(`[jass] melee init did not spawn a base (script: ${engine ? "ran" : "absent"}) — using the built-in roster.`);
       await this.startMeleeFallback(config, races);
     }
@@ -6033,7 +6064,8 @@ export class MapViewerScene {
     const types = new Set(roster);
     const fielded = new Set<string>();
     for (const u of this.rts?.simWorld.units.values() ?? []) fielded.add(u.typeId);
-    for (const race of new Set(this.matchRaces.values())) {
+    for (const seat of this.modRaces.keys()) for (const id of this.producibleRoster(this.localRace, seat)) types.add(id);
+    for (const race of new Set(this.modRaces.size ? [] : this.matchRaces.values())) {
       if (race === this.localRace) continue;
       const theirs = this.producibleRoster(race);
       if (theirs.length && fielded.has(theirs[0])) for (const id of theirs) types.add(id);
@@ -6065,8 +6097,11 @@ export class MapViewerScene {
    *  builds, and what each of those buildings trains or upgrades into. The start preload
    *  fetches this set for every race in the match and the portrait warmer walks the local
    *  one — one definition of "what this player is about to need". */
-  private producibleRoster(race: PlayableRace = this.localRace): string[] {
-    const workerId = (STARTING_UNITS[race] ?? []).map((s) => s.id).find((id) => WORKERS[id]);
+  private producibleRoster(race: PlayableRace = this.localRace, seat = this.localPlayer): string[] {
+    // A mod's race is nowhere listed: its worker is the one its script put on the field.
+    const workerId = this.modRaces.has(seat)
+      ? [...(this.rts?.simWorld.units.values() ?? [])].find((u) => u.owner === seat && !u.building && u.worker && this.tech.builds(u.typeId).length)?.typeId
+      : (STARTING_UNITS[race] ?? []).map((s) => s.id).find((id) => WORKERS[id]);
     const out = new Set<string>();
     if (workerId) out.add(workerId);
     for (const bid of workerId ? this.tech.builds(workerId) : []) {
@@ -7765,6 +7800,7 @@ export class MapViewerScene {
         slots: opts.slots.map((s) => ({
           index: s.id,
           raceIndex: RACE_INDEX[opts.races?.get(s.id) ?? resolveRace(s.race)],
+          ...(s.modRace ? { modRace: s.modRace } : {}),
           // common.j: MAP_CONTROL_USER = ConvertMapControl(0), _COMPUTER = 1 (NOT 1 and 2 —
           // we had it off by one, so `GetPlayersByMapControl(MAP_CONTROL_USER)` built an
           // EMPTY force and every GUI "for each user player" loop silently did nothing.
@@ -8303,7 +8339,7 @@ export class MapViewerScene {
     // Orc-bordered) — that's what the war3skins.txt section names are (see fdf/library.ts).
     // The same sections hold the MUSIC playlists, which is how melee gives an Orc player
     // orc music: SetMapMusic("Music", …) → [Orc] Music_V1 (7.20).
-    const skin = SKIN_SECTION[this.localRace];
+    const skin = this.skinSection;
     if (this.sounds) this.sounds.musicSkin = skin;
     // Floating combat text is world-anchored (project() hands it canvas CSS pixels), so it
     // belongs in the world layer — the leaderboard/multiboard/timers below are SCREEN-anchored
@@ -13625,7 +13661,7 @@ export class MapViewerScene {
       return;
     }
     // `scale` is the splat's half-width, so a radius-`area` circle maps directly.
-    this.splats.add("aoe", hit[0], hit[1], area, AOE_SPLAT_TEXTURE[this.localRace]);
+    this.splats.add("aoe", hit[0], hit[1], area, this.localModRace ? this.skinPath("PlacementCursor") : AOE_SPLAT_TEXTURE[this.localRace]);
     this.aoeSplatShown = true;
     // Green-tint the units this cast would actually affect (applied in applyFogTint).
     this.rts?.setAoeHighlight(this.rts?.aoeTargetIds(hit[0], hit[1]) ?? []);
@@ -15330,7 +15366,7 @@ export class MapViewerScene {
     // strip's gap, the message column) stack over the console chrome rather than under it.
     // Its art is read through the map's archive too: a war3mapSkin.txt [CustomSkin] may name an
     // icon the map imports for the resource bar (data/mapSkin.ts).
-    this.consoleUi = new ConsoleUi(ui, this.assetFiles(), SKIN_SECTION[this.localRace], {
+    this.consoleUi = new ConsoleUi(ui, this.assetFiles(), this.skinSection, {
       openPanel: (panel) => this.togglePanel(panel),
       disabledPanels: () => this.deadPanels(),
       mountClock: (slot) => this.mountClock(slot),
@@ -15361,7 +15397,7 @@ export class MapViewerScene {
       // except Exit Program, which leaves the GAME (see `leave`).
       void this.leave(scores);
     };
-    this.gameMenu = new EscMenu(ui, this.vfs, SKIN_SECTION[this.localRace], {
+    this.gameMenu = new EscMenu(ui, this.vfs, this.skinSection, {
       // Return to Game puts back only what OPENING the menu took away. A match somebody
       // deliberately stopped stays stopped — that pause is not this panel's to lift, and the
       // button that does lift it is sitting right above this one wearing KEY_RESUME_GAME.
@@ -15422,7 +15458,7 @@ export class MapViewerScene {
       canRestart: () => !!this.onRestart && !this.multiplayerMatch && !this.replayPlayback && !this.restartDisabled,
     });
     this.allies?.dispose();
-    this.allies = new AllianceDialogOverlay(ui, this.vfs, SKIN_SECTION[this.localRace], {
+    this.allies = new AllianceDialogOverlay(ui, this.vfs, this.skinSection, {
       localPlayer: this.localPlayer,
       colorOf: (p) => this.rts?.playerColor(p) ?? p,
       // Everyone but yourself, and only seated slots — the matrix has 16 rows (12 players
@@ -15454,7 +15490,7 @@ export class MapViewerScene {
       lockedTeams: this.lockTeams,
     });
     this.questLog?.dispose();
-    this.questLog = new QuestDialogOverlay(ui, this.vfs, SKIN_SECTION[this.localRace], {
+    this.questLog = new QuestDialogOverlay(ui, this.vfs, this.skinSection, {
       quests: () => this.mapScript?.interp.rt.quests ?? [],
       // The w3i name is routinely a TRIGSTR_ placeholder; the script's runtime holds the
       // table that resolves it (empty until a script loads one, which resolves to itself).
@@ -15467,12 +15503,12 @@ export class MapViewerScene {
       onClose: () => this.syncPanelPause(),
     });
     this.logDialog?.dispose();
-    this.logDialog = new LogDialogOverlay(ui, this.vfs, SKIN_SECTION[this.localRace], {
+    this.logDialog = new LogDialogOverlay(ui, this.vfs, this.skinSection, {
       lines: () => this.messageLog,
       onClose: () => this.syncPanelPause(), // OK and Escape — doors `togglePanel` never sees
     });
     this.chatDialog?.dispose();
-    this.chatDialog = new ChatDialogOverlay(ui, this.vfs, SKIN_SECTION[this.localRace], {
+    this.chatDialog = new ChatDialogOverlay(ui, this.vfs, this.skinSection, {
       // Rendered on the way out, never on the way in: the colours are today's (see renderChat).
       history: () => this.chatHistory.map((line) => this.renderChat(line)),
       log: () => this.messageLog,
@@ -15786,6 +15822,8 @@ export class MapViewerScene {
   private raceName(p: number): string | undefined {
     const race = this.randomSeats.has(p) ? "random" : this.matchRaces.get(p);
     if (!race) return undefined;
+    const mod = race === "random" ? undefined : this.modRaces.get(p);
+    if (mod) return mod.label;
     const key = RACE_STRING_KEY[race];
     return this.globalStrings?.strings.get(key) ?? key;
   }
@@ -15895,7 +15933,7 @@ export class MapViewerScene {
     const who = `|r${this.colouredName(from, true)}${GOLD}`;
     const key = g > 0 && l > 0 ? "Goldandlumberfromally" : g > 0 ? "Goldfromally" : "Lumberfromally";
     const args = g > 0 && l > 0 ? [g, l, who] : [g > 0 ? g : l, who];
-    this.announce(`${GOLD}${fillSlots(this.strings.forRace(key, this.localRace), args)}|r`);
+    this.announce(`${GOLD}${fillSlots(this.raceLine(key), args)}|r`);
   }
 
   /**
@@ -16506,6 +16544,7 @@ export class MapViewerScene {
       player: seat.id,
       name: this.playerLabel(seat.id),
       race: this.matchRaces.get(seat.id) ?? "human",
+      ...(this.modRaces.has(seat.id) ? { skin: this.modRaces.get(seat.id)!.skin } : {}),
       team: seat.team,
       color: rts.playerColor(seat.id),
       won: this.gameResults.get(seat.id) === PLAYER_GAME_RESULT_VICTORY,
@@ -16539,7 +16578,8 @@ export class MapViewerScene {
   private mountClock(slot: HTMLElement): boolean {
     this.clock?.dispose();
     this.clock = null;
-    if (!this.vfs.exists(timeIndicatorPath(this.localRace))) return false;
+    const model = this.localModRace ? this.skinPath("TimeOfDayIndicator").replace(/\.mdl$/i, ".mdx") : timeIndicatorPath(this.localRace);
+    if (!this.vfs.exists(model)) return false;
     const canvas = document.createElement("canvas");
     canvas.className = "hud-clock-canvas";
     slot.appendChild(canvas);
@@ -16548,7 +16588,7 @@ export class MapViewerScene {
     // to lay out with before the model has loaded and told us the real ratio.
     slot.style.aspectRatio = "2";
     const clock = new TimeIndicatorClock(canvas, this.vfs);
-    void clock.load(this.localRace).then((ok) => {
+    void clock.load(model).then((ok) => {
       if (!ok) return;
       slot.style.aspectRatio = String(clock.aspect);
       this.clock = clock;
@@ -16642,12 +16682,16 @@ export class MapViewerScene {
    *  doesn't have passes through, exactly as `FdfLibrary.decorate` lets a literal path do; a
    *  value with no extension (the console tiles are stored that way) gets `.blp`. */
   private skinPath(key: string): string {
+    const value = this.skinValue(key) ?? key;
+    return /\.[a-z]{3,4}$/i.test(value) ? value : `${value}.blp`;
+  }
+
+  private skinValue(key: string): string | undefined {
     if (!this.skins) {
       const bytes = this.vfs.rawBytes(WAR3SKINS);
       this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     }
-    const value = skinValue(this.skins, SKIN_SECTION[this.localRace], key) ?? key;
-    return /\.[a-z]{3,4}$/i.test(value) ? value : `${value}.blp`;
+    return skinValue(this.skins, this.skinSection, key);
   }
 
   /** Keep the portrait canvas showing the selected unit's animated bust. */
@@ -19426,8 +19470,8 @@ export class MapViewerScene {
    *  a sentence to go with it. */
   private refuse(errorKey: string): void {
     const voice = ERROR_VOICE[errorKey];
-    this.hud?.showError(this.strings.forRace(errorKey, this.localRace));
-    this.sounds?.playUi(voice ? `${voice}${UI_SOUND_RACE[this.localRace]}` : "InterfaceError");
+    this.hud?.showError(this.raceLine(errorKey));
+    this.sounds?.playUi(voice ? this.raceCue(voice) : "InterfaceError");
   }
 
   /** Is this world point on the ground the camera is looking at? The rect is the very one
@@ -19515,8 +19559,8 @@ export class MapViewerScene {
     }
     // forRace on every key: the four-way rows (Goldminelow, Goldminedestroyed)
     // are indexed by it and the rest come back whole, exactly as `refuse` relies on.
-    if (key) this.hud?.showError(this.strings.forRace(key, this.localRace));
-    this.sounds?.playUi(`${sound}${UI_SOUND_RACE[this.localRace]}`);
+    if (key) this.hud?.showError(this.raceLine(key));
+    this.sounds?.playUi(this.raceCue(sound));
   }
 
   /**
@@ -20036,7 +20080,9 @@ export class MapViewerScene {
     const dirs: Record<PlayableRace, string> = { human: "Human", orc: "Orc", undead: "Undead", nightelf: "NightElf" };
     // Map first, as every other art lookup: a map may import a sheet of its own at the stock path
     // (Kobold Kingdom ships `UI\Cursor\HumanCursor.blp`). The menus keep the install's.
-    const bytes = this.assetFiles().rawBytes(`UI\\Cursor\\${dirs[this.localRace]}Cursor.blp`);
+    const bytes = this.assetFiles().rawBytes(this.localModRace
+      ? this.skinPath("Cursor").replace(/\.mdl$/i, ".blp")
+      : `UI\\Cursor\\${dirs[this.localRace]}Cursor.blp`);
     const sheet = bytes ? blpToCanvas(bytes) : null;
     if (!sheet) return;
     this.cursorSheet = sheet; // reused to build the target reticle (row 2) + tinted hand
@@ -21466,7 +21512,7 @@ export class MapViewerScene {
         // Which Warcraft III the player's folder is (vfs/loader.ts) — a report from another
         // machine is otherwise silent on it, and a 1.29 install reads its scripts differently.
         "warcraft iii": installedBuild() || "unknown",
-        edition: isRoc() ? "Reign of Chaos" : "The Frozen Throne",
+        edition: gameName(),
         patch: patchLevel(),
         mode: this.rulesHere ? "single player (rules on their own thread)" : rts.networked ? "LAN (host)" : "single player",
         "game speed": gameSpeedLabel(this.speed, null),
@@ -21488,7 +21534,7 @@ export class MapViewerScene {
       .map((s) => ({
         player: s.id,
         name: this.playerLabel(s.id),
-        race: this.matchRaces.get(s.id) ?? String(s.race),
+        race: this.modRaces.get(s.id)?.label ?? this.matchRaces.get(s.id) ?? String(s.race),
         team: s.team,
         controller: s.controller === "user"
           ? (s.id === this.localPlayer && this.observer ? "observer" : "human")
@@ -21728,7 +21774,7 @@ export class MapViewerScene {
         // never stacked — four buildings finishing together leave the last one's line up.
         for (const c of world.drainBuildCompletions()) {
           if (c.owner !== this.localPlayer) continue;
-          this.sounds?.playUi(`JobDoneSound${UI_SOUND_RACE[this.localRace]}`);
+          this.sounds?.playUi(this.raceCue("JobDoneSound"));
           this.announceCompleted(this.registry.get(world.units.get(c.buildingId)?.typeId ?? "")?.name);
           this.noteCompletion(world.units.get(c.buildingId));
         }
@@ -21741,7 +21787,7 @@ export class MapViewerScene {
         // map gets his new sword the moment the Blacksmith finishes.
         for (const r of world.drainResearchCompletions()) {
           if (r.owner !== this.localPlayer) continue;
-          this.sounds?.playUi(`ResearchComplete${UI_SOUND_RACE[this.localRace]}`);
+          this.sounds?.playUi(this.raceCue("ResearchComplete"));
           // …and the same one-line "Completed: " the finished BUILDING prints above, for the
           // same reason: the fanfare names nothing, and a base that researches two things at
           // once plays the identical chime twice. What it names is the UPGRADE — the LEVEL's
@@ -21760,7 +21806,7 @@ export class MapViewerScene {
         // on their own thread every upgrade finished without a word.
         for (const c of world.drainUpgradeCompletions()) {
           if (c.owner !== this.localPlayer) continue;
-          this.sounds?.playUi(`UpgradeComplete${UI_SOUND_RACE[this.localRace]}`);
+          this.sounds?.playUi(this.raceCue("UpgradeComplete"));
           this.announceCompleted(this.registry.get(c.to)?.name);
           this.noteCompletion(world.units.get(c.buildingId));
         }

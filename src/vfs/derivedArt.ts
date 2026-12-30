@@ -1,4 +1,5 @@
 import type { DataSource } from "./types";
+import { onEditionChange } from "../data/edition";
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
 import { encodeBlp } from "../assets/blpEncode";
 import { decodeGameText } from "./gameText";
@@ -350,7 +351,10 @@ export class DerivedArtDataSource implements DataSource {
   /** Lower-cased path → the derived bytes, or null for "asked, and nothing to derive from". */
   private derived = new Map<string, Uint8Array | null>();
 
-  constructor(private base: DataSource) {}
+  constructor(private base: DataSource) {
+    // Another game's icons are derived from that game's (vfs/gameMod.ts).
+    onEditionChange(() => this.derived.clear());
+  }
 
   get label(): string {
     return this.base.label;

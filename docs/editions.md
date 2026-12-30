@@ -23,6 +23,9 @@ scene/panels/logo reload as the other game's (`MenuScene.reloadEdition`), the gl
 wind swap (`GlueAudio.swapEdition`), and the new main menu arrives on its chrome Birth as the
 black lifts. The choice is remembered (`localStorage` `openwar3.edition`).
 
+With a whole-GAME mod enabled in Options → Mods the button opens a list instead: the two editions, then
+the mod (docs/mods.md). `setGame` in `src/data/edition.ts` is the one door for all of them.
+
 ## What the switch changes, and where each piece is read
 
 ### 1. The object tables — a data set, laid over the live paths

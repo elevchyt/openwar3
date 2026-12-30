@@ -214,18 +214,14 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ours goes in `DATA_DIR` (main.mjs), never `app.getPath("userData")`, and a new top-level name
   joins `OURS` there, or the first launch after an update moves it into `Chromium/`. An install
   made before this layout is moved on its first launch, all or nothing.
-- **Mods:** read the head of [`electron/modStore.mjs`](electron/modStore.mjs) before touching
-  Options → Mods ([`src/ui/modsPanel.ts`](src/ui/modsPanel.ts), [`src/mods/`](src/mods/)). Imported
-  mods live in `mods/` in the data folder, never in the player's install; the panel is the desktop
-  app's (greyed elsewhere, sample rows under `pnpm dev`). A link is fetched by
-  [`electron/downloadLink.mjs`](electron/downloadLink.mjs); a site that refuses one opens in a window for the player to press its download button
-  (`electron/modIpc.mjs`). A program inside a mod is deleted, never run, and no mod gets a built-in
-  download link. The game reads the enabled ones through [`src/vfs/mods.ts`](src/vfs/mods.ts), a
-  layer on the store itself (under the patches and the edition overlay), top of the list first; a
-  file no mod has is the game's, and so is a ROW or a KEY that a mod's table leaves out
-  ([`src/vfs/mergeText.ts`](src/vfs/mergeText.ts)). The rules thread mounts the same list. Mods
-  are mounted once, at launch, so leaving Options with a changed list offers a restart. **An MPQ
-  inside a mod is kept but not read yet**, which is what the whole-game mods need.
+- **Mods:** read [`docs/mods.md`](docs/mods.md) before touching Options → Mods
+  ([`src/ui/modsPanel.ts`](src/ui/modsPanel.ts)), [`src/mods/`](src/mods/), [`src/vfs/mods.ts`](src/vfs/mods.ts)
+  or [`src/vfs/gameMod.ts`](src/vfs/gameMod.ts). Imported mods live in `mods/` in the data folder, never in
+  the player's install; a program inside one is deleted, never run, and no mod gets a built-in download
+  link. The highest enabled mod with a file wins it, and what no mod has, down to a table's row or key, is
+  the game's. A whole-GAME mod (its own `common.j`, more than four races) is not laid over the others: the
+  main menu's edition button becomes a list and ONE is played (`playedGame()`). There Computer+ and
+  Multiplayer are off (`plusAllowed()`), and the mod's own AI scripts play.
 - **One game at a time:** a launch CLOSES the copy already open
   ([`electron/singleInstance.mjs`](electron/singleInstance.mjs)), then waits for port 8787: the
   page's localStorage (profiles, options, campaign progress) is filed under its ORIGIN, port

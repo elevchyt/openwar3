@@ -45,7 +45,9 @@ import {
   customCampaignKey, isCampaignFile, loadCampaignPresets, openCustomCampaign, setActiveCampaign,
   type CampaignPresets, type CustomCampaign,
 } from "./data/customCampaigns";
-import { isRoc, setEdition, setMapDataSet } from "./data/edition";
+import { edition, isRoc, setGame, setMapDataSet, type Edition } from "./data/edition";
+import { gameHeader, gameOf, playedGame, sameGame } from "./mods/games";
+import { modRaces } from "./mods/races";
 import {
   isCampaignOpen, loadDifficulty, markMissionComplete, saveDifficulty, type Difficulty,
 } from "./data/campaignProgress";
@@ -295,7 +297,7 @@ function mainMenuScreen(vfs: DataSource): { chrome: "MainMenu"; mount: () => Pro
     mount: async () => {
       const screen = await mountFdfMainMenu(ui, vfs, {
         onSinglePlayer: () => void glue.goTo(singlePlayerScreen(vfs)),
-        onEdition: () => void switchEdition(vfs),
+        onGame: (edition, mod) => void switchGame(vfs, edition, mod),
         onLan: () => void glue.goTo(lanScreen(vfs)),
         onOptions: () => void glue.goTo(optionsScreen(vfs)),
         onCredits: () => void startCredits(vfs),
@@ -419,7 +421,8 @@ async function offerReconnect(vfs: DataSource): Promise<void> {
 }
 
 /**
- * The main menu's edition button: Reign of Chaos ↔ The Frozen Throne (docs/editions.md).
+ * The main menu's edition button: Reign of Chaos ↔ The Frozen Throne (docs/editions.md), or a
+ * whole-game mod in its place (ui/gameSwitch.ts).
  *
  * The whole menu fades to black as it stands; under the black the edition flips — which re-points
  * every object table (src/vfs/edition.ts) and every versioned war3skins key — the 3D scene, both
@@ -427,9 +430,11 @@ async function offerReconnect(vfs: DataSource): Promise<void> {
  * everything this module remembered about the other edition's campaigns is dropped. The new main
  * menu then arrives on its own chrome Birth as the black lifts.
  */
-async function switchEdition(vfs: DataSource): Promise<void> {
+async function switchGame(vfs: DataSource, to: Edition, mod: string | null): Promise<void> {
+  if (to === edition() && mod === (playedGame()?.id ?? null)) return;
   await glue.crossWorlds(async () => {
-    setEdition(isRoc() ? "tft" : "roc");
+    setGame(to, mod);
+    dressPage(vfs); // a mod may bring its own hand and panels
     campaigns = [];
     campaignState = null;
     await menuScene?.reloadEdition();
@@ -1000,7 +1005,7 @@ async function saveCurrentGame(name: string): Promise<string> {
     config,
     campaign: pendingCampaign ? { ...pendingCampaign, difficulty: campaignState?.difficulty ?? loadDifficulty() } : undefined,
     profile: activeProfile() ?? undefined,
-    edition: isRoc() ? "roc" : "tft",
+    ...gameHeader(),
     patch: patchLevel(),
     localPlayer: cap.localPlayer,
   };
@@ -1015,7 +1020,7 @@ async function saveCurrentGame(name: string): Promise<string> {
 function saveLoadRefusal(h: SaveHeader): string | null {
   // Another OpenWar3 build's save loads as it is — only the game files are checked.
   if (saveIncompatibility(h) === "game") return `This game was saved on Warcraft III ${h.gameVersion}; OpenWar3 plays ${SAVE_GAME_VERSION}.`;
-  if (h.edition !== (isRoc() ? "roc" : "tft")) return h.edition === "roc" ? "This game was saved in Reign of Chaos." : "This game was saved in The Frozen Throne.";
+  if (!sameGame(h)) return `This game was saved in ${gameOf(h)}.`;
   return null;
 }
 
@@ -1419,8 +1424,10 @@ async function startGame(
   const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
   let rules: RulesThread | null = null;
   const onPage = alone ? rulesStayBecause(config) : "not a match played alone";
-  if (onPage) console.info(`[rules] on the page: ${onPage}`);
-  else {
+  if (onPage) {
+    console.info(`[rules] on the page: ${onPage}`);
+    if (playedGame()) config = { ...config, slots: config.slots.map(settledRace) };
+  } else {
     const path = mapPath ?? (map instanceof File ? [...installMaps].find(([, f]) => f === map)?.[0] : undefined) ?? config.mapName ?? info.name;
     config = settled(config);
     rules = RulesThread.start(mountedInstall()!, mapBytes, path, config, { map: { path, name: info.name, hash: fnv64(mapBytes), size: mapBytes.length }, install: installFlavour }, mapCanvas.clientHeight);
@@ -1648,6 +1655,18 @@ function rulesStayBecause(config: MeleeConfig): string | null {
   return null;
 }
 
+function settledRace(s: SlotConfig): SlotConfig {
+  const vfs = resolver.installSource;
+  const own = vfs ? modRaces(vfs) : [];
+  if (own.length && (s.controller === "user" || s.controller === "computer")) {
+    // A seat that never saw the pulldown keeps the race of the four it has.
+    const kept = s.modRace ?? (s.race === "random" ? 0 : own.find((r) => r.base === s.race)?.index ?? 0);
+    const race = own.find((r) => r.index === kept) ?? own[Math.floor(Math.random() * own.length)];
+    return { ...s, race: race.base, modRace: race.index, ...(kept ? {} : { random: true }) };
+  }
+  return s.race === "random" ? { ...s, race: resolveRace(s.race), random: true } : s;
+}
+
 /** The config with every roll in it made, so that two copies of the match make the same ones. */
 function settled(config: MeleeConfig): MeleeConfig {
   const seat = config.slots.find((s) => s.id === config.localPlayer) ?? config.slots.find((s) => s.controller === "user");
@@ -1655,7 +1674,7 @@ function settled(config: MeleeConfig): MeleeConfig {
     ...config,
     localPlayer: seat?.id,
     seed: config.seed ?? randomSeed(),
-    slots: config.slots.map((s) => (s.race === "random" ? { ...s, race: resolveRace(s.race), random: true } : s)),
+    slots: config.slots.map(settledRace),
   };
 }
 
@@ -1973,6 +1992,21 @@ async function showMainMenu(vfs: DataSource): Promise<void> {
   }
 }
 
+/** What the page itself wears of the game's art: the pointer, and the panels every hover hint and
+ *  right-click menu is drawn in. */
+function dressPage(vfs: DataSource): void {
+  applyMenuCursor(vfs); // WC3 human hand cursor in the menus
+  // Every `setGameTip` hover hint from here on wears the game's tooltip art (the command card's border strip
+  // and fill), menus included — the update prompt's release link is up before any screen that
+  // could otherwise have dressed it (src/ui/updatePrompt.ts).
+  const blp = (path: string): HTMLCanvasElement | null => {
+    const bytes = vfs.rawBytes(path);
+    return bytes ? blpToCanvas(bytes) : null;
+  };
+  setGameTipSkin(tooltipSkinVars(blp));
+  setContextMenuSkin(blp); // …and so does every right-click menu (src/ui/contextMenu.ts)
+}
+
 /** Everything mounting an install sets up EXCEPT showing the menu: the resolver, the map list,
  *  the cursor and the audio. Split out from onFilesLoaded because a scripted boot that goes
  *  straight into a match (src/dev/devBoot.ts) needs all of this and none of the menu. */
@@ -1987,17 +2021,8 @@ function mountInstall(load: GateLoad): void {
   ((window as unknown as { openwar3: Record<string, unknown> }).openwar3 ??= {}).vfs = load.vfs;
   gate?.dispose();
   gate = null;
-  applyMenuCursor(load.vfs); // WC3 human hand cursor in the menus
+  dressPage(load.vfs);
   applyGameFont(load.vfs); // Friz Quadrata TT, out of the install's own Fonts\ (issue #72)
-  // Every `setGameTip` hover hint from here on wears the game's tooltip art (the command card's border strip
-  // and fill), menus included — the update prompt's release link is up before any screen that
-  // could otherwise have dressed it (src/ui/updatePrompt.ts).
-  const blp = (path: string): HTMLCanvasElement | null => {
-    const bytes = load.vfs.rawBytes(path);
-    return bytes ? blpToCanvas(bytes) : null;
-  };
-  setGameTipSkin(tooltipSkinVars(blp));
-  setContextMenuSkin(blp); // …and so does every right-click menu (src/ui/contextMenu.ts)
   // Audio: every sound comes out of the archives, so this is the first moment it can exist.
   // The gate button the player just pressed is also the gesture that opens the browser's
   // autoplay gate, so the theme can start with the menu.

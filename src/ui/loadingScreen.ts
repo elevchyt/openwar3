@@ -7,6 +7,9 @@ import {
   type LoadingScreenDef,
 } from "../data/loadingScreens";
 import { RACE_LABEL, type Race } from "../data/races";
+import { WAR3SKINS, parseWar3Skins, skinValue } from "../data/war3skins";
+import { modRace } from "../mods/races";
+import { decodeGameText } from "../vfs/gameText";
 import { layer, LOADING_OVERRIDE, OW3_STRINGS } from "../overrides";
 import type { DataSource } from "../vfs/types";
 import type { MapInfo } from "../world/mapInfo";
@@ -447,6 +450,10 @@ async function chooseBackground(
     // clip is what lights up THIS chapter's location on the map (data/loadingScreens.ts).
     if (def && vfs.exists(def.model)) return { path: def.model, sequence: def.sequence };
   }
+  const own = modRace(vfs, localSlot(config)?.modRace);
+  const skins = own && vfs.rawBytes(WAR3SKINS);
+  const art = own && skins && skinValue(parseWar3Skins(decodeGameText(skins)), own.skin, "LoadingMeleeBackground")?.replace(/\.mdl$/i, ".mdx");
+  if (art && vfs.exists(art)) return { path: art, sequence: 0 };
   const path = multiplayerLoadingScreen(localRace(config));
   if (vfs.exists(path)) return { path, sequence: 0 };
   return { path: GENERIC_LOADING_SCREEN, sequence: 0 };
@@ -613,7 +620,7 @@ function captions(
     // absent reads as the slot's own index (SlotConfig.color).
     const dot = dotted ? teamColorHex(opts.vfs, row.slot.color ?? row.slot.id) : null;
     out[`LoadingPlayerSlotName${i}`] = dot ? `|c${dot}${CHAT_PLAYER_DOT}|r ${name}` : name;
-    out[`LoadingPlayerSlotRace${i}`] = RACE_LABEL[row.slot.race];
+    out[`LoadingPlayerSlotRace${i}`] = modRace(opts.vfs, row.slot.modRace)?.label ?? RACE_LABEL[row.slot.race];
     // LoadingPlayerSlotLevel is the ladder level Battle.net puts beside a name. A local game
     // has no ladder, so it stays empty — as it does in the real client's local games.
   });

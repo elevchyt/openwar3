@@ -12,7 +12,8 @@
 //
 // The game reads the ones that are on through `started` and the install scheme's `/mod` route
 // (electron/install.mjs `serveMod`), and lays them over the install (src/vfs/mods.ts). An MPQ inside
-// a mod is kept but NOT read yet.
+// a mod is read as files of the mod's own, unless it is a whole GAME (mpqPeek.mjs): that one is
+// played from the main menu's switcher instead (src/vfs/gameMod.ts), one at a time.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rm, unlink } from "node:fs/promises";
@@ -20,6 +21,7 @@ import { basename, dirname, extname, join, relative } from "node:path";
 import { randomBytes } from "node:crypto";
 import { isArchive } from "./downloadLink.mjs";
 import { checkLink, downloadArchive, survey, unpack } from "./downloadInstall.mjs";
+import { peekMpq } from "./mpqPeek.mjs";
 
 const STAGING = ".importing-";
 /** The folders the game's own files start in (lower case): what tells a mod's root from its wrapper. */
@@ -117,10 +119,23 @@ async function collect(root, files, opts, depth = 0) {
   return about;
 }
 
+/** Of one archive shipped in several languages, each in a folder of its own beside the first, the
+ *  English one: it is the language the rest of the game's text is likeliest to be in. */
+function oneLanguage(archives) {
+  const nameOf = (a) => basename(a.path).toLowerCase();
+  return archives.filter((a) => {
+    const twins = archives.filter((o) => nameOf(o) === nameOf(a));
+    return a === (twins.find((o) => /english|\beng?\b/i.test(dirname(o.path))) ?? twins[0]);
+  });
+}
+
 /** Every file under `dir`: how many, how big, and the game paths two mods can clash on. A file at
- *  the root is a readme or an archive, and has no game path. `paths`: in lower case → as the disk has it. */
+ *  the root is a readme or an archive, and has no game path. `paths`: in lower case → as the disk has it.
+ *  `archives`: the MPQs to read. `game`: one of them is a whole game. `locked`: one says it is an MPQ and is not. */
 async function measure(dir) {
   const paths = new Map();
+  let archives = [];
+  let locked = false;
   let files = 0;
   let bytes = 0;
   const queue = [dir];
@@ -130,11 +145,18 @@ async function measure(dir) {
       const full = join(at, e.name);
       if (e.isDirectory()) { queue.push(full); continue; }
       files++;
-      bytes += (await lstat(full)).size;
-      if (at !== dir) paths.set(relative(dir, full).replace(/\\/g, "/").toLowerCase(), relative(dir, full).replace(/\\/g, "/"));
+      const { size } = await lstat(full);
+      bytes += size;
+      const path = relative(dir, full).replace(/\\/g, "/");
+      if (await isMpq(full)) {
+        const mpq = await peekMpq(full);
+        if (mpq) archives.push({ path, size, game: mpq.game });
+        else locked = true;
+      } else if (at !== dir) paths.set(path.toLowerCase(), path);
     }
   }
-  return { files, bytes, paths };
+  archives = oneLanguage(archives);
+  return { files, bytes, paths, archives, game: archives.some((a) => a.game), locked };
 }
 
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
@@ -166,7 +188,7 @@ export function createModStore(dir, { warn = () => {} } = {}) {
   };
 
   const sizeUp = async (id) => {
-    if (!measured.has(id)) measured.set(id, await measure(join(dir, id, "files")).catch(() => ({ files: 0, bytes: 0, paths: new Map() })));
+    if (!measured.has(id)) measured.set(id, await measure(join(dir, id, "files")).catch(() => ({ files: 0, bytes: 0, paths: new Map(), archives: [], game: false, locked: false })));
     return measured.get(id);
   };
 
@@ -209,14 +231,14 @@ export function createModStore(dir, { warn = () => {} } = {}) {
       const out = [];
       for (const { id, enabled } of rows()) {
         const about = readJson(join(dir, id, "mod.json")) ?? {};
-        const { files, bytes, paths } = await sizeUp(id);
+        const { files, bytes, paths, game, locked } = await sizeUp(id);
         const shares = {};
         for (const other of out) {
           let n = 0;
           for (const p of measured.get(other.id).paths.keys()) if (paths.has(p)) n++;
           if (n) shares[other.id] = n;
         }
-        out.push({ id, enabled, title: String(about.title ?? ""), file: String(about.file ?? ""), from: String(about.from ?? ""), about: String(about.about ?? ""), files, bytes, shares });
+        out.push({ id, enabled, title: String(about.title ?? ""), file: String(about.file ?? ""), from: String(about.from ?? ""), about: String(about.about ?? ""), files, bytes, shares, game, locked });
       }
       return out;
     },
@@ -227,7 +249,8 @@ export function createModStore(dir, { warn = () => {} } = {}) {
       for (const { id, enabled } of rows()) {
         if (!enabled) continue;
         const about = readJson(join(dir, id, "mod.json")) ?? {};
-        out.push({ id, title: String(about.title || about.file || ""), paths: [...(await sizeUp(id)).paths.values()] });
+        const { paths, archives, game } = await sizeUp(id);
+        out.push({ id, title: String(about.title || about.file || ""), paths: [...paths.values()], archives: archives.map(({ path, size }) => ({ path, size })), game });
       }
       return out;
     },

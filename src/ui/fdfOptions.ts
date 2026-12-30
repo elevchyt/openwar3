@@ -1,3 +1,4 @@
+import { plusAllowed } from "../mods/games";
 import type { DataSource } from "../vfs/types";
 import type { SoundBoard } from "../audio/sounds";
 import { mountFdfScreen, type FdfScreen, type FdfScreenHandlers } from "./fdf/render";
@@ -333,6 +334,13 @@ export async function mountOptions(
         // A browser tab keeps the browser's own vsync, and no page can switch it off.
         c.checked = true;
         c.setEnabled(false);
+        return;
+      }
+      if (d.key === "computerPlusDefault" && !plusAllowed()) {
+        // Another game's computers play a whole-game mod (mods/games.ts): what is saved is kept.
+        c.checked = false;
+        c.setEnabled(false);
+        s.setEnabled(d.frame.replace("CheckBox", "Label"), false);
         return;
       }
       c.checked = bool(working[d.key]);

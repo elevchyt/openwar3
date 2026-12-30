@@ -4253,6 +4253,8 @@ body.in-game .fdf-screen.fdf-ingame {
 .fdf-disabled > .fdf-disabled-face { opacity: 1; }
 .fdf-disabled { pointer-events: none; }
 .fdf-disabled .fdf-btn-text span { color: var(--fdf-disabled-color, #808080) !important; }
+/* A line of text greyed by itself: the label beside a dead checkbox. */
+.fdf-frame.fdf-disabled > span { color: #808080 !important; }
 /* A dropdown pressed out of a BUTTON (PlayerSlot's TeamButton) has no TEXT child to grey —
    its label is the popup's own title frame, and it greys with the rest of the widget. */
 .fdf-disabled .fdf-popup-title span { color: var(--fdf-disabled-color, #808080) !important; }
@@ -5182,8 +5184,10 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
 
 /* The inventory cover — the crest the console wears when the selection has no pockets.
    Drawn at its own aspect over that corner of the band (CONSOLE_INVENTORY_COVER in
-   ui/hud.ts), so the texture is never stretched. */
+   ui/hud.ts), so the texture is never stretched. ConsoleUI.fdf takes the console's bottom band from
+   0.3125 of a texture's height down, and a mod's cover (Empire of the Tides) has the top bar above. */
 .hud-inventory-cover {
+  clip-path: inset(31.25% 0 0 0);
   background: var(--hud-inventory-cover) 0 0 / 100% 100% no-repeat;
   pointer-events: none;
 }
@@ -5360,6 +5364,13 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
 /* ---------------------------------------------------------------------------
    The context menu (ui/contextMenu.ts, docs/context-menu.md) — the one right-click menu, on the
    glue screens and in a match. */
+/* The main menu's edition button once it opens a list of games (ui/gameSwitch.ts). */
+.ow3-game-face { position: absolute; inset: 14%; background: center / 100% 100% no-repeat; pointer-events: none; }
+.ow3-game-arrow {
+  position: absolute; right: 16%; bottom: 17%; width: 26%; height: 16%;
+  background: #fcd312; clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none;
+}
+
 .ctx-menu {
   position: fixed;
   z-index: 10002;

@@ -1,4 +1,5 @@
 import { SOUND_GROUP, type SoundBoard } from "../audio/sounds";
+import { plusAllowed } from "../mods/games";
 import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 
 // The game options (issue #81) — the settings the Options screen exposes, persisted to
@@ -543,7 +544,7 @@ const bool = (v: OptionValue): boolean => v === true;
  *  Computer+ as default AI", read straight from the committed store because the Custom Game
  *  screen is mounted long after the Options screen has been closed. */
 export function computerPlusDefault(): boolean {
-  return loadOptions().computerPlusDefault === true;
+  return plusAllowed() && loadOptions().computerPlusDefault === true;
 }
 
 /** The decibels the volume sliders span, top to bottom (ours — no file states the game's

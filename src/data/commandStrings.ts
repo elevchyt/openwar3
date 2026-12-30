@@ -96,10 +96,11 @@ export class CommandStrings {
 
   /** A race-indexed error ("Nofood" → the caller's own supply building). Entries that
    *  aren't race-indexed just come back whole, so this is safe on any key. */
-  forRace(key: string, race: PlayableRace): string {
+  forRace(key: string, race: PlayableRace, modRace?: number): string {
     const parts = this.get(key).split(",");
     if (parts.length < RACE_ORDER.length) return parts[0] ?? "";
-    return parts[RACE_ORDER.indexOf(race)] ?? parts[0];
+    // A whole-game mod's list goes on in its own numbering (mods/races.ts).
+    return parts[modRace ? modRace - 1 : RACE_ORDER.indexOf(race)] ?? parts[0];
   }
 }
 

@@ -3,7 +3,7 @@
 // the thread's own seat is a watcher's, so the script's `GetLocalPlayer` and everything it puts on
 // "a player's screen" goes the way it goes to a player on another machine (docs/multiplayer.md).
 
-import { setEdition, setMapDataSet } from "../data/edition";
+import { setGame, setMapDataSet } from "../data/edition";
 import { setPatchLevel, patchLevel } from "../patches";
 import { MapViewerScene } from "../render/mapViewer";
 import { useHeadlessImages } from "../render/assetSolver";
@@ -37,7 +37,7 @@ export async function hostMatch(m: RulesStart, post: (m: FromRules) => void, fil
   const at = performance.now();
   const took = (what: string): void => console.info(`[rules] ${what} at ${(performance.now() - at).toFixed(0)} ms`);
   useHeadlessImages();
-  setEdition(m.edition);
+  setGame(m.edition, m.game);
   if (m.patch !== patchLevel()) setPatchLevel(m.patch);
   const load = await loadProfile(openInstall(m.install), DEFAULT_PROFILE, () => {});
   applyGameFont(load.vfs); // a map measures the words it frames

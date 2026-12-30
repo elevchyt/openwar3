@@ -1,3 +1,4 @@
+import { plusAllowed } from "../mods/games";
 import type { SoundBoard } from "../audio/sounds";
 import type { DataSource } from "../vfs/types";
 import type { FdfLibrary } from "./fdf/library";
@@ -154,6 +155,13 @@ export class EscOptions {
     if (d.kind === "bool") {
       const c = screen.checkBox(name);
       if (!c) return;
+      if (d.key === "computerPlusDefault" && !plusAllowed()) {
+        // Another game's computers play a whole-game mod (mods/games.ts): what is saved is kept.
+        c.checked = false;
+        c.setEnabled(false);
+        screen.setEnabled(d.frame.replace("CheckBox", "Label"), false);
+        return;
+      }
       c.checked = this.working[d.key] === true;
       c.onChange = (v) => commit(v);
     } else if (d.kind === "range") {

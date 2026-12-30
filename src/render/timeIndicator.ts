@@ -119,8 +119,7 @@ export class TimeIndicatorClock {
   }
 
   /** Load the race's indicator model. Resolves false if the install can't supply it. */
-  async load(race: PlayableRace): Promise<boolean> {
-    const path = timeIndicatorPath(race);
+  async load(path: string): Promise<boolean> {
     if (!this.vfs.exists(path)) return false;
     const bytes = await this.vfs.read(path);
     // The viewer's Geoset keeps only GL buffer offsets, so parse the MDX a second

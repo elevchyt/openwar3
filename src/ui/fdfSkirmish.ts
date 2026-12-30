@@ -1,6 +1,8 @@
 import { MELEE_NORMAL } from "../ai/ids";
 import { soloComputerSeats } from "../ai/plus/customMaps";
 import { computerPlusDefault } from "../data/options";
+import { plusAllowed } from "../mods/games";
+import { modRaces } from "../mods/races";
 import { ADVANCED_OPTIONS_OVERRIDE, OW3_STRINGS } from "../overrides";
 import type { DataSource } from "../vfs/types";
 import { RACES, RACE_LABEL, type Race } from "../data/races";
@@ -71,6 +73,8 @@ interface Slot {
    *  (src/ai/ids.ts). Meaningless on any other controller and left at NORMAL there. */
   ai: number;
   race: Race;
+  /** …or in a whole-game mod, its number for one of its own (mods/races.ts); 0 is Random. */
+  modRace?: number;
   team: number;
   handicap: number;
   /**
@@ -212,7 +216,7 @@ export async function mountSkirmish(
       }));
       // Mini Dota opens as a three-a-side against Computer+ (Normal), ready to start. The switch
       // is the whole match's, so it comes on with the seats and goes back with the next map.
-      const computers = soloComputerSeats(info.classification, new Set(slots.filter(isSeated).map((s) => s.id)));
+      const computers = plusAllowed() && soloComputerSeats(info.classification, new Set(slots.filter(isSeated).map((s) => s.id)));
       if (computers) {
         for (const s of slots) if (computers.has(s.id)) s.controller = "computer";
         plusBefore ??= advanced.computerPlus;
@@ -371,11 +375,20 @@ export async function mountSkirmish(
       // An EMPTY slot has nothing to configure: on an Open/Closed row the real client greys
       // the race, team, colour and handicap and leaves only the slot menu live.
       const seated = isSeated(slot);
-      const race = s.popup(`RaceMenu${i}`);
+      // A whole-game mod may bring races of its own (mods/races.ts), numbered as it numbers them.
+      // Its PlayerSlot.fdf lays the handicap pulldown over the race one, and that is where they go.
+      const own = modRaces(vfs);
+      const race = s.popup(own.length ? `HandicapMenu${i}` : `RaceMenu${i}`);
       if (race) {
-        race.setOptions(RACES.map((r) => ({ value: r, label: RACE_LABEL[r] })));
-        race.value = slot.race;
-        race.onChange = (v) => { slot.race = v as Race; };
+        if (own.length) {
+          race.setOptions([...own.map((r) => ({ value: String(r.index), label: r.label })), { value: "0", label: RACE_LABEL.random }]);
+          race.value = String(slot.modRace ?? 0);
+          race.onChange = (v) => { slot.modRace = Number(v); };
+        } else {
+          race.setOptions(RACES.map((r) => ({ value: r, label: RACE_LABEL[r] })));
+          race.value = slot.race;
+          race.onChange = (v) => { slot.race = v as Race; };
+        }
         // Note "fixed player settings" does NOT reach the race: on WarChasers (which sets the
         // flag) the client still opens the race menu on both seated rows — yours and the AI's.
         race.setEnabled(seated);
@@ -412,7 +425,7 @@ export async function mountSkirmish(
         };
         colour.setEnabled(seated);
       }
-      const handicap = s.popup(`HandicapMenu${i}`);
+      const handicap = own.length ? null : s.popup(`HandicapMenu${i}`);
       if (handicap) {
         handicap.setOptions(HANDICAPS.map((p) => ({ value: String(p), label: `${p}%` })));
         handicap.value = String(slot.handicap);
@@ -466,6 +479,8 @@ export async function mountSkirmish(
     const plus = s.checkBox("ComputerPlusCheckBox");
     if (plus) {
       plus.checked = advanced.computerPlus;
+      plus.setEnabled(plusAllowed());
+      s.setEnabled("ComputerPlusLabel", plusAllowed());
       plus.onChange = (on) => { advanced.computerPlus = on; plusBefore = null; fill(s); };
     }
     const observer = s.checkBox("ObserverModeCheckBox");
@@ -598,6 +613,7 @@ function toConfig(
         id: s.id,
         controller: s.controller,
         race: s.race,
+        ...(s.modRace === undefined ? {} : { modRace: s.modRace }),
         team: s.team,
         color: s.color,
         startX: mapSlot?.startX ?? 0,

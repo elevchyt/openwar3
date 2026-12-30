@@ -51,6 +51,10 @@ w3i sets the melee flag) — and `tools/tests/ai-seating-test.cjs` pins each gua
 can quietly become the only one. Checked live on Orc03 too, by forcing `plus` onto a seat and
 asking `startMeleeAIFor` for `human.ai`: Blizzard's AI took it.
 
+A whole-GAME mod (docs/mods.md) refuses it too: its races and units are ones Computer+ has never heard
+of. Every checkbox is off and greyed while one is being played (`plusAllowed`, `src/mods/games.ts`), and
+the mod's own `.ai` scripts take the seats.
+
 ### …except an ALTERED MELEE map
 
 A custom map whose own script runs the WHOLE Melee Initialization — all eight `Melee*` calls a

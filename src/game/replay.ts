@@ -102,6 +102,8 @@ export interface ReplayHeader {
   /** Was the recorder only watching (Observer Mode)? */
   observer: boolean;
   edition: "roc" | "tft";
+  /** The whole-game mod it was played on, by name (mods/games.ts); none on the game's own two. */
+  gameMod?: string;
   patch: string;
   /** Set when something the replay cannot carry was used (the dev drawer's spawn tools): the
    *  match is still recorded, and the viewer is told it may not play back the same. */

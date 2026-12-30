@@ -73,6 +73,7 @@ import { type ItemRegistry } from "../data/items";
 import { BUILDER_ONLY, workerProfileFor, harvestAbilityOf, depotRoleFor, isHarvestCode, type PlayableRace } from "../data/races";
 import { AI_SCRIPT_FOR } from "../ai";
 import { armAiSeats, pickAi } from "./aiSeating";
+import { playedGame, plusAllowed } from "../mods/games";
 import { ScriptAi, type ScriptAiSources } from "../ai/scriptAi";
 import { CreepCaster } from "../ai/creeps";
 import { ComputerPlusAi, type ConcedeReading, type PlusHost, type PlusLogReading } from "../ai/plus";
@@ -1315,7 +1316,7 @@ export class RtsController {
     // race script if a chapter ever asks for one — and never Computer+, whatever the slot carries
     // (game/aiSeating.ts, pinned by tools/tests/ai-seating-test.cjs).
     this.campaignMatch = campaign;
-    slots = armAiSeats(slots, campaign);
+    slots = armAiSeats(slots, campaign || !plusAllowed());
     this.meleeSeats = new Map(slots.map((s) => [s.player, s]));
     // Is this a MELEE map? The lobby knows and the script does not, and it is the one thing
     // `startMeleeAIFor` needs that it cannot read off the seat — see there. A new match says
@@ -1502,8 +1503,10 @@ export class RtsController {
     // stands still for the match, which is what (4)Monolith's creep players used to do.
     // (game/aiSeating.ts `pickAi` — the whole decision, pinned headlessly.)
     const pick = pickAi(script, seat, { melee: this.meleeMap, alteredMelee: this.alteredMeleeMap, campaign: this.campaignMatch });
-    if (pick.ai === "script") return this.startScriptAI(player, script, seat);
-    const race = pick.race;
+    // A whole-game mod has a melee script for each of its races, under names of its own.
+    const modded = pick.ai === "script" && !!playedGame() && (this.meleeMap || this.alteredMeleeMap) && !!this.aiScriptHost?.sources(script, true);
+    if (pick.ai === "script" && !modded) return this.startScriptAI(player, script, seat);
+    const race = pick.ai === "script" ? seat.race : pick.race;
     // WHERE the computer's town is comes from its own buildings, never the lobby. common.ai
     // does not read a start location at all — its towns are the engine's (`TownHasHall`,
     // `TownHasMine`, `TownWithMine`), clusters around the player's halls — and by the time a
@@ -1552,7 +1555,7 @@ export class RtsController {
       // docs/computer-plus.md and `AiPlayer.bypassFog`, which it also switches off.
       return;
     }
-    const file = AI_SCRIPT_FOR[race];
+    const file = modded ? script : AI_SCRIPT_FOR[race];
     const sources = this.aiScriptHost?.sources(file, true) ?? null;
     if (!sources) {
       console.warn(`[ai] ${file}: this install has no such melee AI script — that computer's units cast, and it does nothing else`);

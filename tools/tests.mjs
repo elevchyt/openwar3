@@ -326,6 +326,7 @@ export const SUITES = {
     "word-filter-test.cjs",
     "mods-list-test.cjs",
     "vfs-mods-test.cjs",
+    "mod-game-test.cjs",
     "render-dds-mipmaps-test.cjs",
     "map-transfer-test.cjs",
     "voice-test.cjs",
@@ -353,6 +354,7 @@ export const SUITES = {
     build: ["tsc -p tools/tsconfig.jass.json"],
     tests: [
     "jass-audience-test.cjs",
+    "jass-cache-sync-test.cjs",
     "jass-chat-test.cjs",
     { file: "jass-camera-bounds-test.cjs", data: true },
     { file: "jass-quest-test.cjs", data: true },

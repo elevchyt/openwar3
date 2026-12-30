@@ -4,7 +4,7 @@
 import type { Mod } from "./list";
 
 const row = (id: string, name: string, from: string, mb: number, files: number, about: string, shares: Record<string, number> = {}, enabled = true): Mod =>
-  ({ id, name, from, about, mb, files, enabled, shares });
+  ({ id, name, from, about, mb, files, enabled, shares, game: false, locked: false });
 
 export const SAMPLE_MODS = (): Mod[] => [
   row("voices", "Sample Voices", "Mod DB", 656, 6225, "Voices, music and text in another language."),

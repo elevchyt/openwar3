@@ -66,9 +66,15 @@ const filesText = (n: number): string => `${n.toLocaleString("en-US")} ${n === 1
 const metaOf = (m: Mod): string =>
   [m.from && `from ${m.from}`, sizeText(m.mb), filesText(m.files)].filter(Boolean).join("  ·  ");
 
+const GAME_TEXT = "This mod is a game of its own. While it is switched on you can choose it on the main menu, with the button beside Single Player.";
+const LOCKED_TEXT = "|cffff8080Its author has locked its files, so OpenWar3 cannot read them.|r";
+
 /** "Overrides 34 files of X" / "7 files overridden by Y", in the green and red the game's own text uses. */
 function clashText(m: Mod): string {
+  if (m.locked) return LOCKED_TEXT;
   if (!m.enabled) return "|cff999999Switched off.|r";
+  // Played by itself, over everything else on the list (vfs/gameMod.ts).
+  if (m.game) return "";
   const { wins, loses } = list.conflicts(m);
   if (!wins.length && !loses.length) return "|cff999999Shares no files with your other mods.|r";
   return [
@@ -166,7 +172,7 @@ export class ModsPanel {
     host.texts.ModsInfoName = m?.name ?? "";
     host.texts.ModsInfoMeta = m ? metaOf(m) : "";
     host.texts.ModsInfoText = m
-      ? [m.about.replace(/\n/g, "|n"), clashText(m)].filter(Boolean).join("|n|n")
+      ? [m.game ? GAME_TEXT : "", m.about.replace(/\n/g, "|n"), clashText(m)].filter(Boolean).join("|n|n")
       : this.shell ? "No mods yet. Import one from disk or by link." : "Mods need the OpenWar3 desktop app.";
     return root;
   }

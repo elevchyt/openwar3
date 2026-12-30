@@ -41,16 +41,16 @@ export const COUNTDOWN_TICK = "ChatroomTimerTick";
 export class GlueAudio {
   private music = TFT_MUSIC;
   private ambience = TFT_AMBIENCE;
-  private readonly skins: Map<string, Map<string, string>>;
+  private skins = new Map<string, Map<string, string>>();
 
   constructor(private sounds: SoundBoard, private vfs: DataSource) {
-    const bytes = vfs.rawBytes(WAR3SKINS);
-    this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     this.pick();
   }
 
   /** Read the current edition's theme and wind (see the header). */
   private pick(): void {
+    const bytes = this.vfs.rawBytes(WAR3SKINS);
+    this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     const theme = skinValue(this.skins, "Default", "GlueMusic" + skinVersionSuffix())?.split(";")[0]
       ?? (isRoc() ? ROC_MUSIC : TFT_MUSIC);
     const other = isRoc() ? TFT_MUSIC : ROC_MUSIC;

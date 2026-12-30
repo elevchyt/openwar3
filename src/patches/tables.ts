@@ -189,8 +189,9 @@ function patchSlk(file: string, text: string, edits: FileEdits, problems: PatchP
 }
 
 /** `over`'s cells laid on `under`'s, matched by row id and column name; either may have rows and
- *  columns the other does not (a mod's table, vfs/mergeText.ts). */
-export function mergeSlk(under: string, over: string): string {
+ *  columns the other does not (a mod's table, vfs/mergeText.ts). `whole`: in a row both have, a
+ *  cell `over` leaves empty under a column of its own is empty. */
+export function mergeSlk(under: string, over: string, whole = false): string {
   const { head, grid } = parseSlk(under);
   const upper = parseSlk(over).grid;
   const header = grid.get(0) ?? new Map<number, string>();
@@ -216,7 +217,7 @@ export function mergeSlk(under: string, over: string): string {
     if (at === undefined) {
       grid.set((at = ++last), new Map());
       rowOf.set(id, at);
-    }
+    } else if (whole) for (const c of to.values()) if (c !== 0) grid.get(at)!.delete(c);
     for (const [c, raw] of cells) if (to.has(c)) grid.get(at)!.set(to.get(c)!, raw);
   }
   return writeSlk(head, grid);

@@ -31,7 +31,7 @@ function source(files) {
   };
 }
 const mod = (id, files) => ({
-  id, title: id, url: "", paths: Object.keys(files),
+  id, title: id, url: "", paths: Object.keys(files), archives: [], game: false, open: () => null,
   read: async (p) => { if (files[p] === null) throw new Error("gone"); return enc(files[p]); }, readSync: (p) => (files[p] === null ? null : enc(files[p])),
 });
 const row = (vfs, path, id) => { const m = new MappedData(); m.load(dec(vfs.rawBytes(path))); return m.map[id]?.map; };
@@ -90,6 +90,16 @@ const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => 
   check("…a tileset, with no outer folder", modGamePath("_tilesets/z.w3mod/ReplaceableTextures/Cliff/Cliff0.dds"), "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.dds");
   check("…its HD graphics are not ours to draw", modGamePath("war3.w3mod/_hd.w3mod/Units/x.mdx"), null);
   check("a readme stands for nothing", modGamePath("readme.txt"), null);
+
+  // The ground's later names: Classic Remastered's cliffs, and its terrain pack's `_diffuse`.
+  const ground = new ModsDataSource(source({ "TerrainArt\\Ruins\\Ruins_Dirt.blp": "game dirt", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp": "game cliff", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp": "game cliff 1" }), [
+    mod("pack", { "terrainart/ruins/ruins_dirt_diffuse.blp": "pack dirt", "terrainart/lordaeronsummer/lords_cliff1_diffuse.blp": "pack cliff" }),
+    mod("remaster", { "terrainart/ruins/ruins_dirt.blp": "remaster dirt", "terrainart/ruins/ruins_cliff0.blp": "remaster cliff" }),
+  ]);
+  check("a tile by its HD name, the higher mod first", dec(ground.rawBytes("TerrainArt\\Ruins\\Ruins_Dirt.blp")), "pack dirt");
+  check("a tileset's cliff, from beside its tiles", dec(ground.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp")), "remaster cliff");
+  check("…and one no mod has is the game's", dec(ground.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp")), "game cliff 1");
+  check("Lordaeron Summer's, which the game keeps in no archive", [ground.exists("L.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp"), ground.exists("A.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp")], [true, false]);
 
   const flac = new Uint8Array(42);
   flac.set(enc("fLaC"));

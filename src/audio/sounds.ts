@@ -3,6 +3,8 @@ import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { skinVersionSuffix } from "../data/edition";
 import { LayeredDataSource } from "../vfs/layered";
+import { onEditionChange } from "../data/edition";
+import { playedGame } from "../mods/games";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
 import { ResponsePacing, type PaceBody } from "./responsePacing";
@@ -456,6 +458,29 @@ export class SoundBoard {
 
   constructor(private install: DataSource) {
     this.vfs = install;
+    this.loadTables();
+    onEditionChange(() => this.relearn());
+  }
+
+  /** Another game underfoot (a whole-game mod chosen, src/mods/games.ts): what was read of the last
+   *  one is let go. The two editions share their sounds, and a match's data set has none. */
+  private relearn(): void {
+    const now = playedGame()?.id ?? null;
+    if (now === this.game) return;
+    this.game = now;
+    this.skins = null;
+    this.wavFolders = null;
+    this.buffers.clear();
+    this.decoded.clear();
+    this.bufferBytes.clear();
+    this.buffersBytes = 0;
+    this.soundCache.clear();
+    this.modelSounds.clear();
+    this.loadTables();
+  }
+  private game: string | null = playedGame()?.id ?? null;
+
+  private loadTables(): void {
     for (const [tag, path] of [["ack", ACK_TABLE], ["anim", ANIM_TABLE], ["combat", COMBAT_TABLE], ["ui", UI_TABLE], ["ambience", AMBIENCE_TABLE], ["animlookups", ANIMLOOKUPS_TABLE], ["ability", ABILITY_TABLE], ["dialog", DIALOG_TABLE]] as const) {
       this.tables.set(tag, this.loadTable(path));
     }

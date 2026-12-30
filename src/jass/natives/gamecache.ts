@@ -104,21 +104,60 @@ function slotOf(g: GameCacheObj, mission: string, key: string, create: boolean):
   return fresh;
 }
 
+/**
+ * WHAT ONE PLAYER'S MACHINE HOLDS. A cache is a file on each player's own machine, and the old way to
+ * tell everybody something only one of them knows is to store it in a `GetLocalPlayer` block and
+ * `SyncStored…` it: the store is that machine's alone, and what was synced reaches every machine a
+ * little later. One script answers for all of them here (Runtime.audience), so a store made as
+ * somebody else is kept beside the cache under their seat, and a sync waits for the first thing the
+ * script asks of the cache outside such a block. Empire of the Tides sends every player's race this
+ * way, and waits for a value its sender has overwritten again on its own machine.
+ */
+const seatKey = (seat: number, field: string, a: JassValue[]): string => JSON.stringify([seat, field, label(a[1]), label(a[2])]);
+const inBlock = (c: NativeCtx): boolean => c.rt.audience !== null || c.rt.ownPass;
+
+function sync(c: NativeCtx, a: JassValue[], field: keyof CacheSlot): void {
+  const g = cache(c, a[0]);
+  const value = read(c, a, field);
+  // A sync outside a block is of what everybody has.
+  if (!g || value === undefined || !inBlock(c)) return;
+  (g.synced ??= []).push({ mission: label(a[1]), key: label(a[2]), field, value });
+}
+
+function deliver(g: GameCacheObj): void {
+  const synced = g.synced;
+  g.synced = undefined;
+  for (const { mission, key, field, value } of synced ?? []) put(g, mission, key, field as keyof CacheSlot, value as never);
+}
+
+function put<K extends keyof CacheSlot>(g: GameCacheObj, mission: string, key: string, field: K, value: CacheSlot[K]): boolean {
+  const slot = slotOf(g, mission, key, true);
+  if (!slot) return false;
+  slot[field] = value;
+  // Every machine has this one now, whatever it had.
+  for (const k of g.seats?.keys() ?? []) if (k.endsWith(JSON.stringify([field, mission, key]).slice(1))) g.seats!.delete(k);
+  return true;
+}
+
 /** Read one typed field, or undefined. */
 function read<K extends keyof CacheSlot>(c: NativeCtx, a: JassValue[], field: K): CacheSlot[K] | undefined {
   const g = cache(c, a[0]);
   if (!g) return undefined;
-  return slotOf(g, label(a[1]), label(a[2]), false)?.[field];
+  if (g.synced && !inBlock(c)) deliver(g);
+  const own = c.rt.audience === null ? undefined : g.seats?.get(seatKey(c.rt.audience, field, a));
+  return own !== undefined ? (own as CacheSlot[K]) : slotOf(g, label(a[1]), label(a[2]), false)?.[field];
 }
 
 /** Write one typed field. */
 function write<K extends keyof CacheSlot>(c: NativeCtx, a: JassValue[], field: K, value: CacheSlot[K]): boolean {
   const g = cache(c, a[0]);
   if (!g) return false;
-  const slot = slotOf(g, label(a[1]), label(a[2]), true);
-  if (!slot) return false;
-  slot[field] = value;
-  return true;
+  if (c.rt.audience !== null) {
+    (g.seats ??= new Map()).set(seatKey(c.rt.audience, field, a), value);
+    return true;
+  }
+  if (g.synced && !inBlock(c)) deliver(g);
+  return put(g, label(a[1]), label(a[2]), field, value);
 }
 
 /** Drop one typed field, and the slot with it once nothing is left in it. */
@@ -232,9 +271,8 @@ export function registerGameCacheNatives(rt: Runtime): void {
   def(rt, "FlushStoredUnit", (c, a) => { flush(c, a, "unit"); return JNULL; });
 
   // --- syncing -------------------------------------------------------------------
-  // Host → clients, for a multiplayer game. blizzard.j has every call to these commented out
-  // and a campaign has nobody to sync to, so they are honest no-ops rather than gaps.
-  for (const name of ["SyncStoredInteger", "SyncStoredReal", "SyncStoredBoolean", "SyncStoredUnit", "SyncStoredString"]) {
-    def(rt, name, () => JNULL);
-  }
+  // One player's value to every other (`sync` above). blizzard.j has every call to these commented
+  // out, and a campaign has nobody to sync to.
+  const fields = { SyncStoredInteger: "int", SyncStoredReal: "real", SyncStoredBoolean: "bool", SyncStoredUnit: "unit", SyncStoredString: "str" } as const;
+  for (const [name, field] of Object.entries(fields)) def(rt, name, (c, a) => (sync(c, a, field), JNULL));
 }

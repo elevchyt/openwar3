@@ -9,6 +9,7 @@
 // a map that is not supported looks exactly as it did. It covers a corner of that picture, so it
 // fades out under the pointer (style.css) and raises no tooltip there.
 
+import { plusAllowed } from "../mods/games";
 import { customMapForPlus } from "../ai/plus/customMaps";
 import type { MapInfo } from "../world/mapInfo";
 
@@ -22,7 +23,7 @@ export function clearPlusBadge(minimap: HTMLElement): void {
 /** Put the mark on the minimap frame of a custom map Computer+ plays, and off any other. */
 export function markPlusMap(minimap: HTMLElement, info: MapInfo): void {
   clearPlusBadge(minimap);
-  if (!customMapForPlus(info.classification, info.name)) return;
+  if (!plusAllowed() || !customMapForPlus(info.classification, info.name)) return;
   const layer = document.createElement("div");
   layer.className = CLASS;
   const tag = document.createElement("span");

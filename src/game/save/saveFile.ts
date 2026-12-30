@@ -63,6 +63,8 @@ export interface SaveHeader {
   /** The profile it was saved on (data/profiles.ts) — a campaign's carried heroes live there. */
   profile?: string;
   edition: "roc" | "tft";
+  /** The whole-game mod it was played on, by name (mods/games.ts); none on the game's own two. */
+  gameMod?: string;
   patch: string;
   /** The seat the saving machine played. */
   localPlayer: number;

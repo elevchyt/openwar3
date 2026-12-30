@@ -13,7 +13,9 @@ import { DerivedArtDataSource } from "./derivedArt";
 import { FallbackArtDataSource } from "./fallbackArt";
 import { mpqEraBuild, NormalizeDataSource } from "./normalize";
 import { ModsDataSource } from "./mods";
+import { GameModDataSource } from "./gameMod";
 import { openMod, setStartedMods } from "../mods/files";
+import { setGameMods } from "../mods/games";
 import { hasNormalization, loadNormalization } from "../patches/normalize";
 
 // Turn a picked install into a mounted VFS (plan §1 exit: "enumerate/extract any file by path
@@ -83,8 +85,13 @@ export async function loadProfile(
   const maps = installMaps(install.files);
 
   // The player's mods go on the store itself, under everything that derives from it (src/vfs/mods.ts).
-  const mods = (install.mods ?? []).map(openMod);
-  setStartedMods(mods);
+  // A whole-game one is not among them: it is played by itself, over everything (src/vfs/gameMod.ts).
+  const all = (install.mods ?? []).map(openMod);
+  setStartedMods(all);
+  const mods = all.filter((m) => !m.game);
+  const games = all.filter((m) => m.game);
+  setGameMods(games);
+  const played = (game: DataSource): DataSource => (games.length ? new GameModDataSource(game) : game);
   const modded = (store: DataSource): DataSource => (mods.length ? new ModsDataSource(store, mods) : store);
   const withMods = mods.length ? `, mods: ${mods.map((m) => m.title || m.id).join(", ")}` : "";
 
@@ -103,7 +110,7 @@ export async function loadProfile(
     // …and our own remakes of the art this build lacks, UNDER everything that derives art, so a
     // drawn file is found before a stand-in is computed (src/vfs/fallbackArt.ts).
     const store = await FallbackArtDataSource.over(modded(normalized));
-    const vfs = new DerivedArtDataSource(new EditionDataSource(new PatchDataSource(store)));
+    const vfs = new DerivedArtDataSource(played(new EditionDataSource(new PatchDataSource(store))));
     onProgress?.("Preparing icons…");
     vfs.prepare();
     const missing = profile.archives.filter((a) => !mpq.mounted.some((m) => m.toLowerCase() === a));
@@ -127,7 +134,7 @@ export async function loadProfile(
     // which any other store has just been turned into.
     // …and, over everything, the icons the tables name and the install lacks, derived from the
     // ones it has (src/vfs/derivedArt.ts, docs/icons.md) — computed here, once, after the mount.
-    const vfs = new DerivedArtDataSource(new EditionDataSource(new PatchDataSource(store)));
+    const vfs = new DerivedArtDataSource(played(new EditionDataSource(new PatchDataSource(store))));
     onProgress?.("Preparing icons…");
     vfs.prepare();
     // A 1.31 store carries its maps INSIDE (vfs/casc.ts `storeMaps`) and its folder has no

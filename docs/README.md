@@ -16,6 +16,7 @@ Their entries below say so.
 - [`wc3-data-formats.md`](wc3-data-formats.md) — where the game keeps each piece of data (archives, file formats, Func/Strings files, SLK columns).
 - [`casc.md`](casc.md) — how a 1.30.4 (CASC) install is read, and how the older MPQ layout is still mounted.
 - [`editions.md`](editions.md) — Reign of Chaos vs The Frozen Throne: the one client, the edition switch, `_V0`/`_V1` keys.
+- [`mods.md`](mods.md) — Options → Mods: importing, the order, Reforged's file names, whole-game mods and their races.
 - [`patches.md`](patches.md) — the ledger of Blizzard patches after 1.30.4 and our own patch files laid over the install's tables.
 - [`map-compatibility.md`](map-compatibility.md) — the compatibility layer for maps saved by a World Editor newer than 1.30.4.
 - [`icons.md`](icons.md) — where a command-button icon comes from, and the derived and last-resort icons.

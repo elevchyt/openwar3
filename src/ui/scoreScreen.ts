@@ -170,6 +170,7 @@ export interface ScoreScreen {
 
 /** Which war3skins section a race's art lives in. */
 const SKIN: Record<PlayableRace, string> = { human: "Human", orc: "Orc", undead: "Undead", nightelf: "NightElf" };
+const skinOf = (r: { race: PlayableRace; skin?: string }): string => r.skin ?? SKIN[r.race];
 
 /** Put the score screen up. Resolves once its art is decoded. */
 export async function mountScoreScreen(opts: ScoreScreenOptions): Promise<ScoreScreen> {
@@ -186,7 +187,7 @@ export async function mountScoreScreen(opts: ScoreScreenOptions): Promise<ScoreS
   const me = table.rows.find((r) => r.player === opts.localPlayer) ?? null;
   const featured = me ?? table.rows.find((r) => r.won) ?? null;
   const victorious = !!featured?.won;
-  const raceSection = featured ? SKIN[featured.race] : "Default";
+  const raceSection = featured ? skinOf(featured) : "Default";
   const art = victorious
     ? skin(raceSection, "ScoreScreenVictory" + skinVersionSuffix()) ?? skin(raceSection, "ScoreScreenVictory")
     : skin("Default", "ScoreScreenDefeat");
@@ -353,7 +354,7 @@ export async function mountScoreScreen(opts: ScoreScreenOptions): Promise<ScoreS
     rows.forEach((r, i) => {
       const plate = skin("Default", r.won ? "ScoreScreenBannerWin" : "ScoreScreenBannerLoss");
       setArt(s.frame(`ScoreRowBanner${i}`), plate ? blp(plate) : null);
-      setArt(s.frame(`ScoreRowMark${i}`), blp(skin("Default", `ScoreScreenPlayer${SKIN[r.race]}`) ?? ""));
+      setArt(s.frame(`ScoreRowMark${i}`), blp(skin("Default", `ScoreScreenPlayer${skinOf(r)}`) ?? ""));
       const heroCol = columns.findIndex((c) => c.heroes);
       if (heroCol >= 0) r.heroes.forEach((h, k) => setArt(s.frame(`ScoreRowHero${i}_${k}`), blp(h.icon)));
     });
@@ -389,7 +390,7 @@ export function scoreScreenMusic(vfs: DataSource, table: ScoreTable, localPlayer
   if (!bytes) return null;
   const skins = parseWar3Skins(decodeGameText(bytes));
   const me = table.rows.find((r) => r.player === localPlayer) ?? table.rows.find((r) => r.won) ?? null;
-  const section = me ? SKIN[me.race] : "Default";
+  const section = me ? skinOf(me) : "Default";
   const key = (me?.won ? "VictoryMusic" : "DefeatMusic") + skinVersionSuffix();
   const path = skinValue(skins, section, key)?.split(";")[0];
   return path && vfs.exists(path) ? path : null;

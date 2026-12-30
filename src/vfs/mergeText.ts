@@ -8,18 +8,21 @@ import { decodeGameText, encodeGameText } from "./gameText";
 //   • an SLK, cell by cell, by row id and column name;
 //   • `[section]` / `Key=Value` text;
 //   • an FDF that is only a StringList, where a later entry already replaces an earlier one.
+//
+// `whole`: a row or a section the upper file has is its own in full, and what it leaves out of one is
+// left out. That is a whole GAME's table (vfs/gameMod.ts): its Grunt is not ours with a few changes.
 
 const SECTION = /^\s*\[([^\]]*)\]/;
 
-export function mergeText(path: string, under: Uint8Array, over: Uint8Array): Uint8Array {
+export function mergeText(path: string, under: Uint8Array, over: Uint8Array, whole = false): Uint8Array {
   const a = decodeGameText(under);
   const b = decodeGameText(over);
-  if (/\.slk$/i.test(path)) return a.startsWith("ID") && b.startsWith("ID") ? encodeGameText(mergeSlk(a, b)) : over;
+  if (/\.slk$/i.test(path)) return a.startsWith("ID") && b.startsWith("ID") ? encodeGameText(mergeSlk(a, b, whole)) : over;
   if (/\.fdf$/i.test(path)) {
     const lists = [a, b].every((t) => /^\s*StringList\b/m.test(t) && !/^\s*(Frame|IncludeFile)\b/m.test(t));
     return lists ? encodeGameText(`${a}\r\n${b}`) : over;
   }
-  return /^\s*\[[^\]]*\]/m.test(a) ? encodeGameText(mergeSections(a, b)) : over;
+  return /^\s*\[[^\]]*\]/m.test(a) ? encodeGameText(mergeSections(a, b, whole)) : over;
 }
 
 const keyOf = (line: string): string | null => {
@@ -27,7 +30,7 @@ const keyOf = (line: string): string | null => {
   return eq <= 0 || line.trimStart().startsWith("//") ? null : line.slice(0, eq).trim().toLowerCase();
 };
 
-function mergeSections(under: string, over: string): string {
+function mergeSections(under: string, over: string, whole: boolean): string {
   const upper = new Map<string, Map<string, string>>();
   let keys: Map<string, string> | undefined;
   for (const line of over.split(/\r\n|\r|\n/)) {
@@ -58,7 +61,7 @@ function mergeSections(under: string, over: string): string {
     const key = at === null ? null : keyOf(line);
     const mine = at !== null && key !== null ? upper.get(at)?.get(key) : undefined;
     if (mine !== undefined) (said.get(at!) ?? said.set(at!, new Set()).get(at!)!).add(key!);
-    out.push(mine ?? line);
+    if (!whole || mine !== undefined || key === null || !upper.has(at!)) out.push(mine ?? line);
     if (at !== null && ends.get(at) === i) out.push(...rest(at));
   });
   for (const id of upper.keys()) if (!ends.has(id)) out.push("", `[${id}]`, ...rest(id));

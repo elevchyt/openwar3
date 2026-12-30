@@ -49,6 +49,11 @@ export class TechState {
    *  Deriving it from the data means it holds even on a map whose script never runs. */
   private techAvail = new Map<string, Array<{ upgrade: string; value: number }>>();
 
+  /** Everything one `unitId` stands in for (TechRegistry.satisfies): a Castle is a Town Hall too. */
+  standsFor(unitId: string): string[] {
+    return this.tech.satisfies(unitId);
+  }
+
   constructor(
     private tech: TechRegistry,
     private upgrades: UpgradeRegistry,

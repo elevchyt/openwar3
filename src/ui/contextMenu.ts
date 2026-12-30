@@ -86,11 +86,12 @@ export function closeContextMenu(): void {
   window.removeEventListener("wheel", onPress, true);
 }
 
-/** Raise a menu with its corner at (x, y), in client pixels. One menu is ever up. */
-export function openContextMenu(x: number, y: number, spec: ContextMenuSpec): void {
+/** Raise a menu with its corner at (x, y), in client pixels: the left one, or the right one for a
+ *  menu that hangs under a button. One menu is ever up. */
+export function openContextMenu(x: number, y: number, spec: ContextMenuSpec, corner: "left" | "right" = "left"): void {
   closeContextMenu();
   addLevel(spec, null, (w, h) => [
-    x + w > window.innerWidth ? Math.max(0, x - w) : x,
+    corner === "right" || x + w > window.innerWidth ? Math.max(0, x - w) : x,
     y + h > window.innerHeight ? Math.max(0, y - h) : y,
   ]);
   window.addEventListener("pointerdown", onPress, true);

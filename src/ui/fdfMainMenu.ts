@@ -4,6 +4,8 @@ import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { arg, findFrame, num, setProp, str } from "./mapBrowser";
 import { isRoc } from "../data/edition";
+import { gameMods, playedGame } from "../mods/games";
+import { dressGameSwitch, openGameSwitch, type PickGame } from "./gameSwitch";
 import { setGameTip } from "./gameTip";
 import editionButtonFdf from "../overrides/ui/EditionButton.fdf?raw";
 import { exitApp } from "../assets/nativeInstall";
@@ -63,8 +65,9 @@ const VERSION_FONT = 0.013;
 
 export interface MainMenuHandlers {
   onSinglePlayer: () => void;
-  /** The square beside Single Player: switch Reign of Chaos ↔ The Frozen Throne. */
-  onEdition?: () => void;
+  /** The square beside Single Player: Reign of Chaos ↔ The Frozen Throne, or one of the whole-game
+   *  mods (ui/gameSwitch.ts). */
+  onGame?: PickGame;
   onOnline?: () => void;
   onLan?: () => void;
   onOptions?: () => void;
@@ -78,6 +81,13 @@ export function mountFdfMainMenu(
   h: MainMenuHandlers,
 ): Promise<FdfScreen> {
   const log = (name: string) => () => console.log(`[OpenWar3] menu: ${name}`);
+  const choose = h.onGame ?? log("Edition");
+  let screen: FdfScreen | null = null;
+  const pickGame = (): void => {
+    const button = screen?.frame("EditionButton");
+    if (gameMods().length && button) openGameSwitch(button, vfs, choose);
+    else choose(isRoc() ? "tft" : "roc", null);
+  };
   return mountFdfScreen({
     container,
     vfs,
@@ -109,7 +119,7 @@ export function mountFdfMainMenu(
     shortcutOverrides: { BattleNetButton: "N" },
     handlers: {
       SinglePlayerButton: h.onSinglePlayer,
-      EditionButton: h.onEdition ?? log("Edition"),
+      EditionButton: pickGame,
       BattleNetButton: h.onOnline ?? log("Online"),
       LocalAreaNetworkButton: h.onLan ?? log("Multiplayer"),
       OptionsButton: h.onOptions ?? log("Options"),
@@ -119,14 +129,19 @@ export function mountFdfMainMenu(
     // Re-run on every build: a resize throws the DOM away and rebuilds it, taking the
     // anchor AND the disabled state with it (ui/fdf/render.ts).
     onBuild: (s) => {
+      screen = s;
       linkRepo(s);
       for (const name of OFFLINE_BUTTONS) s.setEnabled(name, false);
+      // A whole-game mod is played alone for now: nothing in a room says who has it, and a player
+      // without it would be looking at another game's units.
+      if (playedGame()) s.setEnabled("LocalAreaNetworkButton", false);
       // The edition button is an emblem with no caption, so it names the game it goes TO in the
       // tooltip slab — the same edition its art wears (`wearOtherEdition`). The menu is rebuilt
       // after every switch (Glue.crossWorlds), so this is asked afresh each time. The names are
       // OURS: no string table in the install spells either edition out.
       const edition = s.frame("EditionButton");
-      if (edition) setGameTip(edition, isRoc() ? "The Frozen Throne" : "Reign of Chaos");
+      if (edition && gameMods().length) dressGameSwitch(edition, vfs);
+      else if (edition) setGameTip(edition, isRoc() ? "The Frozen Throne" : "Reign of Chaos");
     },
   });
 }

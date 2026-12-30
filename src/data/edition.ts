@@ -30,6 +30,29 @@ function stored(): Edition {
 }
 
 let current: Edition = typeof localStorage === "undefined" ? "tft" : stored();
+
+/** A whole-game MOD the player switched to, by its id (src/mods/games.ts), or null for the game's
+ *  own two editions. Such a mod is the expansion's as far as the engine is concerned, so the
+ *  edition under it is always The Frozen Throne. */
+const GAME_KEY = "openwar3.gameMod";
+let game: string | null = null;
+try {
+  game = typeof localStorage === "undefined" ? null : localStorage.getItem(GAME_KEY);
+} catch { /* no storage: the game as shipped */ }
+export const chosenGame = (): string | null => game;
+
+/** Switch to one of the two editions, or to a mod by its id: remembered, and told as one change. */
+export function setGame(next: Edition, mod: string | null): void {
+  if (next === current && mod === game) return;
+  current = next;
+  game = mod;
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+    if (mod) localStorage.setItem(GAME_KEY, mod);
+    else localStorage.removeItem(GAME_KEY);
+  } catch { /* not remembered — still switched for this session */ }
+  for (const fn of listeners) fn(next);
+}
 const listeners = new Set<(e: Edition) => void>();
 
 /** The edition the client is on right now. */
@@ -56,12 +79,7 @@ export function rowInEdition(version: number): boolean {
 
 /** Switch editions, remember it, and tell everything that caches something versioned. */
 export function setEdition(next: Edition): void {
-  if (next === current) return;
-  current = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, next);
-  } catch { /* not remembered — still switched for this session */ }
-  for (const fn of listeners) fn(next);
+  setGame(next, null);
 }
 
 /** Subscribe to anything that moves the object tables underfoot — an edition switch, or a

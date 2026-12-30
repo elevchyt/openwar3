@@ -11,7 +11,7 @@ import { widescreen } from "./widescreen";
 import { showGlueDialog } from "./glueDialog";
 import { openContextMenu } from "./contextMenu";
 import { shellErrorText } from "../assets/mapFiles";
-import { isRoc } from "../data/edition";
+import { gameOf, sameGame } from "../mods/games";
 import { replayWindowOptions } from "../data/options";
 import { blpToCanvas } from "../render/blputil";
 import { readReplayHeader, REPLAY_EXT, type ReplayHeader } from "../game/replay";
@@ -260,7 +260,7 @@ export function mountViewReplayScreen(
       ).replace("|n|n", "|n").replace("%s", header.map.path.split(/[\\/]/).pop() ?? header.map.path);
     }
     // The two games read different object tables (data/edition.ts); a replay is a match on one.
-    if ((header.edition === "roc") !== isRoc()) return `This replay was recorded on ${header.edition === "roc" ? "Reign of Chaos" : "The Frozen Throne"}.|n|nSwitch editions on the main menu to watch it.`;
+    if (!sameGame(header)) return `This replay was recorded on ${gameOf(header)}.|n|nSwitch to it on the main menu to watch it.`;
     return null;
   }
 

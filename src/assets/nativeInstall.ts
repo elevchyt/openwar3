@@ -307,7 +307,7 @@ export async function loadNativeInstall(): Promise<PickedInstall> {
 
   // The mods that are switched on (Options → Mods). One the shell cannot list is a game without it.
   const on = await modsBridge()?.started?.().catch((err: unknown) => (console.warn("[mods]", err), null));
-  const mods = on?.map((m): ModShare => ({ ...m, title: plain(m.title), url: `${installBase()}/mod?id=${encodeURIComponent(m.id)}&path=` }));
+  const mods = on?.map((m): ModShare => ({ ...m, title: plain(m.title), archives: m.archives ?? [], game: m.game === true, url: `${installBase()}/mod?id=${encodeURIComponent(m.id)}&path=` }));
 
   return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap, mapFiles: native?.mapFiles, mods };
 }

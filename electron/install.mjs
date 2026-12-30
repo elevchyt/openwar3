@@ -316,17 +316,18 @@ export async function serveInstall(root, request) {
  *  (electron/modStore.mjs), and answers with a folder only for a mod on the list. */
 export function serveMod(locate, request) {
   const { searchParams } = new URL(request.url);
-  return serveFile(locate(searchParams.get("id")), searchParams.get("path"), request);
+  return serveFile(locate(searchParams.get("id")), searchParams.get("path"), request, searchParams.get("range"));
 }
 
-function serveFile(root, rel, request) {
+/** `part` is a range said in the address, `a-b`: a synchronous request (assets/syncRange.ts) sends no header. */
+function serveFile(root, rel, request, part = null) {
   const full = root && rel && safeJoin(root, rel);
   if (!full || !existsSync(full) || !statSync(full).isFile()) return new Response("not found", { status: 404, headers: CORS });
   const size = statSync(full).size;
   const headers = { ...CORS, "accept-ranges": "bytes", "content-type": "application/octet-stream" };
 
   // `bytes=<start>-<end>`, end inclusive, as the fetch Range header spells it.
-  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+  const range = /^bytes=(\d+)-(\d*)$/.exec(part ? `bytes=${part}` : request.headers.get("range") ?? "");
   if (range) {
     const start = Number(range[1]);
     const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;

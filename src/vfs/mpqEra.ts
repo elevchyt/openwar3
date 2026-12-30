@@ -66,6 +66,14 @@ export class MpqEraDataSource implements DataSource {
     return source;
   }
 
+  /** Archives of our own choosing, highest priority first (a mod's, vfs/mods.ts). */
+  static over(layers: MpqDataSource[]): MpqEraDataSource {
+    const source = new MpqEraDataSource();
+    source.layers = layers;
+    source.mounted = layers.map((l) => l.label).reverse();
+    return source;
+  }
+
   get label(): string {
     return `mpq[${this.mounted.join(" < ")}]`;
   }

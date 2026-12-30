@@ -542,6 +542,10 @@ export interface JassPlayer {
    *  preference; this is the race the player actually plays (a lobby "random" already
    *  resolved), and it's what MeleeStartingUnits branches on. */
   raceIndex: number;
+  /** The number a whole-game mod's script asks for with `GetRaceIndex` (mods/races.ts). */
+  modRace?: number;
+  /** …which it reads off a COMPUTER's handicap, until it sets the handicap itself. */
+  raceAsHandicap?: boolean;
   /**
    * `PLAYER_STATE_ALLIED_VICTORY` (common.j `ConvertPlayerState(8)`), 0 or 1. blizzard.j's
    * `MeleePlayerIsOpponent` lets two mutually-passive players stop being each other's
@@ -585,6 +589,8 @@ export interface LobbySlot {
   index: number; // player slot 0–11
   /** Resolved race (a "random" pick is already made): common.j ConvertRace index. */
   raceIndex: number;
+  /** …and a whole-game mod's own number for it (JassPlayer.modRace). */
+  modRace?: number;
   controller: number; // a MAP_CONTROL index (USER / COMPUTER)
   team: number;
   startLocation: number;
@@ -630,6 +636,10 @@ export interface GameCacheObj {
   /** The name the script opened it under: "Campaigns.w3v" (RoC) / "Campaigns.w3x" (TFT). */
   file: string;
   data: Record<string, Record<string, unknown>>;
+  /** What single players' machines hold that the others do not, and what is on its way to all of
+   *  them (natives/gamecache.ts `sync`). Never written to disk. */
+  seats?: Map<string, unknown>;
+  synced?: Array<{ mission: string; key: string; field: string; value: unknown }>;
 }
 
 /** A unit created by the script (CreateUnit). Kept so main()/CreateAllUnits can be
@@ -2661,6 +2671,10 @@ export class Runtime {
       const p = this.ensurePlayer(s.index);
       p.slotState = 1; // PLAYER_SLOT_STATE_PLAYING
       p.raceIndex = s.raceIndex;
+      if (s.modRace) {
+        p.modRace = s.modRace;
+        p.raceAsHandicap = s.controller === MAP_CONTROL.COMPUTER;
+      }
       p.controller = s.controller;
       p.team = s.team;
       if (s.startLocation >= 0) p.startLocation = s.startLocation;

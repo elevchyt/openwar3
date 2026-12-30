@@ -218,6 +218,12 @@ export function registerConfigNatives(rt: Runtime): void {
   // The race the player actually plays (a lobby "random" already resolved) — what
   // MeleeStartingUnits branches on. ConvertRace: 1 human, 2 orc, 3 undead, 4 night elf.
   def(rt, "GetPlayerRace", (c, a) => c.rt.enumHandle("Race", player(c, a[0])?.raceIndex ?? 0));
+  // A whole-game mod's native (mods/races.ts): the race the player at THIS machine picked. The mod
+  // sends it to the others itself, with the game cache's Sync natives.
+  def(rt, "GetRaceIndex", (c) => {
+    const p = c.rt.setup.players.get(c.rt.localViewer);
+    return jInt(p?.modRace ?? p?.raceIndex ?? 0);
+  });
   // An observer is a player who holds no seat and only watches — our WATCHERS (Runtime.watchers:
   // this machine once it got up to watch, a LAN game's Observers bench). (GetPlayerName lives in
   // natives/text.ts.)

@@ -76,6 +76,9 @@ export interface SlotConfig {
    * seat was before the checkbox existed.
    */
   aiPlus?: boolean;
+  /** The race of a whole-game mod's that the seat plays (mods/races.ts `ModRace.index`), with
+   *  `race` the one of the four it stands beside. Absent, or 0 for one still to be rolled. */
+  modRace?: number;
 }
 
 /**

@@ -22,6 +22,8 @@ export interface ScoreRow {
   player: number;
   name: string;
   race: PlayableRace;
+  /** A whole-game mod's section of UI\war3skins.txt, when the seat played one of its races. */
+  skin?: string;
   team: number;
   /** The player-colour index the row's bar is tinted with (ScoreScreen-TopBar's clip). */
   color: number;
@@ -67,6 +69,8 @@ export interface ScoreSeat {
   player: number;
   name: string;
   race: PlayableRace;
+  /** A whole-game mod's section of UI\war3skins.txt, when the seat played one of its races. */
+  skin?: string;
   team: number;
   color: number;
   won: boolean;
@@ -108,7 +112,7 @@ export function researchableFor(race: PlayableRace, tech: TechRegistry, upgrades
 export function scoreRow(seat: ScoreSeat, researchable: ReadonlyMap<string, number>): ScoreRow {
   const t = seat.tally;
   return {
-    player: seat.player, name: seat.name, race: seat.race, team: seat.team, color: seat.color, won: seat.won,
+    player: seat.player, name: seat.name, race: seat.race, ...(seat.skin ? { skin: seat.skin } : {}), team: seat.team, color: seat.color, won: seat.won,
     unitScore: t.valueGained + t.valueDestroyed,
     heroScore: t.xpGained * HERO_SCORE_PER_XP,
     resourceScore: t.goldMined + t.lumberHarvested,

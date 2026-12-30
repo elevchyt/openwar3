@@ -2,7 +2,7 @@
 // install and the map, and is the wire of the match it hosts.
 
 import type { PickedInstall } from "../assets/opfs";
-import { edition } from "../data/edition";
+import { chosenGame, edition } from "../data/edition";
 import { mapDataSink } from "../game/mapDataSink";
 import { matchLogSink } from "../game/matchLogSink";
 import { saveSink } from "../game/save/saveSink";
@@ -88,7 +88,7 @@ export class RulesThread implements RulesPort {
     if (!shared) return null;
     const t = new RulesThread(new Worker(new URL("./rules.worker.ts", import.meta.url), { type: "module", name: "rules" }));
     t.post({
-      k: "start", install: shared, map, mapPath, config, file, edition: edition(), patch: patchLevel(),
+      k: "start", install: shared, map, mapPath, config, file, edition: edition(), game: chosenGame(), patch: patchLevel(),
       storage: Object.fromEntries(Object.entries(localStorage)), search: location.search,
       window: [innerWidth, innerHeight, canvasHeight || innerHeight],
     });

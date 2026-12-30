@@ -32,6 +32,8 @@ export interface RulesStart {
   mapPath: string;
   config: MeleeConfig;
   edition: Edition;
+  /** The whole-game mod being played, by id (src/mods/games.ts). */
+  game: string | null;
   patch: string;
   /** What a replay and the log name the match by (`MapViewerScene.setReplayMap`). */
   file: { map: { path: string; name: string; hash: string; size: number }; install: string };

@@ -871,8 +871,13 @@ export function rosterHooks(
   const isTyped = (typeId: string, typeName: string, includeUpgrades: boolean): boolean => {
     const def = registry.get(typeId);
     if (!def) return false;
-    if (def.typeName === typeName) return true;
-    return includeUpgrades && (MAIN_HALL_CHAINS[typeName]?.includes(typeId) ?? false);
+    // Whatever the case: Empire of the Tides asks for "Morada de las Mareas" and its table says "mareas".
+    const wanted = typeName.toLowerCase();
+    const named = (id: string): boolean => registry.get(id)?.typeName.toLowerCase() === wanted;
+    if (named(typeId)) return true;
+    if (!includeUpgrades) return false;
+    // The four halls the game has, and any chain a mod's own tables make (mods/races.ts).
+    return (MAIN_HALL_CHAINS[wanted]?.includes(typeId) ?? false) || (sim.tech?.standsFor(typeId) ?? []).some(named);
   };
 
   const countUnits = (player: number, includeIncomplete: boolean, match: (u: SimUnit) => boolean): number => {
