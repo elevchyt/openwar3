@@ -128,8 +128,20 @@ export class TechState {
   setResearchLevel(player: number, id: string, level: number): void {
     let m = this.research.get(player);
     if (!m) this.research.set(player, (m = new Map()));
+    const before = m.get(id) ?? 0;
     m.set(id, Math.max(0, level));
     this.researchVersion++;
+    // The first level of a swap (Berserker, Barrage) flips PRODUCTION with it. The melee init caps
+    // the upgraded unit at start (blizzard.j InitSummonableCaps: `SetPlayerTechMaxAllowed(p,
+    // 'otbk', 0)`), and that explicit cap outranks the `rtma` rows (`maxAllowed`), so it is lifted
+    // here, with the level: every copy of the world hears the level, and only the one that steps
+    // finishes the research. Done there alone, the page of a match whose rules run in a worker
+    // took the Headhunter off the Barracks and never put the Berserker on it.
+    if (before > 0 || level <= 0) return;
+    const swap = this.unitSwapForUpgrade(id);
+    if (!swap) return;
+    this.setMaxAllowed(player, swap.to, -1);
+    this.setMaxAllowed(player, swap.from, 0);
   }
 
   /** The levels this player has researched — used to apply upgrade effects to their units. */

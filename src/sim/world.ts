@@ -12637,11 +12637,7 @@ export class SimWorld {
   private applyUnitSwap(owner: number, upgradeId: string): void {
     const swap = this.tech?.unitSwapForUpgrade(upgradeId);
     if (!swap || !this.tech) return;
-    // Flip production: the enabled unit becomes trainable, the withdrawn one hidden. The map's
-    // melee init caps the upgraded unit (SetPlayerTechMaxAllowed(otbk,0)) at start, and that
-    // explicit cap outranks the rtma tech-availability — so the swap must override it here.
-    this.tech.setMaxAllowed(owner, swap.to, -1);
-    this.tech.setMaxAllowed(owner, swap.from, 0);
+    // Production has flipped already, with the level (TechState.setResearchLevel).
     // Morph every existing unit of the withdrawn type in place — and every one still in a
     // QUEUE, which is a unit too: a Headhunter queued (or half-trained) before the upgrade
     // finished walks out of the Barracks a Berserker. The job keeps its clock, its paid food
