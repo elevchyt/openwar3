@@ -161,7 +161,7 @@ export type ReplayEvent =
   | { k: "key"; t: number; ph: Phase; p: number; key: number; meta: number; down: boolean }
   /** The mouse on a script's TRACKABLE: a click (`hit`) or a hover (Interpreter.fireTrackable). */
   | { k: "trk"; t: number; ph: Phase; p: number; h: number; hit: boolean }
-  | { k: "cheat"; t: number; ph: Phase; p: number; kind: string }
+  | { k: "cheat"; t: number; ph: Phase; p: number; kind: string; n?: number }
   | { k: "cheatsel"; t: number; ph: Phase; kind: string; ids: number[] }
   /** A CORRECTION a translated Warcraft III replay made from the original's state (a `.w3ga`,
    *  game/replayFix.ts) — the original's bank, a hero's level, a unit the original lost. */

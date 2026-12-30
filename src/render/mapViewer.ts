@@ -67,8 +67,9 @@ import { WeatherOverlay } from "./weather";
 import { loadWeatherRegistry, type WeatherRegistry } from "../data/weather";
 import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type ColliderBatch } from "./debugColliders";
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
-import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
+import { RtsController, ILLUSION_TINT, RAISED_TINT, MIRRORED_CHEATS, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
+import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView } from "../game/mapScreen";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
@@ -1973,6 +1974,8 @@ export class MapViewerScene {
    *  named map (src/main.ts `changeLevel`). See Runtime.changeLevel for why this is a
    *  different exit from `onExit`. */
   onChangeLevel: ((mapName: string) => void) | null = null;
+  /** `motherland`: the map of that race's chapter, or null for one there is not (src/main.ts). */
+  chapterMap: ((race: string, level: number) => Promise<string | null>) | null = null;
   /** `ForceCampaignSelectScreen` — the chapter's script wants the player returned to the list
    *  of CAMPAIGNS when it ends (the last chapter of one opening the next). Only whoever owns
    *  the campaign screen can act on it (src/main.ts). */
@@ -4046,7 +4049,7 @@ export class MapViewerScene {
       // Marked when the authority REFUSED it (replayed, it is refused again by the same rule).
       return e?.k === "cmd" ? (took) => { if (!took) e.no = 1; } : undefined;
     });
-    rts.onCheat = (player, kind) => this.replayRecorder?.push({ k: "cheat", p: player, kind });
+    rts.onCheat = (player, kind, n) => this.replayRecorder?.push({ k: "cheat", p: player, kind, ...(n === undefined ? {} : { n }) });
     rts.onFix = (player, fix) => this.replayRecorder?.push({ k: "fix", p: player, fix });
     rts.onCheatSelected = (kind, ids) => this.replayRecorder?.push({ k: "cheatsel", kind, ids: [...ids] });
     rts.onInputs = (player, scheme, samples, id) => this.takeInputs(player, scheme, samples, id);
@@ -4283,7 +4286,7 @@ export class MapViewerScene {
         interp?.firePlayerEvent(e.p, e.ev);
         return;
       case "cheat":
-        rts.cheat(e.kind as CheatKind, e.p);
+        rts.cheat(e.kind as CheatKind, e.p, e.n);
         return;
       case "cheatsel":
         rts.cheatSelected(e.kind as "hp" | "mp" | "cooldown" | "kill", e.ids);
@@ -5442,7 +5445,7 @@ export class MapViewerScene {
       case "boost":
         return this.setSpeedBoost(args[0] as number);
       case "cheat":
-        return this.cheat(args[0] as CheatKind, me);
+        return this.cheat(args[0] as CheatKind, me, args[2] as number | undefined);
       case "cheatsel":
         return rts.cheatSelected(args[0] as "hp", args[1] as number[]);
       case "reveal":
@@ -5655,10 +5658,10 @@ export class MapViewerScene {
   }
 
   /** A cheat, by the panel or by its typed name, and its line in the match's log. */
-  private cheat(kind: CheatKind, player?: number): boolean {
-    const on = this.rts?.cheat(kind, player) ?? false;
-    const toggle = kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall";
-    this.matchLog?.event(`cheat ${kind}${toggle ? (on ? " on" : " off") : ""}`, player ?? this.localPlayer);
+  private cheat(kind: CheatKind, player?: number, n?: number): boolean {
+    const on = this.rts?.cheat(kind, player, n) ?? false;
+    const toggle = MIRRORED_CHEATS.has(kind);
+    this.matchLog?.event(`cheat ${kind}${n === undefined ? "" : ` ${n}`}${toggle ? (on ? " on" : " off") : ""}`, player ?? this.localPlayer);
     return on;
   }
 
@@ -15656,31 +15659,32 @@ export class MapViewerScene {
    *
    * `/dev` is OURS (it opens the dev tools panel — a slash command, so it can never collide
    * with a cheat code the original game has or a word a player means as chat); the rest are the
-   * original game's `whosyourdaddy`, `riseandshine`, `lightsout`, `sharpandshiny`, the instant
-   * victory/defeat pair and `itvexesme`/`strengthandhonor`.
+   * original game's (data/cheats.ts).
    */
   private typedCheat(text: string): boolean {
     if (!this.cheatsAllowed || !this.rts) return false;
-    const code = text.trim().toLowerCase();
-    let on = true; // the clock cheats are one-shots, and always "enabled"
-    if (code === "/dev") on = this.hud?.toggleDevTools() ?? false;
-    else if (code === "whosyourdaddy") {
-      on = this.rts.cheat("godmode");
-      this.hud?.markCheat("godmode", on);
+    let on = true; // a one-shot is always "enabled"
+    if (text.trim().toLowerCase() === "/dev") on = this.hud?.toggleDevTools() ?? false;
+    else {
+      const typed = parseCheat(text);
+      if (!typed) return false;
+      if (typed.do === "reveal") on = this.rts.toggleRevealAll();
+      // "Power of the Horde", under the name the install keeps it by.
+      else if (typed.do === "song") this.sounds?.playMusic("Sound\\Music\\mp3Music\\PH1.mp3");
+      else if (typed.do === "chapter") {
+        void this.chapterMap?.(typed.race, typed.level).then((map) => {
+          if (map && this.rts) this.leaveForLevel(map);
+        });
+        return true;
+      } else {
+        for (const kind of typed.kinds) {
+          const now = this.cheat(kind, undefined, typed.n);
+          if (!MIRRORED_CHEATS.has(kind)) continue;
+          on = now;
+          this.hud?.markCheat(kind, on);
+        }
+      }
     }
-    else if (code === "riseandshine") this.rts.cheat("day");
-    else if (code === "lightsout") this.rts.cheat("night");
-    else if (code === "sharpandshiny") this.rts.cheat("upgrades");
-    // The original game's instant victory and defeat (RtsController.onEndCheat).
-    else if (code === "allyourbasearebelongtous") this.rts.cheat("victory");
-    else if (code === "somebodysetupusthebomb") this.rts.cheat("defeat");
-    // ...and its "no victory" / "no defeat", which the SCRIPT asks for (IsNoVictoryCheat).
-    else if (code === "itvexesme") on = this.rts.cheat("novictory");
-    else if (code === "strengthandhonor") {
-      on = this.rts.cheat("nodefeat");
-      this.hud?.markCheat("nodefeat", on);
-    }
-    else return false;
     const key = on ? "CHEATENABLED" : "CHEATDISABLED";
     this.hud?.showMessage(this.globalStrings?.strings.get(key) ?? (on ? "Cheat enabled!" : "Cheat disabled!"), -1);
     return true;
@@ -17627,7 +17631,6 @@ export class MapViewerScene {
     const fallen = world.fallenHeroesOf(this.cardPlayer);
     if (!fallen.length) return;
     const stash = this.rts!.stashFor(this.cardPlayer);
-    const food = this.rts!.foodFor(this.cardPlayer);
     // Which heroes THIS building can bring back — the same two rules the authority applies
     // (see its `revive` case): an ALTAR takes any hero of yours, Tavern heroes included;
     // a TAVERN takes any of yours, neutral and race-specific alike — and only a Tavern: a
@@ -17673,7 +17676,7 @@ export class MapViewerScene {
         // on the altar the moment the hero dies and lights the button when the body is gone.
         disabled: f.revivingAt !== 0 || f.bodyLeft > 0,
         cantAfford: stash.gold < cost.gold || stash.lumber < cost.lumber
-          || food.used + d.foodUsed > food.made,
+          || !this.rts!.hasFood(this.cardPlayer, d.foodUsed),
       }));
     }
   }
@@ -17707,7 +17710,6 @@ export class MapViewerScene {
     const sold = new Set([...t.sellunits, ...scripted]);
     const list = [...t.trains, ...t.sellunits, ...scripted];
     if (!list.length) return;
-    const food = this.rts!.foodFor(this.cardPlayer);
     const stash = this.rts!.stashFor(this.cardPlayer);
     // WC3's hero rules (shared by altars + taverns), and BOTH of them are tech caps a script
     // set rather than engine law — Blizzard.j's MeleeStartingHeroLimit is the only thing that
@@ -17782,7 +17784,7 @@ export class MapViewerScene {
       // FOOD is part of the price: a unit the supply has no room for is refused at the click
       // (trainRefusal), trained or hired alike.
       const afford = stash.gold >= gold && stash.lumber >= lumber
-        && (d.foodUsed <= 0 || food.used + d.foodUsed <= food.made);
+        && this.rts!.hasFood(this.cardPlayer, d.foodUsed);
       const inStock = stock !== 0; // -1 = not stock-limited, 0 = sold out
       const unavailable = !metTech || (d.isHero && atHeroCap);
       // The restock sweep is a fact about the SHELF, not about the buyer, so a sold unit wears it
@@ -24485,8 +24487,8 @@ export class MapViewerScene {
     return this.canvas.width / this.canvas.height || 1;
   }
 
-  /** WC3-style typed cheat codes. We don't have a chat box, so we watch the raw
-   *  keystream: `iseedeadpeople` toggles full-map reveal (the fog of war). */
+  /** `iseedeadpeople` typed straight at the map, with no chat line open: ours, from before there
+   *  was one. The rest of the codes are chat lines (`typedCheat`). */
   private checkCheatCode(key: string): void {
     if (key.length !== 1 || !/[a-z]/i.test(key)) return;
     this.cheatBuf = (this.cheatBuf + key.toLowerCase()).slice(-16);

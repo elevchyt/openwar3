@@ -109,10 +109,7 @@ export class Authority {
     // is installed here rather than by whoever happens to build the controller. Anything that
     // owns an Authority gets the rule, a headless host and a test world included. See
     // SimWorld.foodRoom and SimWorld.payJobFood.
-    this.sim.foodRoom = (owner, need) => {
-      const food = this.foodFor(owner);
-      return food.used + need <= food.made;
-    };
+    this.sim.foodRoom = (owner, need) => this.hasFood(owner, need);
     // A building that leaves the world with jobs queued pays every one of them back IN FULL, to
     // whoever paid — a hard rule for all buildings (see SimWorld.onQueueLost). Not at the
     // cancel rates: nobody cancelled anything, the building was taken away from them.
@@ -771,6 +768,16 @@ export class Authority {
   }
   private ledgers(): Array<Map<number, number>> {
     return [this.foodCapAdjust, this.foodUsedAdjust, this.foodCapCeiling, this.heroTokens];
+  }
+
+  /** `pointbreak`: the players with no food limit (hasFood). The cap still reads what it is. */
+  readonly noFoodLimit = new Set<number>();
+
+  /** Is there supply for `need` more food? */
+  hasFood(owner: number, need: number): boolean {
+    if (need <= 0 || this.noFoodLimit.has(owner)) return true;
+    const food = this.foodFor(owner);
+    return food.used + need <= food.made;
   }
 
   /** Debug "add food" cheat — raise a player's supply cap. */
@@ -1435,8 +1442,7 @@ export class Authority {
         // foodStalls). A HIRE has no later turn at all (SHOP_HIRE_TIME = 0), so for it this is
         // the only test there is, queue or no queue.
         if (isSold || !b.building?.queue.length) {
-          const food = this.foodFor(payer);
-          if (def.foodUsed > 0 && food.used + def.foodUsed > food.made) return false;
+          if (!this.hasFood(payer, def.foodUsed)) return false;
         }
         // A unit the building SELLS comes off its shelf, and hiring is loud — purchaseUnit
         // both depletes the stock and shouts to the creeps. It can still refuse (sold out,
@@ -1509,8 +1515,7 @@ export class Authority {
         // empty, queued behind another job regardless, and the food itself taken when the job
         // reaches the head of the altar's queue (SimWorld.payJobFood).
         if (b.building.queue.length === 0) {
-          const food = this.foodFor(payer);
-          if (def.foodUsed > 0 && food.used + def.foodUsed > food.made) return false;
+          if (!this.hasFood(payer, def.foodUsed)) return false;
         }
         stash.gold -= cost.gold;
         stash.lumber -= cost.lumber;

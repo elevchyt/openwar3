@@ -29,6 +29,8 @@ export class TechState {
   /** player → tech id → how many live units satisfy it. Rebuilt lazily; see invalidate(). */
   private counts = new Map<number, Map<string, number>>();
   private dirty = true;
+  /** `synergy`: the players who need nothing standing to make, research or cast anything. */
+  readonly noRequirements = new Set<number>();
   /** player → unit id → max allowed (JASS SetPlayerTechMaxAllowed / Blizzard.j). */
   private maxAllowedOverride = new Map<number, Map<string, number>>();
   /** `SetPlayerAbilityAvailable(p, abil, false)` — the abilities a player's units may not USE.
@@ -153,6 +155,7 @@ export class TechState {
    *  means the LEVEL for an upgrade (Forged Swords 2 needs a Keep) and the Nth COPY for a
    *  unit (hero #2 needs a Keep) — see TechRegistry.requirements. */
   meets(player: number, id: string, tier = 0): boolean {
+    if (this.noRequirements.has(player)) return true;
     for (const r of this.tech.requirements(id, tier)) {
       if (this.count(player, r.tech) < r.level) return false;
     }
@@ -166,6 +169,7 @@ export class TechState {
 
   /** The unmet prerequisites for `id`, as tech ids — what the tooltip must list in red. */
   missing(player: number, id: string, tier = 0): string[] {
+    if (this.noRequirements.has(player)) return [];
     return this.tech
       .requirements(id, tier)
       .filter((r) => this.count(player, r.tech) < r.level)

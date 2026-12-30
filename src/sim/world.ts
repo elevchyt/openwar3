@@ -5090,6 +5090,8 @@ const SIGHTED_RAISERS: ReadonlySet<string> = new Set(["Arai", "AIrd", "Aast"]);
 // death — the renderer sequences it Death → Decay Flesh → Decay Bone within this
 // window — and is then removed. The flesh stage is an early sub-phase, not added
 // on top; 88s is the full lifetime from the moment of death.
+/** …and how much faster under `iocainepowder` (`fastDecay`): a body is gone in about five seconds. OURS. */
+const FAST_DECAY = 18;
 const CORPSE_TOTAL_TIME = (): number => dataNum("BoneDecayTime");
 
 // A HERO's body instead of a corpse (issue #126). It plays its death clip — the type's own
@@ -5850,6 +5852,19 @@ export class SimWorld {
   // Debug cheat: when true, construction + unit training complete in ~1 second
   // (any build time is compressed to one second), regardless of builders present.
   fastBuild = false;
+  /** `warpten` and `whoisjohngalt`, the original's two halves of it: construction, training and
+   *  building upgrades; and research. */
+  warpTen = false;
+  fastResearch = false;
+  /** `thereisnospoon` / `thedudeabides`: the players whose units' mana is always full, and whose
+   *  abilities and items are always ready. */
+  readonly manaPlayers = new Set<number>();
+  readonly readyPlayers = new Set<number>();
+  /** `iocainepowder`: bodies fall and rot this many times as fast. */
+  fastDecay = false;
+  /** `daylightsavings` with no hour: the clock stands. Its own switch, beside the map's
+   *  (`timeOfDaySuspended`), so neither gives back what the other took. */
+  clockHeld = false;
   /**
    * Debug cheat, `whosyourdaddy`'s "God mode": the players listed here take NO damage and
    * kill whatever they hit in one blow — attacks and spells alike, which is how the original
@@ -10681,7 +10696,7 @@ export class SimWorld {
       if (u.buffs?.some((x) => x.group === FREEZE_GROUP)) continue;
       if (b.constructionLeft > 0) {
         // Debug cheat: finish in ~1s no matter what (no builder required).
-        if (this.fastBuild) {
+        if (this.fastBuild || this.warpTen) {
           b.stalled = false;
           const prevLeft = b.constructionLeft;
           b.constructionLeft = Math.max(0, b.constructionLeft - Math.max(dt, b.buildTimeTotal * dt));
@@ -10791,7 +10806,7 @@ export class SimWorld {
         // both reading "we are over the cap" and neither moving.
         if (!this.payJobFood(u, job)) continue;
         // Debug cheat compresses any train time to ~1 second.
-        job.timeLeft -= this.fastBuild ? Math.max(dt, job.buildTime * dt) : dt;
+        job.timeLeft -= this.fastBuild || (job.kind === "research" ? this.fastResearch : this.warpTen) ? Math.max(dt, job.buildTime * dt) : dt;
         if (job.timeLeft <= 0) {
           if ((job.kind === "unit" || job.kind === "revive") && !this.hasRoomFor(u, job.unitId)) {
             // Nowhere to put it: the job stays at the head and tries again, its owner told once.
@@ -27448,6 +27463,18 @@ export class SimWorld {
     return true;
   }
 
+  /** `manaPlayers` and `readyPlayers`, at the head of every step. */
+  private tickSpellCheats(): void {
+    for (const u of this.units.values()) {
+      if (u.hp <= 0) continue;
+      if (this.manaPlayers.has(u.owner)) u.mana = u.maxMana;
+      if (!this.readyPlayers.has(u.owner)) continue;
+      for (const ab of u.abilities) ab.cooldownLeft = 0;
+      for (const it of u.inventory) if (it) it.cooldownLeft = 0;
+      u.itemCooldowns?.clear();
+    }
+  }
+
   private tickCorpses(dt: number): void {
     for (const c of this.corpses.values()) {
       if (c.eatenBy) {
@@ -29882,7 +29909,8 @@ export class SimWorld {
     this.creepProvoked.length = 0;
     this.elapsed += dt;
     this.stats.tick(dt, this.foodUsedOf); // the score screen's Largest Army sample
-    if (this.dawnDusk && !this.timeOfDaySuspended && !this.eclipse) {
+    if (this.manaPlayers.size || this.readyPlayers.size) this.tickSpellCheats();
+    if (this.dawnDusk && !this.timeOfDaySuspended && !this.clockHeld && !this.eclipse) {
       this.timeOfDay = (this.timeOfDay + dt * gameHoursPerSec() * this.timeOfDayScale) % dataNum("DayHours");
     }
     // The tech census (who owns what, and so what each player may build) is invalidated
@@ -29968,7 +29996,7 @@ export class SimWorld {
     this.tickLightningShields(dt); // Lightning Shield: damage units around each shielded unit
     this.tickWards(); // Stasis Trap proximity stun (the Healing Ward is an aura — see AURA_BUFFS)
     this.tickDevour(dt); // Kodo digests any swallowed unit
-    this.tickCorpses(dt); // decay flesh→bone→gone
+    this.tickCorpses(this.fastDecay ? dt * FAST_DECAY : dt); // decay flesh→bone→gone
     if (this.captureRescues) this.tickRescue();
     this.tickFallenHeroes(dt); // …and a hero's body, which dissipates instead (issue #126)
     simProfile.end("sim.world.spells");

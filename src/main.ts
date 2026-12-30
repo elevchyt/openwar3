@@ -40,6 +40,7 @@ import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VER
 import { ReplayKeyframes } from "./game/replayKeyframes";
 import { saveSink } from "./game/save/saveSink";
 import { mountLoadSavedGameScreen } from "./ui/fdfLoadSavedGame";
+import { chapterFile } from "./data/cheats";
 import { creditsMap, loadCampaigns, type Campaign, type CampaignEntry } from "./data/campaigns";
 import {
   customCampaignKey, isCampaignFile, loadCampaignPresets, openCustomCampaign, setActiveCampaign,
@@ -265,6 +266,10 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
     // …and the chapter's own "and now play THIS": `ChangeLevel`, which the victory dialog's
     // Continue button reaches whenever the map named a next level (see changeLevel below).
     mapScene.onChangeLevel = (path) => void changeLevel(path);
+    mapScene.chapterMap = async (race, level) => {
+      if (!campaigns.length && resolver.installSource) campaigns = await loadCampaigns(resolver.installSource);
+      return chapterFile(campaigns, race, level);
+    };
     // …and `ForceCampaignSelectScreen`: this chapter ends on the list of campaigns (exitToMenu).
     mapScene.onCampaignSelect = () => { campaignSelectForced = true; };
     // …and the defeat dialog's Restart, which plays THIS map again.

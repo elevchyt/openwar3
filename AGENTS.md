@@ -228,6 +228,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   included, so a copy that lands on 8788 looks like a wiped install. The headless test tool is
   exempt, and so is a copy with its own data folder (`XDG_CONFIG_HOME`, `--user-data-dir`), which
   is how to run two on one machine.
+- **Cheat codes:** the original's are typed as chat lines (`src/data/cheats.ts`) and all land in
+  `RtsController.cheat`, which asks the rules thread, records the replay and refuses an online
+  match. A new switch joins `MIRRORED_CHEATS`, or the page answers wrongly whether it is on.
+  To test fast: `greedisgood 9999`, `warpten`, `whoisjohngalt`, `synergy`, `pointbreak`.
 - **Match logs:** read [`docs/match-log.md`](docs/match-log.md) before touching
   [`src/game/matchLog.ts`](src/game/matchLog.ts), [`electron/logStore.mjs`](electron/logStore.mjs)
   or the Sim Speed cheat. EVERY match — release build included — writes a readable

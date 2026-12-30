@@ -1,3 +1,4 @@
+import type { MatchCheat } from "../data/cheats";
 import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
@@ -95,10 +96,13 @@ import { mobilePerf } from "../render/mobilePerf";
 import { BLEND_CROWD, steadyPose } from "../render/videoQuality";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
-export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat" | "controlall";
+export type CheatKind = MatchCheat | "food" | "fastbuild" | "controlall";
 
 /** The cheats that are switches: thrown on the page too when the rules are on their own thread. */
-const MIRRORED_CHEATS: ReadonlySet<CheatKind> = new Set(["fastbuild", "godmode", "novictory", "nodefeat", "controlall"]);
+export const MIRRORED_CHEATS: ReadonlySet<CheatKind> = new Set<CheatKind>([
+  "fastbuild", "godmode", "novictory", "nodefeat", "controlall",
+  "warpten", "fastresearch", "notech", "nofoodlimit", "mana", "nocooldown", "fastdecay", "holdclock",
+]);
 
 /** What a player has selected and grouped (`RtsController.handHeld`). */
 export interface HandHeld {
@@ -1947,7 +1951,7 @@ export class RtsController {
   noVictory = false;
   noDefeat = false;
   /** A cheat was used — the replay recorder's tap (game/replay.ts). */
-  onCheat: ((player: number, kind: CheatKind) => void) | null = null;
+  onCheat: ((player: number, kind: CheatKind, n?: number) => void) | null = null;
   /** …and a selection cheat, with the units it acted on. */
   onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[]) => void) | null = null;
   /** A replay CORRECTION was applied (`fix`): the recorder keeps it as an input (game/replay.ts). */
@@ -12390,6 +12394,11 @@ export class RtsController {
     return this.authority.foodFor(owner);
   }
 
+  /** @see Authority.hasFood */
+  hasFood(owner: number, need: number): boolean {
+    return this.authority.hasFood(owner, need);
+  }
+
   /** @see Authority.foodCapCeilingOf — the most food this player's buildings can ever make
    *  (100 in melee, MISC_ENGINE.FoodCeiling). */
   foodCeilingOf(owner: number): number {
@@ -12405,9 +12414,8 @@ export class RtsController {
    */
   foodRefusal(owner: number, need: number): "" | "Nofood" | "Maxsupply" {
     if (need <= 0) return "";
-    const f = this.authority.foodFor(owner);
-    if (f.used + need <= f.made) return "";
-    return f.made >= this.authority.foodCapCeilingOf(owner) ? "Maxsupply" : "Nofood";
+    if (this.authority.hasFood(owner, need)) return "";
+    return this.authority.foodFor(owner).made >= this.authority.foodCapCeilingOf(owner) ? "Maxsupply" : "Nofood";
   }
 
   /** @see Authority.setMapFoodCeiling — the map's own `war3mapMisc.txt` `[Misc] FoodCeiling`. */
@@ -12443,24 +12451,40 @@ export class RtsController {
    *  of a toggle ("fastbuild", "godmode"); false for the one-shots.
    *
    *  SINGLE PLAYER ONLY: a networked match refuses every cheat here, whoever asks — the
-   *  panel and the chat both gate on it too, and this is the last door. */
-  cheat(kind: CheatKind, player = this.localPlayer): boolean {
+   *  panel and the chat both gate on it too, and this is the last door.
+   *
+   *  `n` is the number a typed code carries (an amount, an hour); the panel's buttons send none. */
+  cheat(kind: CheatKind, player = this.localPlayer, n?: number): boolean {
     if (this.networked && !this.alone) return false;
     if (this.askRules) {
       // The world is the rules thread's, so the cheat is too. A SWITCH is thrown here as well: the
       // panel wants its new state back now, and both ends start with every one of them off.
-      this.askRules("cheat", kind, player);
+      this.askRules("cheat", kind, player, n);
       if (!MIRRORED_CHEATS.has(kind)) return false;
     }
     // A cheat changes the match, so a replay carries it (game/replay.ts) — for the player who
     // typed it, which on playback is not the machine's own seat.
-    this.onCheat?.(player, kind);
+    this.onCheat?.(player, kind, n);
+    const flip = (players: Set<number>): boolean => {
+      if (!players.delete(player)) players.add(player);
+      return players.has(player);
+    };
     if (kind === "godmode") {
       // `whosyourdaddy` — invulnerable, one-hit kills (SimWorld.godPlayers).
-      const gods = this.sim.godPlayers;
-      if (gods.has(player)) gods.delete(player);
-      else gods.add(player);
-      return gods.has(player);
+      return flip(this.sim.godPlayers);
+    }
+    // The rest of the original's switches (data/cheats.ts says which code is which).
+    if (kind === "mana") return flip(this.sim.manaPlayers);
+    if (kind === "nocooldown") return flip(this.sim.readyPlayers);
+    if (kind === "nofoodlimit") return flip(this.authority.noFoodLimit);
+    if (kind === "notech") return this.sim.tech ? flip(this.sim.tech.noRequirements) : false;
+    if (kind === "warpten") return (this.sim.warpTen = !this.sim.warpTen);
+    if (kind === "fastresearch") return (this.sim.fastResearch = !this.sim.fastResearch);
+    if (kind === "fastdecay") return (this.sim.fastDecay = !this.sim.fastDecay);
+    if (kind === "holdclock") return (this.sim.clockHeld = !this.sim.clockHeld);
+    if (kind === "clock") {
+      this.sim.timeOfDay = (n ?? 0) % dataNum("DayHours");
+      return false;
     }
     if (kind === "victory" || kind === "defeat") {
       this.onEndCheat?.(player, kind === "victory");
@@ -12503,8 +12527,8 @@ export class RtsController {
       this.authority.addFoodBonus(player, 100);
     } else {
       const stash = this.sim.stashOf(player);
-      if (kind === "gold") stash.gold += 5000;
-      else stash.lumber += 5000;
+      if (kind === "gold") stash.gold += n ?? 5000;
+      else stash.lumber += n ?? 5000;
     }
     return false;
   }
