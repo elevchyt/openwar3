@@ -248,9 +248,14 @@ export function applyAnimProps(seqs: Array<{ name: string }>, animProps: string[
   // two-state model are mutually exclusive by definition: a clip carrying a state prop I do
   // not have is the OTHER form's, whatever else it carries.
   const wantState = tier.filter((t) => STATE_PROPS.has(t));
-  /** A clip carrying a STATE prop I have not got is the OTHER half of the model, always. */
-  const foreignState = (n: string) =>
-    propsOf(n).some((t) => STATE_PROPS.has(t) && !wantState.includes(t));
+  /** A clip carrying STATE props and none of mine is the OTHER half of the model, always. One
+   *  that spells both is either's: the bust of the Headhunter names its Berserker half "Portrait
+   *  Alternate AlternateEx" and the Berserker (`[otbk] Animprops=alternate`) is the only unit that
+   *  wears it, so asked for every state a clip names, the Berserker had the Headhunter's face. */
+  const foreignState = (n: string) => {
+    const states = propsOf(n).filter((t) => STATE_PROPS.has(t));
+    return states.length > 0 && !states.some((t) => wantState.includes(t));
+  };
   const isMine = (n: string) => {
     const p = propsOf(n);
     if (foreignState(n)) return false;

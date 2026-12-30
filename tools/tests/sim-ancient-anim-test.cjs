@@ -109,6 +109,11 @@ const FALLBACK = {
     "Portrait Talk Alternate AlternateEx", "Portrait Alternate AlternateEx", "Portrait -1", "Portrait -2",
     "Portrait Talk -1", "Portrait Talk -2",
   ],
+  "Units\\Orc\\HeadHunter\\HeadHunter_V1_portrait.mdx": [
+    "Portrait Alternate AlternateEx", "Portrait Alternate AlternateEx -2", "Portrait Alternate AlternateEx -3",
+    "Portrait Talk Alternate AlternateEx", "Base", "Portrait -1", "Portrait -2", "Portrait - 3",
+    "Portrait Talk -1", "Portrait Talk -2",
+  ],
   // The Goblin Alchemist's bust, whose plain talk clip carries a word that is not an action
   // ("GOBLIN"), so the override test alone lets it survive into Chemical Rage.
   "Units\\Creeps\\HEROGoblinALCHEMIST\\HEROGoblinALCHEMIST_Portrait.mdx": [
@@ -205,6 +210,12 @@ console.log("the Druids: `Animprops=alternateex` on the morphed unit means the m
   const clawElf = bust("Units\\NightElf\\DruidOfTheClaw\\DruidoftheClaw_portrait.mdx", animPropsFor({ animProps: [] }, false));
   check("the elf's bust rests on the plain one (it used to show the bear)", clawElf.rest, "Portrait - 1");
   check("…and talks with the plain mouth", clawElf.talk, "Portrait Talk - 1");
+  // `[otbk] Animprops=alternate`: the Berserker's half of the Headhunter's bust spells BOTH state
+  // words, and he wears only the one.
+  const HH = "Units\\Orc\\HeadHunter\\HeadHunter_V1_portrait.mdx";
+  check("the Berserker's bust is his own", bust(HH, ["alternate"]).rest, "Portrait Alternate AlternateEx");
+  check("…and so is its mouth", bust(HH, ["alternate"]).talk, "Portrait Talk Alternate AlternateEx");
+  check("…and the Headhunter keeps the plain one", bust(HH, []).rest, "Portrait -1");
   const talonCrow = bust("Units\\NightElf\\DruidOfTheTalon\\DruidoftheTalon_Portrait.mdx", animPropsFor({ animProps: ["alternateex"] }, true));
   check("the crow's bust is the alternate one", talonCrow.rest, "Portrait Alternate AlternateEx");
   const talonElf = bust("Units\\NightElf\\DruidOfTheTalon\\DruidoftheTalon_Portrait.mdx", animPropsFor({ animProps: [] }, false));
