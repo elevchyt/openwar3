@@ -328,6 +328,7 @@ export const SUITES = {
     "vfs-mods-test.cjs",
     "mod-game-test.cjs",
     "render-dds-mipmaps-test.cjs",
+    "render-blp-mipmaps-test.cjs",
     "map-transfer-test.cjs",
     "voice-test.cjs",
     "voice-parser-test.cjs",

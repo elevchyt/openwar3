@@ -43,6 +43,10 @@ Most mods are made for Reforged, whose names are not 1.30.4's. A lookup tries th
   has ONE path for every tileset's cliff and an archive per tileset (`src/vfs/tileset.ts`); Reforged
   files the faces beside the tileset's tiles.
 
+A mod's textures may also stop their mipmaps early, which WebGL 1 draws as BLACK. `src/render/ddsMipmaps.ts`
+and `src/render/blpMipmaps.ts` make the levels a file lacks. When a texture mod is tested, check that the app
+is really reading it (`openwar3.vfs.rawBytes(path).length`): at normal zoom a remaster looks much like the game.
+
 ### Whole games
 
 [`src/mods/games.ts`](../src/mods/games.ts), [`src/vfs/gameMod.ts`](../src/vfs/gameMod.ts). With one
@@ -81,4 +85,4 @@ not go round an author's lock.
 
 ## Tests
 
-`mods-list-test`, `vfs-mods-test`, `mod-game-test`, `jass-cache-sync-test`, and `mod-store-test` for the shell.
+`mods-list-test`, `vfs-mods-test`, `mod-game-test`, `jass-cache-sync-test`, `render-blp-mipmaps-test`, and `mod-store-test` for the shell.

@@ -9,6 +9,7 @@
 // phone has four big cores and the page holds one.
 
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
+import { completeBlpMipmaps } from "./blpMipmaps";
 
 interface Mip {
   width: number;
@@ -43,6 +44,7 @@ function decodeHere(job: Pick<Job, "bytes" | "levels" | "resolve" | "reject">): 
     try {
       const image = new BlpImage();
       image.load(job.bytes);
+      completeBlpMipmaps(image);
       job.resolve(job.levels.map((level) => image.getMipmap(level)));
     } catch (e) {
       job.reject(e instanceof Error ? e : new Error(String(e))); // the file itself is bad

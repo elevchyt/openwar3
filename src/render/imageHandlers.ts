@@ -6,10 +6,13 @@
 // art may be any of them under a `.blp` name (vfs/mods.ts).
 
 import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
+import BlpTexture from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/texture";
 import tgaHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/tga/handler";
 import ddsHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/handler";
 import DdsTexture from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/texture";
+import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
 import { DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
+import { completeBlpMipmaps } from "./blpMipmaps";
 import { completeMipmaps } from "./ddsMipmaps";
 
 /** The library's DDS texture, over a mipmap chain WebGL will sample (`completeMipmaps`). */
@@ -26,7 +29,21 @@ class CompleteDdsTexture extends DdsTexture {
   }
 }
 
-// On the handler itself, which is one object shared by every viewer, the match's included.
+/** …and its BLP texture, over the same. */
+class CompleteBlpTexture extends BlpTexture {
+  constructor(source: ConstructorParameters<typeof BlpTexture>[0], data: ConstructorParameters<typeof BlpTexture>[1]) {
+    let image = source;
+    if (!(image instanceof BlpImage)) {
+      image = new BlpImage();
+      image.load(source as Parameters<BlpImage["load"]>[0]);
+    }
+    completeBlpMipmaps(image);
+    super(image, data);
+  }
+}
+
+// On the handlers themselves, which are one object each shared by every viewer, the match's included.
+blpHandler.resource = CompleteBlpTexture;
 ddsHandler.resource = CompleteDdsTexture;
 
 export function addImageHandlers(viewer: { addHandler(handler: unknown): boolean }): void {
