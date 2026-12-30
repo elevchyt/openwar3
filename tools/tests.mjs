@@ -424,6 +424,11 @@ export const SUITES = {
     tests: ["single-instance-test.mjs"],
   },
 
+  // Which Linux launches start themselves again on X11 (electron/linuxDisplay.mjs).
+  linuxdisplay: {
+    tests: ["linux-display-test.mjs"],
+  },
+
   // Alt+F4 in a match is a question, and Exit Program is the answer (electron/windowClose.mjs).
   windowclose: {
     tests: ["window-close-test.mjs"],

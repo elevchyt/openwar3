@@ -226,13 +226,11 @@ export function startGamepad(): void {
     refreshPrompt();
   });
   // The REAL mouse: remember where it is, and take the pointer back from the pad the moment it
-  // moves. Only trusted events — the pad's own synthetic ones pass through here too. Not while
-  // the pointer is LOCKED: then the mouse is driving this very cursor (ui/mouseConfine.ts, which
-  // stops those events before they get here — this is the belt to its braces).
+  // moves. Only trusted events — the pad's own synthetic ones pass through here too.
   window.addEventListener(
     "pointermove",
     (e) => {
-      if (!e.isTrusted || document.pointerLockElement) return;
+      if (!e.isTrusted) return;
       mouseX = e.clientX;
       mouseY = e.clientY;
       if (cursorOn && (e.movementX || e.movementY)) hideCursor();
@@ -243,7 +241,7 @@ export function startGamepad(): void {
   // pointer (it covers the page), so this one press or notch is spent taking the pointer back —
   // a player picking the mouse up moves it first anyway.
   for (const type of ["pointerdown", "wheel"] as const) {
-    window.addEventListener(type, (e) => { if (e.isTrusted && cursorOn && !document.pointerLockElement) hideCursor(); }, { capture: true });
+    window.addEventListener(type, (e) => { if (e.isTrusted && cursorOn) hideCursor(); }, { capture: true });
   }
   // The veil going up under a STILL mouse is a layout change under the pointer, and the browser
   // answers it with real boundary events: the element the OS pointer was over is told it has been
@@ -987,8 +985,7 @@ export function centreGamepadCursor(x: number, y: number): void {
  * Move the drawn cursor to (`x`, `y`), clamped to the window, and tell the page it moved. The
  * events carry `movementX`/`movementY` as a real mouse's do — the middle-button drag-pan reads
  * nothing else (mapViewer `midPan`), and a synthetic event's are 0 unless given. By default
- * that is how far the drawn cursor went; a locked mouse passes the delta it REPORTED
- * (`virtualMouse.moveBy`), so a drag-pan keeps going with the cursor stopped at an edge.
+ * that is how far the drawn cursor went; a touch passes the finger's own (`virtualMouse.moveTo`).
  */
 function moveCursor(x: number, y: number, mx?: number, my?: number): void {
   const ox = cx;
@@ -1088,9 +1085,9 @@ const BUTTON_BIT = [1, 4, 2, 8, 16];
 /** The element each held button went down on, for the click its release makes. */
 const pressedOn = new Map<number, Element>();
 
-/** The keyboard modifiers a dispatched event carries. The pad's own presses carry none; a locked
- *  mouse's carry the trusted event's, or Shift+click would stop adding to the selection. */
-export interface Mods { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }
+/** The keyboard modifiers a dispatched event carries. The pad's own presses and a
+ *  touch's carry none; a wheel notch carries its event's. */
+interface Mods { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }
 const NO_MODS: Mods = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
 let mods: Mods = NO_MODS;
 /** The `movementX`/`movementY` the next dispatched event carries — non-zero only on a move. */
@@ -1125,8 +1122,7 @@ function pressAt(b: number, m: Mods = NO_MODS, clicks = 0): boolean {
  * Let button `b` up at the cursor, and click: the UP half. `clicks` is the click count the
  * event reports (`detail`) — a second one is a double-click, which the HUD's hero portraits
  * and selection slots listen for. `contextMenu` raises the right button's `contextmenu` here, on
- * the release, as the pad does; a locked MOUSE raises it when the browser does (on Linux that
- * is the press) and passes false.
+ * the release, as the pad does; a touch raises its own (`virtualMouse.contextMenu`) and passes false.
  */
 function releaseAt(b: number, m: Mods, clicks: number, contextMenu: boolean): void {
   const under = pressedOn.get(b);
@@ -1158,28 +1154,18 @@ function releaseAt(b: number, m: Mods, clicks: number, contextMenu: boolean): vo
 }
 
 /**
- * The drawn cursor, driven by a LOCKED MOUSE rather than the stick (ui/mouseConfine.ts). Under
- * pointer lock the browser stops moving the pointer and sends every mouse event to the locked
- * element with only a movement delta, so the cursor the player sees is this one, and each trusted
- * event is replayed through it as the pad's presses are — the same events, the same hit test, the
- * same `cursor:`-reading image. Its moves stop at the window's edge, which is the whole point:
- * the cursor stays where the edge-scroll can see it.
+ * The drawn cursor, driven by a FINGER rather than the stick (ui/touchControls.ts): each gesture
+ * is replayed through it as the pad's presses are — the same events, the same hit test, the same
+ * `cursor:`-reading image — but marked as the player's mouse (`relayingMouse`), not the pad's.
  */
 export const virtualMouse = {
-  /** Put the drawn cursor up at (`x`, `y`) — where the OS pointer was when the lock took it. */
+  /** Put the drawn cursor up at (`x`, `y`). */
   show(x: number, y: number): void {
     mouseX = x;
     mouseY = y;
     relayingMouse(() => {
       if (!cursorOn) showCursor();
       moveCursor(x, y);
-    });
-  },
-  /** Take it down, letting go of anything it still holds (no button stays stuck down). */
-  hide(): void {
-    relayingMouse(() => {
-      for (const b of [...pressedOn.keys()]) releaseAt(b, NO_MODS, 0, false);
-      hideCursor();
     });
   },
   /** Move the drawn cursor to (`x`, `y`) — a TOUCH lands where the finger is, not a delta away
@@ -1189,14 +1175,6 @@ export const virtualMouse = {
     relayingMouse(() => {
       if (!cursorOn) showCursor();
       moveCursor(x, y, mx, my);
-    });
-  },
-  moveBy(dx: number, dy: number, m: Mods): void {
-    relayingMouse(() => {
-      if (!cursorOn) showCursor();
-      mods = m;
-      moveCursor(cx + dx, cy + dy, dx, dy);
-      mods = NO_MODS;
     });
   },
   press(b: number, m: Mods, clicks: number): void {

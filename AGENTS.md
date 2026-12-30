@@ -490,6 +490,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   closing the window QUITS, as everywhere, so a host's relay goes with it. The DMG is built by
   the workflow when a release is PUBLISHED; check it landed (`gh run list --workflow
   macos-release.yml`), as for the APK.
+- **Linux and Wayland:** read [`docs/linux.md`](docs/linux.md) "A Wayland session plays through
+  X11" before touching [`electron/linuxDisplay.mjs`](electron/linuxDisplay.mjs). A launch that
+  Chromium put on Wayland starts itself again with `--ozone-platform=x11`, or the screen's edges
+  do not scroll reliably (Hyprland). It must be a real argument: `appendSwitch` is too late.
+  `"displayBackend": "wayland"` in `settings.json` opts out.
 - **Linux 32-bit:** read [`docs/linux.md`](docs/linux.md) before touching `electron/legacy/`,
   `tools/build-legacy-main.mjs` or the `linux32` scripts. Electron stopped publishing
   `linux-ia32` after **18.3.15**, so the i386 AppImage is that Electron (Chromium 100, Node 16)

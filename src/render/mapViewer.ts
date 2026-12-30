@@ -198,7 +198,6 @@ import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
 import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
 import { installGlStateCache } from "./glStateCache";
-import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
 import { installCellHeights, terrainZRange } from "./cellCull";
 import type { PickVolume } from "./modelCollision";
@@ -16860,9 +16859,6 @@ export class MapViewerScene {
     this.lastMouse.y = this.canvas.clientHeight / 2;
     this.showScrollArrow(0, 0);
     centreGamepadCursor(this.lastCursor.x, this.lastCursor.y);
-    // …and from here the pointer stays in the game: a fullscreen match in the desktop app locks
-    // it and draws the cursor itself, starting in that same middle (ui/mouseConfine.ts).
-    setMouseConfine(true, this.lastCursor.x, this.lastCursor.y);
   }
 
   holdAtStart(on: boolean): void {
@@ -22194,7 +22190,6 @@ export class MapViewerScene {
   dispose(): void {
     this.disposed = true;
     setGamepadHost(null); // the pad's match actions die with the match
-    setMouseConfine(false); // …and the pointer is the OS's again
     this.stop();
     // The listeners first: they are the only leak that would keep FIRING — every keydown
     // handler a dead match left on `window` still answers keys typed at the main menu.

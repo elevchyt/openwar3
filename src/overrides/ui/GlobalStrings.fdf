@@ -79,9 +79,6 @@ StringList {
     // ...and the slider under that: how far out the mouse wheel goes (render/zoomRange.ts). The
     // real client has no wheel to set, so it has no word for it either.
     COLON_MAX_ZOOM              "Maximum Zoom:",
-    // ...and, on the "Disable Mouse Scroll" row, keeping the pointer in a fullscreen match
-    // (src/ui/mouseConfine.ts). The game confines it without asking, so it has no word for it.
-    CONFINE_MOUSE               "Confine Mouse",
     // ...and the button under that (issue #162): it listens for a gamepad to pair, and once one
     // is paired it wears the second string and lets it go. The game never knew a controller, so
     // it has no word for one.

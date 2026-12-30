@@ -10,9 +10,9 @@
 //
 // A gesture nobody's hand made is told apart by `isTrusted`: the gamepad (ui/gamepad.ts) drives
 // the game by dispatching real pointer and key events of its own, so its presses arrive
-// untrusted; Voice Control does the same and says so first (`withInputOverride`). A LOCKED MOUSE
-// (ui/mouseConfine.ts) is replayed through that same cursor, untrusted too, and says so with
-// `relayingMouse` — it is still the player's hand on the mouse.
+// untrusted; Voice Control does the same and says so first (`withInputOverride`). A TOUCH
+// (ui/touchControls.ts) is replayed through that same cursor, untrusted too, and says so with
+// `relayingMouse` — it is a mouse gesture made with a finger.
 
 /** How a COMMAND was given. */
 export type CommandSource = "hotkey" | "card" | "smart" | "click" | "minimap" | "voice" | "gamepad" | "other";
@@ -43,11 +43,11 @@ let override: { src: "voice"; until: number } | null = null;
 let down: { x: number; y: number } | null = null;
 const cursor = { x: 0, y: 0 };
 let installed = false;
-/** A trusted mouse event is being replayed through the drawn cursor right now (`relayingMouse`). */
+/** A touch gesture is being replayed through the drawn cursor right now (`relayingMouse`). */
 let relayed = false;
 
-/** Mark the events dispatched inside `fn` as the MOUSE's, though they are untrusted: the
- *  pointer-locked mouse (ui/mouseConfine.ts) reaches the page only by being replayed. */
+/** Mark the events dispatched inside `fn` as the MOUSE's, though they are untrusted: a
+ *  touch (ui/touchControls.ts) reaches the game only by being replayed. */
 export function relayingMouse(fn: () => void): void {
   relayed = true;
   try { fn(); } finally { relayed = false; }

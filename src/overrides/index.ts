@@ -79,11 +79,8 @@ export interface FdfOverride {
    * So a screen that has to give one of its own frames some room says so here, and the edit is
    * made on the resolved tree like `repoint`'s. Sizes only: an anchor is `repoint`'s business,
    * and a frame that needs to MOVE is usually a frame that should be re-anchored instead.
-   *
-   * `font` is the TYPE size of a text frame — the second argument of its `FrameFont`, which the
-   * resolved tree carries whether the frame declared it or inherited it from a template.
    */
-  readonly resize?: ReadonlyArray<{ frame: string; width?: number; height?: number; font?: number }>;
+  readonly resize?: ReadonlyArray<{ frame: string; width?: number; height?: number }>;
   /**
    * Give a frame the INSTALL declares a box of our own: its `SetPoint`s, `SetAllPoints`, `Width`
    * and `Height` are replaced by those of `like`, a frame in the override's own FDF that exists
@@ -217,8 +214,6 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "ModelDetailBackdrop", like: "ModelDetailBackdropBox" },
   ],
   add: [
-    { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // on the Disable Mouse Scroll row
-    { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultCheckBox", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultLabel", into: "GameplayPanel" },
     { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" },
@@ -310,13 +305,6 @@ export const CHAT_LOG_OVERRIDE: FdfOverride = {
  * goes with them, and the two rows of ours that the glue panel grew come in. See `ui/EscMenuOptionsPanel.fdf` for what each one is and
  * src/ui/escOptions.ts for the screen that layers it.
  */
-/** The F10 Gameplay panel's "Disable Mouse Scroll" / "Confine Mouse" row: the captions' type
- *  size (the template's 0.011, a size down — ours) and how far left the row starts so that it
- *  stays centred at that size. Both are stated beside the FDF that uses them,
- *  `ui/EscMenuOptionsPanel.fdf`'s `ConfineMouseCheckBox`. */
-const MOUSE_ROW_FONT = 0.0095;
-const MOUSE_ROW_DX = -0.0283;
-
 export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
   id: "ow3-esc-options-panel",
   source: escMenuOptionsPanelFdf,
@@ -327,13 +315,7 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     // "Subtitles" hung off the retired "Unit Responses" box, flush; it closes up under
     // "Movement Sounds", the row that box hung off.
     { from: "UnitCheckBox", to: "MovementCheckBox", only: ["SubtitlesCheckBox"] },
-    // "Disable Mouse Scroll" moves LEFT to make room for "Confine Mouse" beside it, so the two
-    // pairs are one row centred on the panel (see EscMenuOptionsPanel.fdf for the arithmetic).
-    { from: "MouseScrollSlowLabel", to: "MouseScrollSlowLabel", dx: MOUSE_ROW_DX, only: ["MouseScrollDisable"] },
   ],
-  // …and its caption is set a size down, as "Confine Mouse" is in our FDF: at the template's
-  // 0.011 the two captions ran "Confine Mouse" out past the panel's right edge.
-  resize: [{ frame: "MouseScrollDisableLabel", font: MOUSE_ROW_FONT }],
   remove: [
     // Three rows whose only honest value is ON (issue #142's reasons, panel for panel), each a
     // checkbox with its label hanging off it.
@@ -361,8 +343,6 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     "UnitCheckBox", "UnitLabel",
   ],
   add: [
-    { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // after "Disable Mouse Scroll"
-    { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "BarsVisibilityLabel", into: "GameplayPanel" },
     { frame: "EscBarsVisibilityMenu", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
@@ -609,7 +589,6 @@ export function applyOverride(lib: FdfLibrary, root: FdfFrame, override: FdfOver
     if (!f) continue;
     if (r.width !== undefined) setSize(f, "Width", r.width);
     if (r.height !== undefined) setSize(f, "Height", r.height);
-    if (r.font !== undefined) setFontSize(f, r.font);
   }
   for (const { frame, like, at43 } of override.place ?? []) {
     const f = findFrame(root, frame);
@@ -671,13 +650,6 @@ function setSize(f: FdfFrame, key: "Width" | "Height", value: number): void {
   // edits an existing point rather than replacing the property.
   if (prop) (prop.args as Array<{ s: string; n: number | null; str: boolean }>).splice(0, prop.args.length, numArg(value));
   else f.props.push({ key, args: [numArg(value)] });
-}
-
-/** Rewrite a text frame's `FrameFont` size in place (its face and flags are kept). A frame with
- *  no `FrameFont` at all is left alone: there is no face to give it a size of. */
-function setFontSize(f: FdfFrame, value: number): void {
-  const prop = f.props.find((p) => p.key === "FrameFont");
-  if (prop && prop.args.length > 1) (prop.args as Array<{ s: string; n: number | null; str: boolean }>).splice(1, 1, numArg(value));
 }
 
 /** A numeric FDF argument, as the parser would have produced it. */

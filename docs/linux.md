@@ -22,6 +22,35 @@ unless `x64`). So a 32-bit install reads `latest-linux-ia32.yml` and is offered 
 and a 64-bit one never sees it. The one way to break this is to publish the i386 AppImage without
 its yml: the 32-bit players then never hear of an update.
 
+## A Wayland session plays through X11
+
+Read this before touching [`electron/linuxDisplay.mjs`](../electron/linuxDisplay.mjs).
+
+Electron 38 and later opens a native Wayland window in a Wayland session. A player on
+CachyOS/Hyprland could not edge-scroll reliably in one, and `--ozone-platform=x11` (XWayland)
+fixed it. So a launch that Chromium has put on Wayland starts itself again with that argument,
+before there is a window. What the compositor does differently at the screen's edge was not
+measured.
+
+- **It has to be a second launch.** Chromium picks the platform before the main script runs:
+  `app.commandLine.appendSwitch("ozone-platform", …)` and a changed environment were both tried
+  from `main.mjs` and both ignored (Electron 44). A flag in the `.desktop` entry would miss everybody
+  who runs the AppImage itself.
+- **An AppImage is started again by hand** (`relaunchWith` in `main.mjs`), never with
+  `app.relaunch`: its helper runs from the AppImage's mount, which is gone when the old process
+  is, so the game closed and never came back. Test any change here on a BUILT AppImage.
+- **What Chromium chose** is the `ozone-platform` switch as the main script finds it: `wayland` or
+  `x11`. Electron 18 (the i386 build) says nothing there and uses X11 anyway.
+- **It is left alone** when the command line already names a platform (the player's choice, and
+  what stops a loop), when there is no local X server to use (`DISPLAY` unset, or its socket
+  gone), and under the headless test tool.
+- **To keep the Wayland window:** `"displayBackend": "wayland"` in `~/.config/openwar3/settings.json`,
+  or `--ozone-platform=wayland`. The reason to want it is sharpness: a compositor may upscale
+  XWayland windows under fractional scaling.
+
+This replaced "Confine Mouse", an option that locked the pointer and drew the cursor in the page.
+It trailed the hand by a frame or two and did not solve the player's problem.
+
 ## Why Electron 18
 
 Electron stopped publishing `linux-ia32` after **18.3.15**: its 19.0.0 release has `linux-x64`,

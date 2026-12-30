@@ -16,7 +16,6 @@ import { applyHealthBarOptions } from "../render/worldOverlays";
 import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { bindVoiceRow } from "./voiceOptions";
-import { bindConfineRow } from "./mouseConfine";
 import { bindMaxZoomRow } from "./maxZoomRow";
 import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
@@ -204,7 +203,6 @@ export class EscOptions {
       enabled: () => { this.committed.voiceControl = true; this.working.voiceControl = true; },
       ...this.host.dialogDoor(),
     });
-    bindConfineRow(screen); // "Confine Mouse": its tooltip, and greyed in a browser tab
     // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts). A change is
     // felt at once: the camera pulls in to a lower limit (MapViewerScene `seenZoomMax`).
     bindMaxZoomRow(screen, {

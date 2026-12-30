@@ -25,7 +25,7 @@ import { matchHost, virtualMouse } from "./gamepad";
 //
 // It does not invent a second input path. Every gesture is replayed through the GAMEPAD's drawn
 // cursor (`virtualMouse`, ui/gamepad.ts) — the same hit test, the same pointer/mouse/click
-// events, the same `cursor:`-reading image the pad and the locked mouse already use — so every
+// events, the same `cursor:`-reading image the pad already uses — so every
 // handler in the game sees an ordinary mouse and nothing downstream knows a finger was
 // involved. What this file owns is only the DECISION: which mouse gesture a touch was.
 //

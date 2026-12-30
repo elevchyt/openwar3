@@ -1,5 +1,4 @@
 import type { Options } from "../data/options";
-import { setConfineOption } from "../ui/mouseConfine";
 import { ZOOM_MAX_DEFAULT, setMaxZoom } from "./zoomRange";
 
 // The two scroll-speed rows of the Options screen's Gameplay panel — "Mouse Scroll:",
@@ -41,8 +40,6 @@ export function applyScrollOptions(opts: Options): void {
   keyScale = scaleOf(typeof opts.keyScrollSpeed === "number" ? opts.keyScrollSpeed : 50);
   mouseScale = scaleOf(typeof opts.mouseScrollSpeed === "number" ? opts.mouseScrollSpeed : 50);
   mouseOn = opts.mouseScrollDisable !== true;
-  // …and "Confine Mouse", the checkbox that shares the Disable row (ui/mouseConfine.ts).
-  setConfineOption(opts.confineMouse === true);
   // …and "Maximum Zoom:", the far end of the wheel — the camera's too (render/zoomRange.ts).
   setMaxZoom(typeof opts.maxZoom === "number" ? opts.maxZoom : ZOOM_MAX_DEFAULT);
 }
