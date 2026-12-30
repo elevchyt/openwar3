@@ -220,7 +220,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   app's (greyed elsewhere, sample rows under `pnpm dev`). A link is fetched by
   [`electron/downloadLink.mjs`](electron/downloadLink.mjs); a site that refuses one opens in a window for the player to press its download button
   (`electron/modIpc.mjs`). A program inside a mod is deleted, never run, and no mod gets a built-in
-  download link. **The game does not read a mod's files yet.**
+  download link. The game reads the enabled ones through [`src/vfs/mods.ts`](src/vfs/mods.ts), a
+  layer on the store itself (under the patches and the edition overlay), top of the list first; a
+  file no mod has is the game's, and so is a ROW or a KEY that a mod's table leaves out
+  ([`src/vfs/mergeText.ts`](src/vfs/mergeText.ts)). The rules thread mounts the same list. Mods
+  are mounted once, at launch, so leaving Options with a changed list offers a restart. **An MPQ
+  inside a mod is kept but not read yet**, which is what the whole-game mods need.
 - **One game at a time:** a launch CLOSES the copy already open
   ([`electron/singleInstance.mjs`](electron/singleInstance.mjs)), then waits for port 8787: the
   page's localStorage (profiles, options, campaign progress) is filed under its ORIGIN, port

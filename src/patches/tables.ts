@@ -188,6 +188,40 @@ function patchSlk(file: string, text: string, edits: FileEdits, problems: PatchP
   return writeSlk(head, grid);
 }
 
+/** `over`'s cells laid on `under`'s, matched by row id and column name; either may have rows and
+ *  columns the other does not (a mod's table, vfs/mergeText.ts). */
+export function mergeSlk(under: string, over: string): string {
+  const { head, grid } = parseSlk(under);
+  const upper = parseSlk(over).grid;
+  const header = grid.get(0) ?? new Map<number, string>();
+  grid.set(0, header);
+  const columns = new Map([...header].map(([c, raw]) => [unquote(raw).toLowerCase(), c]));
+  const rowOf = new Map([...grid].filter(([r]) => r > 0).map(([r, cells]) => [unquote(cells.get(0)), r]));
+  const to = new Map<number, number>();
+  for (const [c, raw] of upper.get(0) ?? []) {
+    const name = unquote(raw).toLowerCase();
+    let at = c === 0 ? 0 : columns.get(name);
+    if (at === undefined) {
+      at = Math.max(0, ...header.keys()) + 1;
+      header.set(at, raw);
+      columns.set(name, at);
+    }
+    to.set(c, at);
+  }
+  let last = Math.max(0, ...grid.keys());
+  for (const [r, cells] of upper) {
+    const id = unquote(cells.get(0));
+    if (r === 0 || !id) continue;
+    let at = rowOf.get(id);
+    if (at === undefined) {
+      grid.set((at = ++last), new Map());
+      rowOf.set(id, at);
+    }
+    for (const [c, raw] of cells) if (to.has(c)) grid.get(at)!.set(to.get(c)!, raw);
+  }
+  return writeSlk(head, grid);
+}
+
 // ---------------------------------------------------------------------------------------------
 // TXT
 

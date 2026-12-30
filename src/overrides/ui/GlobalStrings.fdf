@@ -105,6 +105,12 @@ StringList {
     RENDERER_RESTART            "OpenWar3 must restart to change the Renderer. Restart now?",
     RESTART_BOTH                "OpenWar3 must restart to change the Renderer and Vertical Sync. Restart now?",
 
+    // Options, Mods panel (ui/modsPanel.ts): asked on the way out when the mods that are on, or
+    // their order, are not the ones the game started with; the second when a launch switch above
+    // changed as well.
+    MODS_RESTART                "OpenWar3 must restart to change your mods. Restart now?",
+    RESTART_ALL                 "OpenWar3 must restart to apply your changes. Restart now?",
+
     // Options, Video panel, under "Occlusion:": the desktop app's vsync switch. The game has no
     // such row. It is a Chromium LAUNCH switch there (electron/main.mjs), so OK asks the second
     // string -- in the menus' own Yes/No box -- and Yes relaunches the game to apply it.

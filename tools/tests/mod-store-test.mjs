@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { serveMod } from "../../electron/install.mjs";
 import { createModStore } from "../../electron/modStore.mjs";
 
 const SevenZip = createRequire(import.meta.url)("7z-wasm");
@@ -98,6 +99,12 @@ try {
   store = createModStore(mods);
   const again = await store.list();
   ok("order and switch survive a restart, and nothing was lost", again[0].id === voices && !again[0].enabled && again.length === before);
+  const started = await store.started();
+  ok("the game is given the ones that are on, in order", started.map((m) => m.id).join() === again.filter((m) => m.enabled).map((m) => m.id).join());
+  const get = async (id, path) => { const res = await serveMod(store.locate, new Request(`ow3-install://local/mod?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`)); return res.status === 200 ? await res.text() : res.status; };
+  const spelt = started.flatMap((m) => m.paths.map((p) => [m.id, p])).find(([, p]) => p === "sound/A.WAV");
+  ok("…their files as the disk spells them, and served", !!spelt && (await get(...spelt)) === "other");
+  ok("…and nothing else is", (await get(spelt[0], "../mod.json")) === 404 && (await get("..", "mods.json")) === 404);
   ok("an import that died is cleared", !existsSync(join(mods, ".importing-dead")));
   ok("only a mod on the list can be deleted", !(await store.remove("../src")) && existsSync(src) && store.locate("..") === null);
   await store.remove(voices);

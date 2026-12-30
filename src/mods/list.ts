@@ -29,6 +29,8 @@ export interface ModRow {
 /** `window.ow3native.mods` (electron/preload.cjs). An import resolves to the new mod's id, or null when it was cancelled. */
 export interface ModsBridge {
   list(): Promise<ModRow[]>;
+  /** The switched-on mods and their files, for the game to read. Absent on a shell older than it. */
+  started?(): Promise<Array<{ id: string; title: string; paths: string[] }>>;
   arrange(rows: Array<{ id: string; enabled: boolean }>): Promise<void>;
   remove(id: string): Promise<boolean>;
   reveal(id: string): Promise<void>;

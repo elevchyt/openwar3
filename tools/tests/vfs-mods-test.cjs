@@ -1,0 +1,101 @@
+// Headless check of the mods laid over the install (src/vfs/mods.ts, vfs/mergeText.ts): the higher mod
+// wins, and whatever a mod leaves out, a file or one entry of a table, is the game's own.
+//
+// Run: pnpm sim:test
+const { join } = require("node:path");
+const REPO = join(__dirname, "..", "..");
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
+const built = (p) => require(join(REPO, ".sim-build", "src", p));
+const { ModsDataSource, modGamePath } = built("vfs/mods.js");
+const { EditionDataSource } = built("vfs/edition.js");
+const { PatchDataSource } = built("vfs/patch.js");
+const { setMapDataSet } = built("data/edition.js");
+const { soundLength } = built("audio/soundLength.js");
+const { MappedData } = require("mdx-m3-viewer/dist/cjs/utils/mappeddata");
+
+let failed = 0;
+function check(what, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? "  ok  " : "  FAIL"}  ${what}`);
+  if (!ok) console.log(`        want ${JSON.stringify(want)}\n        got  ${JSON.stringify(got)}`);
+}
+const enc = (s) => new TextEncoder().encode(s);
+const dec = (b) => b && new TextDecoder().decode(b);
+function source(files) {
+  const at = new Map(Object.entries(files).map(([k, v]) => [k.toLowerCase(), v]));
+  const key = (p) => p.replace(/\//g, "\\").toLowerCase();
+  return {
+    label: "game", exists: (p) => at.has(key(p)), rawBytes: (p) => (at.has(key(p)) ? enc(at.get(key(p))) : null),
+    read: async (p) => { if (!at.has(key(p))) throw new Error(p); return enc(at.get(key(p))); }, list: () => Object.keys(files),
+  };
+}
+const mod = (id, files) => ({
+  id, title: id, url: "", paths: Object.keys(files),
+  read: async (p) => { if (files[p] === null) throw new Error("gone"); return enc(files[p]); }, readSync: (p) => (files[p] === null ? null : enc(files[p])),
+});
+const row = (vfs, path, id) => { const m = new MappedData(); m.load(dec(vfs.rawBytes(path))); return m.map[id]?.map; };
+const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => (v === null ? null : `C;X${x + 1};Y${y + 1};K${typeof v === "number" ? v : `"${v}"`}`)).filter(Boolean)), "E"].join("\r\n");
+
+(async () => {
+  const game = source({
+    "Units\\Orc\\Grunt\\GruntWhat1.wav": "game grunt", "Units\\Orc\\Peon\\PeonWhat1.wav": "game peon", "UI\\Icon.blp": "game icon", "UI\\Path.tga": "game path",
+    "Movies\\Audio\\IntroX.mp3": "game film",
+    "Units\\OrcUnitStrings.txt": "// words\r\n[ogru]\r\nName=Grunt\r\nTip=Train Grunt\r\n\r\n[opeo]\r\nName=Peon\r\n",
+    "Custom_V1\\Units\\OrcUnitStrings.txt": "[ogru]\r\nName=Custom Grunt\r\nUbertip=Custom words\r\n",
+    "Units\\UnitBalance.slk": slk([["unitBalanceID", "goldcost", "HP"], ["ogru", 200, 700], ["opeo", 75, 250]]),
+    "Custom_V1\\Units\\UnitBalance.slk": slk([["unitBalanceID", "goldcost", "HP"], ["ogru", 200, 680]]),
+    "UI\\FrameDef\\GlobalStrings.fdf": 'StringList {\n  OK "OK",\n  CANCEL "Cancel",\n}\n',
+    "UI\\FrameDef\\Glue\\Menu.fdf": 'Frame "FRAME" "Menu" {\n}\n',
+  });
+  const low = {
+    "Units/Orc/Grunt/GruntWhat1.mp3": "low grunt", "Units/Orc/Peon/PeonWhat1.wav": "low peon", "ui/icon.dds": "low icon", "ui/path.dds": "not a tga",
+    "Units/OrcUnitStrings.txt": "[ogru]\nName=Low Grunt\nHotkey=G\n[onew]\nName=New\n",
+    "Units/UnitBalance.slk": slk([["unitBalanceID", "HP", "extra"], ["ogru", 999, 5], ["onew", 1, null]]),
+    "readme.txt": "hello", "New/Sound.wav": "new",
+    "UI/FrameDef/GlobalStrings.fdf": 'StringList {\n  OK "Dobře",\n}\n', "UI/FrameDef/Glue/Menu.fdf": 'Frame "FRAME" "Other" {\n}\n',
+    "movies/audio/introx.flac": "low film",
+  };
+  const high = { "Units/Orc/Grunt/GruntWhat1.wav": "high grunt", "Units/OrcUnitStrings.txt": "[ogru]\r\nname=High Grunt\r\n", "UI/Icon.blp": null };
+  const vfs = new ModsDataSource(game, [mod("high", high), mod("low", low)]);
+
+  check("the higher mod wins, by either name", dec(vfs.rawBytes("units/orc/grunt/gruntwhat1.wav")), "high grunt");
+  check("…and the other way up", dec(new ModsDataSource(game, [mod("low", low), mod("high", high)]).rawBytes("Units\\Orc\\Grunt\\GruntWhat1.wav")), "low grunt");
+  check("a file only the lower one has is its", dec(await vfs.read("Units\\Orc\\Peon\\PeonWhat1.wav")), "low peon");
+  check("a .flac answers for the game's .mp3", dec(await vfs.read("Movies\\Audio\\IntroX.mp3")), "low film");
+  check("a .dds never answers for a .tga", dec(vfs.rawBytes("UI\\Path.tga")), "game path");
+  check("a .dds answers for a .blp", dec(new ModsDataSource(game, [mod("low", low)]).rawBytes("UI\\Icon.blp")), "low icon");
+  check("a mod file that is gone leaves the game's", [dec(vfs.rawBytes("UI\\Icon.blp")), dec(await vfs.read("UI\\Icon.blp"))], ["game icon", "game icon"]);
+  check("no mod, no change", dec(vfs.rawBytes("UI\\FrameDef\\Glue\\None.fdf")), null);
+  check("only new names are listed", vfs.list().filter((n) => !game.exists(n)), ["ui\\path.dds", "New\\Sound.wav"]);
+
+  check("words: each entry from the highest that has it", row(vfs, "Units\\OrcUnitStrings.txt", "ogru"), { name: "High Grunt", tip: "Train Grunt", hotkey: "G" });
+  check("…an entry no mod has is the game's", row(vfs, "Units\\OrcUnitStrings.txt", "opeo"), { name: "Peon" });
+  check("…and one only a mod has is there", row(vfs, "Units\\OrcUnitStrings.txt", "onew"), { name: "New" });
+  check("a table: cell by cell, by name", row(vfs, "Units\\UnitBalance.slk", "ogru"), { unitbalanceid: "ogru", goldcost: "200", hp: "999", extra: "5" });
+  check("…rows a mod leaves out stay", row(vfs, "Units\\UnitBalance.slk", "opeo").hp, "250");
+  check("…rows it adds are there", row(vfs, "Units\\UnitBalance.slk", "onew").hp, "1");
+  check("a StringList keeps what the mod lacks", /OK "OK"[\s\S]*CANCEL "Cancel"[\s\S]*OK "Dobře"/.test(dec(vfs.rawBytes("UI\\FrameDef\\GlobalStrings.fdf"))), true);
+  check("a screen is replaced whole", dec(vfs.rawBytes("UI\\FrameDef\\Glue\\Menu.fdf")), low["UI/FrameDef/Glue/Menu.fdf"]);
+
+  // The whole mount, on a campaign chapter (docs/editions.md): the dub is heard there, the numbers are the chapter's.
+  const mounted = new EditionDataSource(new PatchDataSource(vfs));
+  setMapDataSet("custom");
+  check("a campaign has the mod's words", row(mounted, "Units\\OrcUnitStrings.txt", "ogru"), { name: "High Grunt", ubertip: "Custom words", hotkey: "G" });
+  check("…and its own numbers", row(mounted, "Units\\UnitBalance.slk", "ogru").hp, "680");
+  setMapDataSet("melee");
+
+  check("a plain path", modGamePath("Units/Orc/Grunt/Grunt.mdx"), "Units\\Orc\\Grunt\\Grunt.mdx");
+  check("Reforged's store, a language", modGamePath("war3.w3mod/_locales/enus.w3mod/Units/OrcUnitStrings.txt"), "Units\\OrcUnitStrings.txt");
+  check("…a tileset, with no outer folder", modGamePath("_tilesets/z.w3mod/ReplaceableTextures/Cliff/Cliff0.dds"), "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.dds");
+  check("…its HD graphics are not ours to draw", modGamePath("war3.w3mod/_hd.w3mod/Units/x.mdx"), null);
+  check("a readme stands for nothing", modGamePath("readme.txt"), null);
+
+  const flac = new Uint8Array(42);
+  flac.set(enc("fLaC"));
+  flac.set([0x0a, 0xc4, 0x42, 0xf0, 0x00, 0x06, 0xba, 0xa8], 18); // 44 100 Hz, 441 000 samples
+  check("a FLAC's length", soundLength(flac), 10);
+
+  if (failed) { console.error(`${failed} failed`); process.exit(1); }
+  console.log("all ok");
+})();

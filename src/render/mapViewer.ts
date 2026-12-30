@@ -101,6 +101,7 @@ import { CAMERA, FOG_OF_WAR, PLACEMENT, MELEE, MINIMAP, MISC_DATA, TEXT_TAG, her
 import type { MultiboardItem, MultiboardObj } from "../jass/runtime";
 import { DayNightCycle, type DayNightLight } from "./dayNight";
 import { fogForZoom, makeFog, type DistFog } from "./fog";
+import "./imageHandlers"; // a DDS whose mipmaps stop early, for the match's own viewer
 import { TimeIndicatorClock, timeIndicatorPath } from "./timeIndicator";
 
 /** Per-creep seed data collected from the map (guard post + drop table). */

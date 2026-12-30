@@ -1,6 +1,6 @@
 import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
-import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
+import { addImageHandlers } from "./imageHandlers";
 import { UI_HEIGHT, UI_WIDTH } from "../ui/fdf/layout";
 import type { DataSource } from "../vfs/types";
 
@@ -109,7 +109,7 @@ export class ScoreScreenScene {
     viewer.on("error", (e) => console.error("[scorescreen]", e));
     this.solver = (src) => (typeof src === "string" ? this.vfs.read(src) : src);
     viewer.addHandler(mdxHandler, this.solver, false);
-    viewer.addHandler(blpHandler);
+    addImageHandlers(viewer);
     const scene = viewer.addScene();
     scene.color.set([0, 0, 0]);
     this.viewer = viewer;

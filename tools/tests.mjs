@@ -325,6 +325,8 @@ export const SUITES = {
     "lobby-test.cjs",
     "word-filter-test.cjs",
     "mods-list-test.cjs",
+    "vfs-mods-test.cjs",
+    "render-dds-mipmaps-test.cjs",
     "map-transfer-test.cjs",
     "voice-test.cjs",
     "voice-parser-test.cjs",

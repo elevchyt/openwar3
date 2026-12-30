@@ -308,31 +308,38 @@ export async function serveInstall(root, request) {
     }
   }
 
-  if (url.pathname === "/file") {
-    const rel = url.searchParams.get("path");
-    const full = root && rel && safeJoin(root, rel);
-    if (!full || !existsSync(full) || !statSync(full).isFile()) return notFound();
-    const size = statSync(full).size;
-    const headers = { ...CORS, "accept-ranges": "bytes", "content-type": "application/octet-stream" };
+  if (url.pathname === "/file") return serveFile(root, url.searchParams.get("path"), request);
+  return notFound();
+}
 
-    // `bytes=<start>-<end>`, end inclusive, as the fetch Range header spells it.
-    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
-    if (range) {
-      const start = Number(range[1]);
-      const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-      if (start > end || start >= size) {
-        return new Response(null, { status: 416, headers: { ...CORS, "content-range": `bytes */${size}` } });
-      }
-      return new Response(Readable.toWeb(createReadStream(full, { start, end })), {
-        status: 206,
-        headers: { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
-      });
+/** `/mod?id=<mod>&path=<encoded>`: a file of one of the player's mods. `locate` is the mod store's
+ *  (electron/modStore.mjs), and answers with a folder only for a mod on the list. */
+export function serveMod(locate, request) {
+  const { searchParams } = new URL(request.url);
+  return serveFile(locate(searchParams.get("id")), searchParams.get("path"), request);
+}
+
+function serveFile(root, rel, request) {
+  const full = root && rel && safeJoin(root, rel);
+  if (!full || !existsSync(full) || !statSync(full).isFile()) return new Response("not found", { status: 404, headers: CORS });
+  const size = statSync(full).size;
+  const headers = { ...CORS, "accept-ranges": "bytes", "content-type": "application/octet-stream" };
+
+  // `bytes=<start>-<end>`, end inclusive, as the fetch Range header spells it.
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+  if (range) {
+    const start = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { ...CORS, "content-range": `bytes */${size}` } });
     }
-    return new Response(Readable.toWeb(createReadStream(full)), {
-      status: 200,
-      headers: { ...headers, "content-length": String(size) },
+    return new Response(Readable.toWeb(createReadStream(full, { start, end })), {
+      status: 206,
+      headers: { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
     });
   }
-
-  return notFound();
+  return new Response(Readable.toWeb(createReadStream(full)), {
+    status: 200,
+    headers: { ...headers, "content-length": String(size) },
+  });
 }

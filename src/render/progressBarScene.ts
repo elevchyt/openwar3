@@ -1,6 +1,6 @@
 import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
-import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
+import { addImageHandlers } from "./imageHandlers";
 import { separateAlphaBlend } from "./loadingScene";
 import type { DataSource } from "../vfs/types";
 
@@ -72,7 +72,7 @@ export class ProgressBarScene {
     const viewer = new ViewerClass(canvas, { alpha: true });
     const solver: Solver = (src) => (typeof src === "string" ? this.vfs.read(src) : src);
     viewer.addHandler(mdxHandler, solver, false);
-    viewer.addHandler(blpHandler);
+    addImageHandlers(viewer);
     // See-through, over the dialog's own backdrop — the load bar's update-overlay treatment
     // (render/loadingScene.ts), for the same glow layer.
     viewer.startFrame = (): void => {

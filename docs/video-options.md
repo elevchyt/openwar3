@@ -767,7 +767,7 @@ the slider.
 The row above Resolution, **"Renderer:"**, is OURS — 1.30.4 draws with Direct3D and either
 starts or does not. Each rung is a set of Chromium LAUNCH switches, so like Vertical Sync the
 SHELL keeps it in `settings.json` (`electron/main.mjs` `RENDERER`), OK offers to relaunch (one
-question when Vertical Sync changed too, `RESTART_BOTH`), and a browser tab shows the row greyed
+question when Vertical Sync changed too, `RESTART_BOTH`; the Mods list joins it, `RESTART_ALL`), and a browser tab shows the row greyed
 at WebGL.
 
 | Rung | Switches | What it is |

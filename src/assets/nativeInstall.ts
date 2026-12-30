@@ -1,4 +1,7 @@
 import type { PickedInstall, InstallFiles } from "./opfs";
+import type { ModShare } from "../mods/files";
+import { plain } from "../mods/links";
+import { modsBridge } from "../mods/list";
 import type { MapFileOps } from "./mapFiles";
 import { isMpqEraInstall, MPQ_ERA_ORDER } from "../vfs/mpqEra";
 import type { RefusedFolder } from "../vfs/version";
@@ -302,7 +305,11 @@ export async function loadNativeInstall(): Promise<PickedInstall> {
   // …and so does a map a LAN game hands us (assets/downloadedMaps.ts), for the same reason.
   const saveMap = native?.saveMap ? (name: string, bytes: Uint8Array) => native.saveMap!(name, bytes) : undefined;
 
-  return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap, mapFiles: native?.mapFiles };
+  // The mods that are switched on (Options → Mods). One the shell cannot list is a game without it.
+  const on = await modsBridge()?.started?.().catch((err: unknown) => (console.warn("[mods]", err), null));
+  const mods = on?.map((m): ModShare => ({ ...m, title: plain(m.title), url: `${installBase()}/mod?id=${encodeURIComponent(m.id)}&path=` }));
+
+  return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap, mapFiles: native?.mapFiles, mods };
 }
 
 /** An archive the Android app reads on demand (assets/syncRange.ts): a File with nothing in it,

@@ -10,7 +10,9 @@
 // is only what is looked for in the archive: the folder the mod's game files start in, whatever it
 // was wrapped in. A mod is DATA here: programs in it are deleted unrun, a launcher's included.
 //
-// Nothing here makes the GAME read a mod yet.
+// The game reads the ones that are on through `started` and the install scheme's `/mod` route
+// (electron/install.mjs `serveMod`), and lays them over the install (src/vfs/mods.ts). An MPQ inside
+// a mod is kept but NOT read yet.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtemp, open, readdir, rename, rm, unlink } from "node:fs/promises";
@@ -116,9 +118,9 @@ async function collect(root, files, opts, depth = 0) {
 }
 
 /** Every file under `dir`: how many, how big, and the game paths two mods can clash on. A file at
- *  the root is a readme or an archive, and has no game path. */
+ *  the root is a readme or an archive, and has no game path. `paths`: in lower case → as the disk has it. */
 async function measure(dir) {
-  const paths = new Set();
+  const paths = new Map();
   let files = 0;
   let bytes = 0;
   const queue = [dir];
@@ -129,7 +131,7 @@ async function measure(dir) {
       if (e.isDirectory()) { queue.push(full); continue; }
       files++;
       bytes += (await lstat(full)).size;
-      if (at !== dir) paths.add(relative(dir, full).replace(/\\/g, "/").toLowerCase());
+      if (at !== dir) paths.set(relative(dir, full).replace(/\\/g, "/").toLowerCase(), relative(dir, full).replace(/\\/g, "/"));
     }
   }
   return { files, bytes, paths };
@@ -161,6 +163,11 @@ export function createModStore(dir, { warn = () => {} } = {}) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(`${orderFile}.part`, JSON.stringify(next, null, 2));
     renameSync(`${orderFile}.part`, orderFile);
+  };
+
+  const sizeUp = async (id) => {
+    if (!measured.has(id)) measured.set(id, await measure(join(dir, id, "files")).catch(() => ({ files: 0, bytes: 0, paths: new Map() })));
+    return measured.get(id);
   };
 
   /** Run `fill(staging)` → the folders it unpacked, and keep the mod found in them. */
@@ -202,15 +209,25 @@ export function createModStore(dir, { warn = () => {} } = {}) {
       const out = [];
       for (const { id, enabled } of rows()) {
         const about = readJson(join(dir, id, "mod.json")) ?? {};
-        if (!measured.has(id)) measured.set(id, await measure(join(dir, id, "files")).catch(() => ({ files: 0, bytes: 0, paths: new Set() })));
-        const { files, bytes, paths } = measured.get(id);
+        const { files, bytes, paths } = await sizeUp(id);
         const shares = {};
         for (const other of out) {
           let n = 0;
-          for (const p of measured.get(other.id).paths) if (paths.has(p)) n++;
+          for (const p of measured.get(other.id).paths.keys()) if (paths.has(p)) n++;
           if (n) shares[other.id] = n;
         }
         out.push({ id, enabled, title: String(about.title ?? ""), file: String(about.file ?? ""), from: String(about.from ?? ""), about: String(about.about ?? ""), files, bytes, shares });
+      }
+      return out;
+    },
+
+    /** What the game reads (src/vfs/mods.ts): the mods that are on, in order, and their files. */
+    async started() {
+      const out = [];
+      for (const { id, enabled } of rows()) {
+        if (!enabled) continue;
+        const about = readJson(join(dir, id, "mod.json")) ?? {};
+        out.push({ id, title: String(about.title || about.file || ""), paths: [...(await sizeUp(id)).paths.values()] });
       }
       return out;
     },

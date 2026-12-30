@@ -1,6 +1,7 @@
 import { ArrowDownToLine, Link, createElement as lucideIcon, type IconNode } from "lucide";
 import { MODS_DIALOG_OVERRIDE, OW3_STRINGS } from "../overrides";
 import { shellErrorText } from "../assets/mapFiles";
+import { startedMods } from "../mods/files";
 import { modNameFrom, plain, readModLink, type ModLink } from "../mods/links";
 import { ModList, modFromRow, modsBridge, sizeText, type Mod, type ModsBridge } from "../mods/list";
 import type { DataSource } from "../vfs/types";
@@ -17,8 +18,10 @@ import { widescreen } from "./widescreen";
 // picked one, and its details below. The frames are ours, `src/overrides/ui/ModsPanel.fdf`.
 // The rule the panel says out loud: the HIGHER mod wins a file that two of them have.
 //
-// Importing, the order, the switches and Delete are real, and kept by the desktop shell
-// (src/mods/list.ts, electron/modStore.mjs). What is NOT here yet is the game reading a mod's files.
+// Importing, the order, the switches and Delete are kept by the desktop shell (src/mods/list.ts,
+// electron/modStore.mjs) as they are made. The GAME reads the mods once, as it mounts the install
+// (src/vfs/mods.ts): art, sounds, fonts and words are all long since loaded by the time this panel
+// opens. So leaving the options with a different set than it started with offers to restart it.
 
 const HINT = "Mods higher on the list have priority when two of them change the same file.";
 const DIALOG_FDF = "UI\\FrameDef\\Glue\\DialogWar3.fdf";
@@ -89,6 +92,7 @@ export interface ModsHost {
 export class ModsPanel {
   private picked: string | null = null;
   private readonly shell = modsBridge();
+  private read = false;
 
   constructor(private readonly host: ModsHost) {
     const { handlers, texts } = host;
@@ -116,6 +120,7 @@ export class ModsPanel {
       console.warn("[mods] the list could not be read:", err);
       return;
     }
+    this.read = true;
     this.picked = list.get(pick)?.id ?? list.mods[0]?.id ?? null;
     this.host.relayout();
   }
@@ -125,6 +130,11 @@ export class ModsPanel {
     this.host.relayout();
     void this.shell?.arrange(list.mods.map(({ id, enabled }) => ({ id, enabled })))
       .catch((err) => { this.say(shellErrorText(err)); return this.refresh(); });
+  }
+
+  /** Are the mods that are on, or their order, other than the game was started with? */
+  get changed(): boolean {
+    return !!this.shell?.started && this.read && list.mods.filter((m) => m.enabled).map((m) => m.id).join() !== startedMods().join();
   }
 
   private say(text: string): void {

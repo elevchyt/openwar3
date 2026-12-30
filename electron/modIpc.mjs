@@ -93,6 +93,7 @@ export function wireMods(ipc, store, { devFiles }) {
   const words = (s) => String(s ?? "").slice(0, 120);
 
   ipc.handle("ow3:mod-list", () => store.list());
+  ipc.handle("ow3:mod-started", () => store.started());
   ipc.handle("ow3:mod-arrange", (_event, rows) => store.arrange(rows));
   ipc.handle("ow3:mod-remove", (_event, id) => store.remove(String(id)));
   ipc.on("ow3:mod-cancel", () => running?.abort());

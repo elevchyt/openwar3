@@ -1,8 +1,6 @@
 import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
-import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
-import tgaHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/tga/handler";
-import ddsHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/handler";
+import { addImageHandlers } from "./imageHandlers";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { imageTwins } from "./assetSolver";
 import { LOAD_BAR_MODEL } from "../data/loadingScreens";
@@ -146,19 +144,15 @@ export class LoadingScene {
       return this.vfs.read(path);
     };
     viewer.addHandler(mdxHandler, this.solver, false);
-    viewer.addHandler(blpHandler);
-    // …and TGA, which the game reads as readily as BLP: a map's IMPORTED loading screen is
+    // BLP, and TGA, which the game reads as readily as BLP: a map's IMPORTED loading screen is
     // usually TGA, because that is what an author exports. Monolith's own
     // `war3mapImported\LoadingScreen.mdx` names four quarters `LoadingScreen{TL,TR,BL,BR}.tga`
     // at the archive root, and with no handler for them every quarter drew as the viewer's
-    // missing-texture white — the whole screen a blank page under the blurb. The match's own
-    // viewer (War3MapViewer) has always registered it.
-    viewer.addHandler(tgaHandler);
+    // missing-texture white — the whole screen a blank page under the blurb.
     // …and DDS, which a map saved by a 1.32+ editor may name as well: W3Champions' Legion TD's
     // `war3mapImported\LoadingScreen.mdx` is one plane wearing `Fullscreen.dds`, and with no
-    // handler the texture failed to load and the whole screen stayed black. The match's viewer
-    // registers it already (War3MapViewer's constructor).
-    viewer.addHandler(ddsHandler);
+    // handler the texture failed to load and the whole screen stayed black.
+    addImageHandlers(viewer);
 
     const scene = viewer.addScene();
     scene.alpha = transparent; // the loading screen is the whole picture; nothing shows behind it

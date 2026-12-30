@@ -177,8 +177,7 @@ export async function mountOptions(
         saveOptions(working);
         const vsyncChanged = shellVsync !== null && working.vsync !== committed.vsync;
         const rendererChanged = shellRenderer !== null && working.renderer !== committed.renderer;
-        if (vsyncChanged || rendererChanged) void commitShell(vsyncChanged, rendererChanged);
-        else h.onClose();
+        void leave(vsyncChanged, rendererChanged);
       },
       // The hotkey editor (issue #156) — its own modal over this screen, saving its own file.
       HotkeyEditorButton: () => void openHotkeyEditor(),
@@ -187,27 +186,30 @@ export async function mountOptions(
       // Fetch Voice Control's speech model (src/voice/) — the row's face until it is here.
       VoiceDownloadButton: () => voiceDownloadPressed(container, vfs),
       // Undo everything this visit changed — including the audio applied live along the way.
-      CancelButton: () => { Object.assign(working, committed); applyAudio(committed); applyVideo(committed); applyGameplay(committed); h.onClose(); },
+      CancelButton: () => { Object.assign(working, committed); applyAudio(committed); applyVideo(committed); applyGameplay(committed); void leave(false, false); },
     }),
     onBuild: (s) => bind(s),
   });
 
   /**
-   * Hand a changed "Vertical Sync" and/or "Renderer" to the shell and offer to apply them NOW.
+   * Leave the options, offering a restart when something changed that only a new launch applies.
    *
-   * It is a Chromium launch switch (electron/main.mjs), and nothing in Electron changes it on a
-   * running window — the GPU process reads it once, and restarting that process loses every WebGL
-   * context the game holds. So the one way to apply it is a new launch, and the game does that for
-   * the player rather than telling them to: Yes relaunches, No keeps the choice for next time.
-   * Saved to the shell BEFORE asking, so both answers leave it saved. The Options screen is only
-   * reachable from the menus, so a relaunch never costs a match.
+   * The mods are one: the game reads them as it starts (ui/modsPanel.ts). They ask on Cancel too,
+   * since that panel saves as it goes. "Vertical Sync" and "Renderer" are Chromium launch switches
+   * (electron/main.mjs): nothing in Electron changes one on a running window — the GPU process reads
+   * it once, and restarting that process loses every WebGL context the game holds. Those two are
+   * handed to the shell BEFORE asking, so either answer leaves them saved: Yes relaunches the game
+   * for the player, No keeps the choice for next time. The Options screen is only reachable from
+   * the menus, so a relaunch never costs a match.
    */
-  async function commitShell(vsync: boolean, renderer: boolean): Promise<void> {
+  async function leave(vsync: boolean, renderer: boolean): Promise<void> {
+    if (!vsync && !renderer && !mods.changed) return h.onClose();
     screen.setInteractive(false);
     if (vsync) await setNativeVsync(working.vsync === true);
     if (renderer) await setNativeRenderer(str(working.renderer, "webgl") as Renderer);
-    // One restart applies both, so one question asks it.
-    const key = vsync && renderer ? "RESTART_BOTH" : renderer ? "RENDERER_RESTART" : "VSYNC_RESTART";
+    // One restart applies them all, so one question asks it.
+    const key = mods.changed ? (vsync || renderer ? "RESTART_ALL" : "MODS_RESTART")
+      : vsync && renderer ? "RESTART_BOTH" : renderer ? "RENDERER_RESTART" : "VSYNC_RESTART";
     try {
       await showGlueDialog({
         container,

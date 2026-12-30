@@ -3,6 +3,7 @@
 // has and a LAN one does not: its files, its pause, its cheats, its saved games.
 
 import type { MeleeConfig } from "../ui/lobby";
+import type { ModShare } from "../mods/files";
 import type { Edition } from "../data/edition";
 import type { MapDataFile } from "../game/mapDataSink";
 
@@ -21,6 +22,7 @@ export interface InstallShare {
     data: Array<[number, { size: number; source: Blob | { url: string; byQuery: boolean } }]>;
   } | null;
   customKeys: string | null;
+  mods?: ModShare[];
 }
 
 export interface RulesStart {

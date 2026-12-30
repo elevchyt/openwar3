@@ -161,13 +161,14 @@ contextBridge.exposeInMainWorld("ow3native", {
   },
   /**
    * OPTIONS → MODS (src/mods/store.ts, electron/modStore.mjs): `mods/` in the data folder. `list` is in
-   * order, highest priority first, and `arrange` saves the order and the switches. `importLink` fetches
+   * order, highest priority first, `started` is the switched-on ones with their files, and `arrange` saves the order and the switches. `importLink` fetches
    * a link the player pasted, or with `browse` opens the page for them to download from; `pick` asks
    * for files and answers with their NAMES, and `importFiles` takes some of those as one mod. An
    * import resolves to the new mod's id, or null when it was cancelled.
    */
   mods: {
     list: () => ipcRenderer.invoke("ow3:mod-list"),
+    started: () => ipcRenderer.invoke("ow3:mod-started"),
     arrange: (rows) => ipcRenderer.invoke("ow3:mod-arrange", rows),
     remove: (id) => ipcRenderer.invoke("ow3:mod-remove", String(id)),
     reveal: (id) => ipcRenderer.invoke("ow3:mod-reveal", String(id)),

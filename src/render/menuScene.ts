@@ -1,7 +1,7 @@
 import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import { maxOmniLights, renderScale } from "./videoQuality";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
-import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
+import { addImageHandlers } from "./imageHandlers";
 import type { DataSource } from "../vfs/types";
 import { LayeredDataSource } from "../vfs/layered";
 import { isRoc } from "../data/edition";
@@ -532,7 +532,7 @@ export class MenuScene {
     viewer.on("error", (e) => console.error("[menuscene]", e));
     this.solver = (src) => (typeof src === "string" ? this.vfs.read(src) : src);
     viewer.addHandler(mdxHandler, this.solver, false);
-    viewer.addHandler(blpHandler);
+    addImageHandlers(viewer);
 
     // Every one of the four goes through `neverCull` — see there; a glue model that stops
     // being drawn also stops ANIMATING, and one of them is driving the camera.

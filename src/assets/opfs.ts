@@ -2,6 +2,7 @@ import { fileReader, type CascFiles } from "../vfs/casc";
 import type { CustomKeysWriter } from "../data/customKeys";
 import { DOWNLOAD_FOLDER, type MapWriter } from "./downloadedMaps";
 import type { MapFileOps } from "./mapFiles";
+import type { ModShare } from "../mods/files";
 import { decodeGameText } from "../vfs/gameText";
 
 // Asset import + persistence (plan §1.2). Import once → read the user's own WC3
@@ -188,6 +189,8 @@ export interface PickedInstall {
   /** Ask for the write access `saveMap` needs while a click is in hand — the browser's picker
    *  only; every other door can write without asking. */
   askMapWrite?: () => Promise<boolean>;
+  /** The mods that are switched on, highest priority first (src/vfs/mods.ts). The desktop app's. */
+  mods?: ModShare[];
   /** What the map list's right-click menu may do with a map's file (assets/mapFiles.ts). */
   mapFiles?: MapFileOps;
 }

@@ -20,13 +20,13 @@ function share(p: PickedInstall): InstallShare | null {
     if (!(f instanceof File) || "lazy" in f) return null;
     files.push([path, f]);
   }
-  if (!p.casc) return { files, casc: null, customKeys: p.customKeys };
+  if (!p.casc) return { files, casc: null, customKeys: p.customKeys, mods: p.mods };
   const data: NonNullable<InstallShare["casc"]>["data"] = [];
   for (const [n, r] of p.casc.data) {
     if (!r.source) return null;
     data.push([n, { size: r.size, source: r.source }]);
   }
-  return { files, casc: { buildInfo: p.casc.buildInfo, config: p.casc.config, idx: p.casc.idx, data }, customKeys: p.customKeys };
+  return { files, casc: { buildInfo: p.casc.buildInfo, config: p.casc.config, idx: p.casc.idx, data }, customKeys: p.customKeys, mods: p.mods };
 }
 
 /** How long a thread that was told to stop may take over its last answer. */

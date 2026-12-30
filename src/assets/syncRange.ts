@@ -48,6 +48,19 @@ function fromBase64(b64: string): Uint8Array {
   return out;
 }
 
+/** What is at `url`, now. */
+export function syncBytes(url: string): Uint8Array {
+  const xhr = new XMLHttpRequest();
+  xhr.open("GET", url, false);
+  xhr.overrideMimeType("text/plain; charset=x-user-defined");
+  xhr.send();
+  if (xhr.status !== 200 && xhr.status !== 206) throw new Error(`${url}: ${xhr.status}`);
+  const text = xhr.responseText;
+  const bytes = new Uint8Array(text.length);
+  for (let k = 0; k < text.length; k++) bytes[k] = text.charCodeAt(k) & 0xff;
+  return bytes;
+}
+
 /** `rangeUrl(start, endInclusive)` is the URL of those bytes of the file; `path` its install path,
  *  for the app's synchronous reader when it has one (a far quicker way in than a synchronous
  *  request — see InstallSyncReader). */
@@ -111,14 +124,7 @@ export function syncRangeFile(size: number, rangeUrl: (start: number, end: numbe
       keep(i, bytes);
       return bytes;
     }
-    const xhr = new XMLHttpRequest();
-    xhr.open("GET", rangeUrl(start, end - 1), false);
-    xhr.overrideMimeType("text/plain; charset=x-user-defined");
-    xhr.send();
-    if (xhr.status !== 200 && xhr.status !== 206) throw new Error(`install read [${start},${end}): ${xhr.status}`);
-    const text = xhr.responseText;
-    const bytes = new Uint8Array(text.length);
-    for (let k = 0; k < text.length; k++) bytes[k] = text.charCodeAt(k) & 0xff;
+    const bytes = syncBytes(rangeUrl(start, end - 1));
     if (bytes.length !== end - start) throw new Error(`install read [${start},${end}): ${bytes.length} bytes`);
     keep(i, bytes);
     return bytes;

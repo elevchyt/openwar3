@@ -6,7 +6,16 @@ const text = (b: Uint8Array, at: number): string => String.fromCharCode(...b.sub
 /** Seconds, or 0 for a file this cannot read. */
 export function soundLength(b: Uint8Array): number {
   if (b.length < 12) return 0;
-  return text(b, 0) === "RIFF" ? wavLength(b) : mp3Length(b);
+  const head = text(b, 0);
+  return head === "RIFF" ? wavLength(b) : head === "fLaC" ? flacLength(b) : mp3Length(b);
+}
+
+/** FLAC (a mod's): STREAMINFO is always the first block, with 20 bits of rate and 36 of samples. */
+function flacLength(b: Uint8Array): number {
+  if (b.length < 26) return 0;
+  const rate = (b[18] << 12) | (b[19] << 4) | (b[20] >> 4);
+  const samples = (b[21] & 15) * 2 ** 32 + (((b[22] << 24) | (b[23] << 16) | (b[24] << 8) | b[25]) >>> 0);
+  return rate ? samples / rate : 0;
 }
 
 /** RIFF: the data chunk over the format's own bytes per second, whatever the codec. */

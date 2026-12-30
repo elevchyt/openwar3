@@ -12,6 +12,8 @@ import { PatchDataSource } from "./patch";
 import { DerivedArtDataSource } from "./derivedArt";
 import { FallbackArtDataSource } from "./fallbackArt";
 import { mpqEraBuild, NormalizeDataSource } from "./normalize";
+import { ModsDataSource } from "./mods";
+import { openMod, setStartedMods } from "../mods/files";
 import { hasNormalization, loadNormalization } from "../patches/normalize";
 
 // Turn a picked install into a mounted VFS (plan §1 exit: "enumerate/extract any file by path
@@ -80,6 +82,12 @@ export async function loadProfile(
 
   const maps = installMaps(install.files);
 
+  // The player's mods go on the store itself, under everything that derives from it (src/vfs/mods.ts).
+  const mods = (install.mods ?? []).map(openMod);
+  setStartedMods(mods);
+  const modded = (store: DataSource): DataSource => (mods.length ? new ModsDataSource(store, mods) : store);
+  const withMods = mods.length ? `, mods: ${mods.map((m) => m.title || m.id).join(", ")}` : "";
+
   // Both storages are handed out through the EDITION overlay (src/vfs/edition.ts): while the
   // client is on Reign of Chaos, an object table with a `Melee_V0\` twin reads the twin. Wrapped
   // here, at the one door, so nothing downstream can read the expansion's tables by accident.
@@ -94,14 +102,14 @@ export async function loadProfile(
     const normalized: DataSource = edits ? new NormalizeDataSource(mpq, edits, build) : mpq;
     // …and our own remakes of the art this build lacks, UNDER everything that derives art, so a
     // drawn file is found before a stand-in is computed (src/vfs/fallbackArt.ts).
-    const store = await FallbackArtDataSource.over(normalized);
+    const store = await FallbackArtDataSource.over(modded(normalized));
     const vfs = new DerivedArtDataSource(new EditionDataSource(new PatchDataSource(store)));
     onProgress?.("Preparing icons…");
     vfs.prepare();
     const missing = profile.archives.filter((a) => !mpq.mounted.some((m) => m.toLowerCase() === a));
     const flavour = `mpq-${build}-normalized`;
     const info = install.casc ? buildInfoVersion(install.casc.buildInfo) : null;
-    installBuild = `${build} (MPQ${info ? `, .build.info ${info}` : ""}${edits ? ", played as 1.30.4" : ""})`;
+    installBuild = `${build} (MPQ${info ? `, .build.info ${info}` : ""}${edits ? ", played as 1.30.4" : ""})${withMods}`;
     return { vfs, mounted: mpq.mounted, missing, fileCount: mpq.list().length, maps, flavour };
   }
 
@@ -113,7 +121,7 @@ export async function loadProfile(
     const version = buildInfoVersion(install.casc.buildInfo);
     const build = version?.split(".").slice(0, 3).join(".") ?? "";
     const edits = hasNormalization(build) ? await loadNormalization(build) : null;
-    const store = await FallbackArtDataSource.over(edits ? new NormalizeDataSource(casc, edits, version ?? "") : casc);
+    const store = await FallbackArtDataSource.over(modded(edits ? new NormalizeDataSource(casc, edits, version ?? "") : casc));
     // …and the game's later patches UNDER the edition overlay, so they reach the live melee
     // tables alone (src/vfs/patch.ts, docs/patches.md): the patches are stated against 1.30.4,
     // which any other store has just been turned into.
@@ -129,7 +137,7 @@ export async function loadProfile(
       if (![...maps.keys()].some((k) => k.toLowerCase() === key.toLowerCase())) maps.set(key, file);
     }
     const flavour = `casc-${version ?? "unknown"}${!edits ? "" : build === "1.31.1" ? "-downgraded" : "-normalized"}`;
-    installBuild = `${version ?? "unknown"} (CASC${edits ? ", played as 1.30.4" : ""})`;
+    installBuild = `${version ?? "unknown"} (CASC${edits ? ", played as 1.30.4" : ""})${withMods}`;
     return { vfs, mounted: casc.mounted, missing: [], fileCount: casc.list().length, maps, flavour };
   }
 

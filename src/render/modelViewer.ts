@@ -1,6 +1,6 @@
 import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
-import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
+import { addImageHandlers } from "./imageHandlers";
 import type { DataSource } from "../vfs/types";
 import { CanvasSize } from "./canvasSize";
 import { mobilePerf, perfFlag } from "./mobilePerf";
@@ -127,7 +127,7 @@ export class ModelViewerScene {
     this.solver = (src) => (typeof src === "string" ? (this.vfs.exists(src) ? this.vfs.read(src) : undefined) : src);
 
     viewer.addHandler(mdxHandler, this.solver, false); // also loads team-color textures
-    viewer.addHandler(blpHandler);
+    addImageHandlers(viewer);
 
     const scene = viewer.addScene();
     // Black behind the bust, as the game's portrait is: the model is drawn over nothing.

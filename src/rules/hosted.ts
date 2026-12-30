@@ -29,6 +29,7 @@ function openInstall(s: InstallShare): Parameters<typeof loadProfile>[0] {
       data: new Map(s.casc.data.map(([n, d]) => [n, d.source instanceof Blob ? fileReader(d.source) : urlReader(d.source.url, d.size, d.source.byQuery)])),
     },
     customKeys: s.customKeys,
+    mods: s.mods,
   };
 }
 

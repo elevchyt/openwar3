@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { existsSync, rmSync } from "node:fs";
 import { startServer } from "./server.mjs";
-import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap, serveInstall, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
+import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap, serveInstall, serveMod, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
 import { detectInstall } from "./locate.mjs";
 import { checkLink, downloadInstall, STAGING_PREFIX } from "./downloadInstall.mjs";
 import { startBeacon } from "./beacon.mjs";
@@ -659,7 +659,10 @@ app.whenReady().then(async () => {
 
   // The install, served to the page over the app's own scheme. The root is read PER REQUEST
   // rather than captured, so choosing a different folder takes effect without a relaunch.
-  protocol.handle(INSTALL_SCHEME, (request) => serveInstall(currentInstall().path, request));
+  // The player's mods come the same way, to the game's own pages alone.
+  const mods = createModStore(join(DATA_DIR, "mods"), { warn: (msg) => console.warn(`[mods] ${msg}`) });
+  protocol.handle(INSTALL_SCHEME, (request) =>
+    new URL(request.url).pathname === "/mod" ? serveMod(mods.locate, request) : serveInstall(currentInstall().path, request));
 
   // The replay windows' bridge (electron/replayPreload.cjs) — another version's, or the test
   // tool's Watch replay in this one.
@@ -785,7 +788,7 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:mapsite-fetch", (_event, url) => readMapSite(String(url)));
   wireMapSiteViews(appIpc, BrowserWindow, (name, bytes, opts) => writeDownloadedMap(currentInstall().path, name, bytes, opts));
   // Options → Mods: `mods/` in the data folder, and the imports into it (electron/modStore.mjs).
-  wireMods(appIpc, createModStore(join(DATA_DIR, "mods"), { warn: (msg) => console.warn(`[mods] ${msg}`) }), {
+  wireMods(appIpc, mods, {
     devFiles: (!app.isPackaged && process.env.OPENWAR3_MOD_FILES?.split("|")) || null,
   });
   // Options → Video → "Vertical Sync". The SAVED choice, not the running one: a player who turns it
