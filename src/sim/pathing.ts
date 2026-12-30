@@ -1,4 +1,5 @@
 import wpm from "mdx-m3-viewer/dist/cjs/parsers/w3x/wpm";
+import { type GridKernel, makeGridKernel, SimKernel } from "./kernel";
 
 // Pathing grid from war3map.wpm (plan Phase 5 — move orders that respect pathing).
 // The pathing map is 4x the terrain tile grid (32 world units per cell), aligned
@@ -141,6 +142,11 @@ export class PathingGrid {
   private regionStack: Int32Array | null = null;
   private clearances = new Map<PathDomain, Uint8Array>();
   private regionsDirty = true;
+  /** The sim kernel's copy of this grid (src/sim/kernel.ts): undefined until the first search
+   *  asks, null where this machine cannot run it. Every write to `flags`, `blockStamps`,
+   *  `reservations` and `claims` below is repeated into it — a new writer must do the same, and
+   *  `SimKernel.verify` (on in the tests) throws at the next search if one did not. */
+  private kernel: GridKernel | null | undefined = undefined;
   /** Bumped whenever a stamp goes down or comes up — the moment a route found through the
    *  terrain may stop being one. What `SimWorld.sharedRoute` is dated by. */
   stampVersion = 0;
@@ -156,19 +162,27 @@ export class PathingGrid {
   /** Reserve an n×n cell block whose origin (low corner) is (cx0, cy0). */
   reserve(cx0: number, cy0: number, n: number): void {
     this.reservations ??= new Uint16Array(this.width * this.height);
+    const k = this.kernel;
     for (let y = cy0; y < cy0 + n; y++) {
       for (let x = cx0; x < cx0 + n; x++) {
-        if (this.inBounds(x, y)) this.reservations[y * this.width + x]++;
+        if (!this.inBounds(x, y)) continue;
+        const i = y * this.width + x;
+        const v = ++this.reservations[i];
+        if (k) k.u16[k.resOff + i] = v;
       }
     }
   }
 
   release(cx0: number, cy0: number, n: number): void {
     if (!this.reservations) return;
+    const k = this.kernel;
     for (let y = cy0; y < cy0 + n; y++) {
       for (let x = cx0; x < cx0 + n; x++) {
         const i = y * this.width + x;
-        if (this.inBounds(x, y) && this.reservations[i] > 0) this.reservations[i]--;
+        if (this.inBounds(x, y) && this.reservations[i] > 0) {
+          const v = --this.reservations[i];
+          if (k) k.u16[k.resOff + i] = v;
+        }
       }
     }
   }
@@ -190,19 +204,27 @@ export class PathingGrid {
    *  a unit interpolating toward a tile it will never be allowed to occupy. */
   claim(cx0: number, cy0: number, n: number): void {
     this.claims ??= new Uint16Array(this.width * this.height);
+    const k = this.kernel;
     for (let y = cy0; y < cy0 + n; y++) {
       for (let x = cx0; x < cx0 + n; x++) {
-        if (this.inBounds(x, y)) this.claims[y * this.width + x]++;
+        if (!this.inBounds(x, y)) continue;
+        const i = y * this.width + x;
+        const v = ++this.claims[i];
+        if (k) k.u16[k.claimsOff + i] = v;
       }
     }
   }
 
   unclaim(cx0: number, cy0: number, n: number): void {
     if (!this.claims) return;
+    const k = this.kernel;
     for (let y = cy0; y < cy0 + n; y++) {
       for (let x = cx0; x < cx0 + n; x++) {
         const i = y * this.width + x;
-        if (this.inBounds(x, y) && this.claims[i] > 0) this.claims[i]--;
+        if (this.inBounds(x, y) && this.claims[i] > 0) {
+          const v = --this.claims[i];
+          if (k) k.u16[k.claimsOff + i] = v;
+        }
       }
     }
   }
@@ -401,7 +423,10 @@ export class PathingGrid {
     // the second tree on a cell shuts nothing that was open) — and it is only a change that
     // invalidates the region labels. A treeline being stamped at map load is thousands of
     // calls; this makes all but the first of them free.
-    if (this.blockStamps[cy * this.width + cx]++ === 0) { this.regionsDirty = true; this.stampVersion++; }
+    const i = cy * this.width + cx;
+    const k = this.kernel;
+    if (this.blockStamps[i]++ === 0) { this.regionsDirty = true; this.stampVersion++; k?.markDirty(); }
+    if (k) k.u16[k.blockOff + i] = this.blockStamps[i];
   }
 
   /** Release one stamp of a cell (felled tree / collapsed building footprint). The cell
@@ -410,7 +435,10 @@ export class PathingGrid {
   unblock(cx: number, cy: number): void {
     if (!this.inBounds(cx, cy) || !this.blockStamps) return;
     const i = cy * this.width + cx;
-    if (this.blockStamps[i] > 0 && --this.blockStamps[i] === 0) { this.regionsDirty = true; this.stampVersion++; }
+    if (this.blockStamps[i] === 0) return;
+    const k = this.kernel;
+    if (--this.blockStamps[i] === 0) { this.regionsDirty = true; this.stampVersion++; k?.markDirty(); }
+    if (k) k.u16[k.blockOff + i] = this.blockStamps[i];
   }
 
   /**
@@ -427,6 +455,45 @@ export class PathingGrid {
     this.flags[i] = next;
     this.regionsDirty = true;
     this.stampVersion++;
+    const k = this.kernel;
+    if (k) { k.u8[k.flagsOff + i] = next; k.markDirty(); }
+  }
+
+  /**
+   * This grid's sim kernel with its mirrors current, or null where a search must run in
+   * TypeScript (switched off, or this machine cannot run it). Made on the first ask.
+   */
+  kernelNow(): GridKernel | null {
+    if (!SimKernel.enabled) return null;
+    if (this.kernel === undefined) this.kernel = makeGridKernel(this.width, this.height, this.originX, this.originY);
+    const k = this.kernel;
+    if (!k) return null;
+    const size = this.width * this.height;
+    const layers: Array<[Uint16Array | null, number, string]> = [
+      [this.blockStamps, k.blockOff, "blockStamps"],
+      [this.reservations, k.resOff, "reservations"],
+      [this.claims, k.claimsOff, "claims"],
+    ];
+    if (k.stale) {
+      k.u8.set(this.flags, k.flagsOff);
+      for (const [layer, off] of layers) {
+        if (layer) k.u16.set(layer, off);
+        else k.u16.fill(0, off, off + size);
+      }
+      k.markDirty();
+      k.stale = false;
+    } else if (SimKernel.verify) {
+      for (let i = 0; i < size; i++) if (k.u8[k.flagsOff + i] !== this.flags[i]) throw new Error(`sim kernel: flags mirror differs at cell ${i}`);
+      for (const [layer, off, name] of layers)
+        for (let i = 0; i < size; i++) if (k.u16[off + i] !== (layer ? layer[i] : 0)) throw new Error(`sim kernel: ${name} mirror differs at cell ${i}`);
+    }
+    return k;
+  }
+
+  /** The layers were written from outside the methods above (a save loaded into this grid):
+   *  copy them all across again before the kernel's next search. */
+  kernelStale(): void {
+    if (this.kernel) this.kernel.stale = true;
   }
 
   /** Mark/clear a cell unbuildable — building footprints' full (blue) extent, so

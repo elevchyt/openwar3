@@ -1,5 +1,5 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
-import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
+import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
 import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
@@ -2568,6 +2568,14 @@ export interface SimUnit {
   // being cancelled — a unit does not forget where it was sent because somebody stood in
   // front of it for a second (issue #108). Backs off while the jam lasts.
   waitT: number;
+  // Attack-move's RESUME (tickAttackMove, AttackMoveResume): when it last held a target, and the
+  // plans toward its destination that fell short from about this spot — how many, where, and
+  // when the next may be asked.
+  amFoughtAt: number;
+  amFloods: number;
+  amFloodX: number;
+  amFloodY: number;
+  amRetryAt: number;
   repollT: number; // proactive-reroute poll timer (issue #6): seconds until the next
   // check of whether the path ahead is still clear of newly-stopped units
   prevX: number; // position before this tick's movement (stuck detection)
@@ -4124,6 +4132,30 @@ export const PathSlicing = {
  * states it — and `expansions` is live so a match can A/B it (PATH_FLOOR_EXPANSIONS = before).
  */
 export const JamReplan = { expansions: 2048 };
+/**
+ * Attack-move's RESUME — a unit with nothing in reach planning the rest of the way to where the
+ * order pointed (tickAttackMove). In a 700-unit fight on Echo Isles that one line was 72% of
+ * every A* cell the sim expanded, and half of ALL of them were plans that spent the whole floor
+ * (8,192) and did not arrive: the destination is behind the fight, the fight's front is a wall
+ * of standing bodies, and a unit let go by a dead target asks again the moment its best-effort
+ * walk ends. Two rules, both OURS (the developer's call, 2026-12-30; nothing in the game states
+ * either) and both live so a match can A/B them:
+ *
+ *   • `fightExpansions` — a unit that held a target within the last `fightWindow` seconds is IN
+ *     A FIGHT (and so is one standing behind it, whose last plan from here came back short),
+ *     and its resume may spend this much first, not the floor. JamReplan's lesson in a
+ *     second place: a plan that has not found the way through a crowd in a couple of thousand
+ *     cells hands back the same walk up to it at any budget. It may still escalate, so the way
+ *     round a FOREST is bought as it always was (the sliced detour, one unit at a time).
+ *   • `backoff` — a resume that came back SHORT (did not arrive, and no detour or shared route
+ *     took over; one QUEUED for a detour counts, and keeps its place — detourStillWanted) is
+ *     not asked again from the same spot at once: the n-th in a row waits
+ *     n × BLOCKED_WAIT, to BLOCKED_WAIT_MAX — parkAndWait's own ladder. "The same spot" is
+ *     `sameSpot` world units; a unit that has walked on is making headway and starts over, as
+ *     does one whose plan arrives, and a new order. It goes on looking for a fight meanwhile:
+ *     the acquire scan runs above the resume and is not held.
+ */
+export const AttackMoveResume = { capped: true, fightExpansions: 2048, fightWindow: 4, backoff: true, sameSpot: 96 };
 /** What a MEND may spend (repairPath) — PATH_REPAIR_EXPANSIONS, as a live knob. Lowering it was
  *  measured and NOT taken: at 512 the fights spend 16% fewer expansions, but a mend that works
  *  costs up to 2,027 here (p99 1,544) and 300–3,000 at a real choke, and engagement slipped in
@@ -12855,6 +12887,11 @@ export class SimWorld {
       | "repathT"
       | "chaseWaitT"
       | "waitT"
+      | "amFoughtAt"
+      | "amFloods"
+      | "amFloodX"
+      | "amFloodY"
+      | "amRetryAt"
       | "repollT"
       | "prevX"
       | "prevY"
@@ -13186,6 +13223,11 @@ export class SimWorld {
       repathT: 0,
       chaseWaitT: 0,
       waitT: 0,
+      amFoughtAt: -100,
+      amFloods: 0,
+      amFloodX: 0,
+      amFloodY: 0,
+      amRetryAt: 0,
       // Staggered, not zero. The poll is what makes a unit re-run A* around a crowd that has
       // stopped across its route, and every unit used to start its clock at 0 — so an army
       // ordered out together polled together, and every REPATH_POLL a whole wave's worth of
@@ -14591,6 +14633,10 @@ export class SimWorld {
     u.waitT = 0; // a fresh order is never still parked on the old one
     u.amDestX = tx; // final destination; tickAttackMove engages enemies en route
     u.amDestY = ty;
+    if (!again) {
+      u.amFloods = 0; // a new destination owes the old one's back-off nothing (AttackMoveResume)
+      u.amRetryAt = 0;
+    }
     u.acquireT = 0; // scan on the very first tick so it fights before advancing
     if (this.routeStillServes(u, tx, ty)) return true; // a re-issue keeps a route worth keeping
     // Two units have no use for a plan here. One with an enemy already in reach: the tick looks for
@@ -31160,6 +31206,7 @@ export class SimWorld {
         }
       }
       if (t) {
+        u.amFoughtAt = this.elapsed; // in a fight (AttackMoveResume)
         this.setAttackSlot(u, t); // fan out around it, like a direct attack order
         u.targetId = t.id;
         this.engage(u, t);
@@ -31185,17 +31232,40 @@ export class SimWorld {
       this.stop(u.id); // arrived
       return;
     }
+    // Fresh from a fight, the plan is a short one (AttackMoveResume) — and may still escalate.
+    // So is the plan of one whose last from here came back short: the back ranks of an army,
+    // which never held a target, are most of the units behind a fight's front.
+    const cap = AttackMoveResume.capped && (this.elapsed - u.amFoughtAt < AttackMoveResume.fightWindow || u.amFloods > 0)
+      ? AttackMoveResume.fightExpansions : undefined;
     if (!u.moving) {
       // Parked in a jam: the order stands, we are just waiting for the way to open.
       if (u.waitT > 0) return;
-      if (!this.pathTo(u, u.amDestX, u.amDestY)) {
+      // …or the last plans from here came back short, and the next is not due yet.
+      if (AttackMoveResume.backoff && this.elapsed < u.amRetryAt) return;
+      if (!this.pathTo(u, u.amDestX, u.amDestY, cap, false, undefined, true)) {
         // Bodies in the way → wait them out, keeping the order. Terrain → the destination
         // is genuinely out of reach, and only then does the attack-move end (issue #108).
         this.holdOrGiveUp(u, u.amDestX, u.amDestY);
+      } else if (!u.flying) {
+        this.noteResume(u);
       }
     } else if (Math.hypot(this.routeAim(u)[0] - u.amDestX, this.routeAim(u)[1] - u.amDestY) > CHASE_REPATH) {
-      this.pathTo(u, u.amDestX, u.amDestY); // was chasing an enemy — steer back on course
+      this.pathTo(u, u.amDestX, u.amDestY, cap, false, undefined, true); // was chasing an enemy — steer back on course
     }
+  }
+
+  /** A resume has just planned: did it arrive? One that came back short from where the last one
+   *  did puts the next one off (AttackMoveResume.backoff). */
+  private noteResume(u: SimUnit): void {
+    if (!this.planShort) {
+      u.amFloods = 0;
+      return;
+    }
+    if (u.amFloods > 0 && Math.hypot(u.x - u.amFloodX, u.y - u.amFloodY) > AttackMoveResume.sameSpot) u.amFloods = 0;
+    u.amFloods++;
+    u.amFloodX = u.x;
+    u.amFloodY = u.y;
+    u.amRetryAt = this.elapsed + Math.min(BLOCKED_WAIT * u.amFloods, BLOCKED_WAIT_MAX);
   }
 
   /** Attack-move's approach watchdog — the thing tickAttack has had all along and this did
@@ -41044,17 +41114,25 @@ export class SimWorld {
       this.pathJob = null;
     }
     // Came back short of a place somebody else has already found the way to? Take their way.
+    let short = !arrived;
     if (!ring && !crowdWalls && cells && cells.length > 1) {
       if (!arrived) {
         const shared = this.adoptSharedRoute(u, start, goal, blocked, domain);
-        if (shared) cells = shared;
+        if (shared) {
+          cells = shared;
+          short = false;
+        }
       }
     }
     // (Not a route planned through our own idle units: the detour would be searched with them
     // standing again, and could only hand back the nook.)
     if (mayEscalate && !crowdWalls && !liftedOwn && this.escalate(u, cells, start, goal, domain, ring, arrived, searchedGoal)) {
       cells = this.beginDetour(u, tx, ty, approach, start, goal, blocked, domain, ring) ?? cells;
+      short = false; // the long look is under way, or has landed
     }
+    // (Queued for the long look is still short: the queue is what it waits for, and asking again
+    // from the same spot meanwhile is the same flood for the same answer.)
+    this.planShort = short && this.pathJob?.unitId !== u.id;
     simProfile.gauge("pathSearch", perfNow() - searchAt);
     // A single-cell (or empty) result means the unit can't get any closer.
     if (!cells || cells.length <= 1) {
@@ -41079,15 +41157,18 @@ export class SimWorld {
     tx: number,
     ty: number,
     approach: { hx: number; hy: number } | undefined,
-  ): ((cx: number, cy: number) => number) | undefined {
+  ): RingMeasure | undefined {
     if (!approach) return undefined;
     const half = (u.footprint || 1) * PATHING_CELL * 0.5;
-    return (cx, cy) => {
+    const ring: RingMeasure = (cx, cy) => {
       const [wx, wy] = this.grid.footprintCenter(cx, cy, u.footprint);
       const dx = Math.max(0, Math.abs(wx - tx) - approach.hx);
       const dy = Math.max(0, Math.abs(wy - ty) - approach.hy);
       return Math.max(0, Math.round((Math.hypot(dx, dy) - half) / PATHING_CELL));
     };
+    // The same measure as data, for the sim kernel (crates/sim-kernel `Ring`).
+    ring.box = { tx, ty, hx: approach.hx, hy: approach.hy, n: u.footprint };
+    return ring;
   }
 
   /** Turn a cell path into the unit's route: string-pull it, put each waypoint where the
@@ -41273,6 +41354,8 @@ export class SimWorld {
       const [lx, ly] = u.path[u.path.length - 1];
       if (this.nearMoveGoal(u, lx, ly)) return false;
     }
+    // …or holding off its next ask (AttackMoveResume.backoff), which is waiting all the same.
+    if (u.order === "attackmove" && this.elapsed < u.amRetryAt) return true;
     return u.moving || u.waitT > 0 || this.elapsed - want.at <= DETOUR_ASK_FRESH;
   }
 
@@ -41365,7 +41448,7 @@ export class SimWorld {
   /** The one escalated search in flight, if any — see `pumpPathJob`. One at a time: the
    *  throttle above already spaces them, and one private working set is 25 bytes a cell. */
   private pathJob: {
-    search: PathSearch;
+    search: SearchHandle;
     unitId: number;
     /** Sim seconds at which the unit first asked for this detour — see pathDetourWaitMs. */
     askedAt: number;
@@ -41407,6 +41490,9 @@ export class SimWorld {
    * repairs mend a route around those as it is walked.
    */
   private sharedRoute: { cells: Array<[number, number]>; goal: [number, number]; domain: PathDomain; footprint: number; version: number } | null = null;
+  /** Did the last ground `pathTo` come back SHORT — a best-effort route that does not arrive, with
+   *  neither a shared route nor a detour taking it the rest of the way? (AttackMoveResume) */
+  private planShort = false;
 
   /**
    * Did the cheap search fall short of somewhere we can prove is reachable, and may we pay
@@ -41989,7 +42075,7 @@ export class SimWorld {
     self: SimUnit,
     start: [number, number],
     avoidMovers = false,
-  ): ((cx: number, cy: number) => boolean) | undefined {
+  ): Blocked | undefined {
     const n = self.footprint;
     if (n <= 0) return undefined;
     const [sx, sy] = start;
@@ -42011,7 +42097,10 @@ export class SimWorld {
     // search has no first step, the order is refused, and the boat just turns on the spot.
     // Only blocks within a footprint of the start can overlap it, so the exact walk below
     // runs for a handful of cells and never on the open search.
-    const wall = (cx: number, cy: number): boolean => {
+    // Both closures below are ALSO handed over as data (`spec`), for the sim kernel: it runs the
+    // same rule over its own copy of the layers (crates/sim-kernel `Blocker`). Change one, change
+    // the other — tools/tests/sim-kernel-path-test.cjs compares them.
+    const wall: Blocked = (cx: number, cy: number): boolean => {
       if (this.grid.footprintClear(cx, cy, n, domain)) return false;
       if (Math.abs(cx - sx) >= n || Math.abs(cy - sy) >= n) return true;
       for (let y = cy - half; y < cy - half + n; y++)
@@ -42024,14 +42113,19 @@ export class SimWorld {
     // the pathfinder instead of by the separation pass. Terrain and building stamps still
     // stop it, exactly as they stop a WC3 miner. (repathPoll already declines to reroute it
     // for the same reason; without this the FIRST route was drawn around the queue anyway.)
-    if (ghosting(self)) return wall;
-    return (cx, cy) => {
+    if (ghosting(self)) {
+      wall.spec = { mode: 1, n, sx, sy, domain };
+      return wall;
+    }
+    const bodies: Blocked = (cx, cy) => {
       if (wall(cx, cy)) return true;
       // …then BODIES: any held cell of the block that is not one of the unit's own. Normally only
       // STOPPED units are walls (see pathTo's `avoidMovers`); a blocked unit's reroute widens it
       // to everyone currently holding ground, walkers included.
       return this.grid.footprintHeldOutside(cx - half, cy - half, n, ownX0, ownY0, avoidMovers);
     };
+    bodies.spec = { mode: avoidMovers ? 3 : 2, n, sx, sy, domain };
+    return bodies;
   }
 
   /** Reroutes already spent this sim step — see REPATH_BUDGET_PER_STEP. Reset here rather

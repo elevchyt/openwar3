@@ -44,3 +44,19 @@ jobs:
       - run: pnpm --dir web install --frozen-lockfile
       # Continues past a failing check and names every one that failed at the end.
       - run: pnpm test
+
+  # The sim kernel is Rust compiled to WebAssembly, and its bytes are CHECKED IN
+  # (src/sim/kernelBytes.generated.ts) so nobody needs Rust to build the game. This rebuilds
+  # them from crates/sim-kernel with the pinned toolchain and fails if they differ: the bytes
+  # in the repository are always what the source in the repository makes (docs/sim-kernel.md).
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # rustup is on the runner; crates/sim-kernel/rust-toolchain.toml names the toolchain and
+      # the wasm32 target, and cargo fetches both on its first run there.
+      - run: node tools/kernel-build.mjs --check

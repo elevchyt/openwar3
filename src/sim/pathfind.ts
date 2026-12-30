@@ -1,4 +1,5 @@
 import type { PathDomain, PathingGrid } from "./pathing";
+import { type BlockSpec, type GridKernel, KernelSearch, type RingSpec, SimKernel } from "./kernel";
 
 // A* pathfinding on the walkability grid (plan Phase 5/6). 8-directional,
 // octile heuristic, no cutting across blocked diagonal corners. Pure/headless.
@@ -9,6 +10,34 @@ import type { PathDomain, PathingGrid } from "./pathing";
 // which callers treat as "can't move at all".
 
 type Cell = [number, number];
+
+// THE SAME SEARCH RUNS IN TWO PLACES: here, and in the sim kernel (crates/sim-kernel, Rust →
+// WebAssembly; src/sim/kernel.ts, issue #499). This file is the REFERENCE and the kernel is a
+// port of it, so a change to anything a route depends on — the neighbour order, a tie-break, a
+// constant, when a search stops — is made in BOTH, and tools/tests/sim-kernel-path-test.cjs
+// fails until they agree again. `findPath`, `beginPath` and `smoothPath` hand a search to the
+// kernel when everything it would ask a closure is available as data, and run it here otherwise.
+
+/** In the mover's way? A closure for this file — and, where SimWorld.clearanceBlocker made it,
+ *  the same rule as data (`spec`) for the kernel. A closure without one runs the search here. */
+export type Blocked = ((cx: number, cy: number) => boolean) & { spec?: BlockSpec };
+/** How many cells clear of the target — and, from SimWorld.approachRing, the box as data. */
+export type RingMeasure = ((cx: number, cy: number) => number) & { box?: RingSpec };
+
+/** What SimWorld holds of a sliced search, whichever side runs it. */
+export interface SearchHandle {
+  readonly expansions: number;
+  run(sliceMax: number): boolean;
+  arrived(): boolean;
+  result(): Cell[];
+}
+
+/** The grid's kernel, when this search can be stated to it whole; null runs it here. */
+function kernelFor(grid: PathingGrid, blocked: Blocked | undefined, ring: RingMeasure | undefined): GridKernel | null {
+  if (!SimKernel.enabled) return null;
+  if ((blocked && !blocked.spec) || (ring && !ring.box)) return null;
+  return grid.kernelNow();
+}
 
 
 // The eight steps, as three flat tables rather than an array of tuples — see the neighbour
@@ -364,10 +393,10 @@ export function findPath(
   grid: PathingGrid,
   start: Cell,
   goal: Cell,
-  blocked?: (cx: number, cy: number) => boolean,
+  blocked?: Blocked,
   maxExpansions?: number,
   domain: PathDomain = "ground",
-  ring?: (cx: number, cy: number) => number,
+  ring?: RingMeasure,
   footprint = 1,
 ): Cell[] | null {
   lastExpansions = 0;
@@ -377,6 +406,14 @@ export function findPath(
   if (!prep) return null;
   const { from, to, budget } = prep;
   lastGoal = to;
+  const kernel = kernelFor(grid, blocked, ring);
+  if (kernel) {
+    kernel.begin(0, from, to, budget, domain, blocked?.spec, ring?.box, PathFloor.enabled);
+    kernel.run(0, Infinity);
+    lastExpansions = kernel.expansions(0);
+    lastArrived = kernel.arrived(0);
+    return kernel.result(0);
+  }
   const search = new PathSearch(scratch, grid, from, to, blocked, domain, ring, budget);
   search.run(Infinity);
   lastExpansions = search.expansions;
@@ -392,14 +429,20 @@ export function beginPath(
   grid: PathingGrid,
   start: Cell,
   goal: Cell,
-  blocked?: (cx: number, cy: number) => boolean,
+  blocked?: Blocked,
   maxExpansions?: number,
   domain: PathDomain = "ground",
-  ring?: (cx: number, cy: number) => number,
+  ring?: RingMeasure,
   footprint = 1,
-): PathSearch | null {
+): SearchHandle | null {
   const prep = prepare(grid, start, goal, maxExpansions, domain, ring, footprint);
   if (!prep) return null;
+  const kernel = kernelFor(grid, blocked, ring);
+  if (kernel) {
+    const search = new KernelSearch(kernel);
+    kernel.begin(1, prep.from, prep.to, prep.budget, domain, blocked?.spec, ring?.box, PathFloor.enabled);
+    return search;
+  }
   return new PathSearch(scratch, grid, prep.from, prep.to, blocked, domain, ring, prep.budget);
 }
 
@@ -701,10 +744,12 @@ function lineClear(
 export function smoothPath(
   grid: PathingGrid,
   cells: Cell[],
-  blocked?: (cx: number, cy: number) => boolean,
+  blocked?: Blocked,
   domain: PathDomain = "ground",
 ): Cell[] {
   if (cells.length <= 2) return cells;
+  const kernel = kernelFor(grid, blocked, undefined);
+  if (kernel) return kernel.smooth(cells, domain, blocked?.spec);
   const out: Cell[] = [cells[0]];
   let anchor = 0;
   for (let i = 1; i < cells.length - 1; i++) {

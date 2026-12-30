@@ -33,6 +33,8 @@
     "jass:test": "node tools/run-tests.mjs jass",
     "w3g:coverage": "tsc -p tools/tsconfig.w3g.json && node tools/replay-converter/coverage.cjs",
     "sim:test": "node tools/run-tests.mjs sim",
+    "kernel:build": "node tools/kernel-build.mjs",
+    "kernel:check": "node tools/kernel-build.mjs --check",
     "data:audit": "node tools/audit-abilities.mjs",
     "perf:report": "node tools/perf-report.mjs",
     "app": "electron electron/main.mjs",

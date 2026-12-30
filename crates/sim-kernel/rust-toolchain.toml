@@ -1,0 +1,6 @@
+# Pinned, so the checked-in WebAssembly (src/sim/kernelBytes.generated.ts) is reproducible:
+# `node tools/kernel-build.mjs --check` rebuilds it in CI and compares bytes.
+[toolchain]
+channel = "1.101.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
