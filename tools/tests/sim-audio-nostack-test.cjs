@@ -361,6 +361,23 @@ const look = (b, x, y) => b.setListener([x, y, 0], [x, y, 1000]);
     check("…and a real cast sound beside it still plays", sounding(), [CAST]);
   }
 
+  // An enemy Blademaster is off the field as his Mirror Image fires, and its sound, left with no
+  // place, was heard at full volume from the far side of the map.
+  console.log("\na sound of the world with no place in it is not played flat");
+  {
+    const b = board();
+    b.setListener([0, 0, 0], [0, -1000, 1000]);
+    b.playImpact("SwordLone", "Flesh", undefined);
+    await settle();
+    check("no place, no sound", started.length, 0);
+    b.playImpact("SwordLone", "Flesh", { x: 90000, y: 0 });
+    await settle();
+    check("…and out of earshot, none either", started.length, 0);
+    b.playImpact("SwordLone", "Flesh", { x: 100, y: 0 });
+    await settle();
+    check("…beside the camera it is heard", sounding(), [DIR + "Lone.wav"]);
+  }
+
   console.log(failed ? `\n${failed} FAILED` : "\nall passed");
   process.exit(failed ? 1 : 0);
 })();

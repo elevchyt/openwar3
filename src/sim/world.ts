@@ -6048,7 +6048,10 @@ export class SimWorld {
   // happens now). The renderer plays the ability's cast SOUND off THIS, not off the
   // cast START — WC3 syncs the sound to the effect at the cast point (issue #23), and
   // an interrupted wind-up (which never reaches here) correctly makes no sound.
-  private castFires: Array<{ casterId: number; code: string; abilityId: string }> = [];
+  // Stamped with WHERE, because whoever plays it may not have the caster: a Blademaster is off the
+  // field the moment his Mirror Image fires, and his copies' sound was then heard with no place at
+  // all, at full volume across the map.
+  private castFires: Array<{ casterId: number; code: string; abilityId: string; x: number; y: number }> = [];
   // Floating COMBAT text the engine raises by itself — a Critical Strike's red "127!" and a
   // deny's "!" (see CombatText). Not a script's CreateTextTag: no trigger is involved, and it
   // must appear in a melee match where nothing is listening.
@@ -22042,7 +22045,7 @@ export class SimWorld {
     if (ANIM_FOR_DURATION.has(def.code)) {
       this.castStarts.push({ casterId: u.id, code: def.code, abilityId: ab.id, hold: lvl.duration || lvl.heroDuration || 0, loop: true, tx: u.x, ty: u.y, targetId: 0, warnArt: "" });
     }
-    this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // the sound
+    this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id, x: u.x, y: u.y }); // the sound
     if (!unheard && !this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
     this.resolveCast(u, def, pc);
     if (!unheard) this.noteCastOver(u, pc, true);
@@ -22311,7 +22314,7 @@ export class SimWorld {
     this.breakInvisibility(u); // no backstab: only a blow earns that
     // The effect fires NOW (cast point) — cue its cast sound here so it lands with
     // the visible clap/bolt, not 0.4s early at the wind-up (issue #23).
-    this.castFires.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId });
+    this.castFires.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId, x: u.x, y: u.y });
     // EVENT_(PLAYER_)UNIT_SPELL_EFFECT — the spell goes off, and the script hears it FIRST.
     if (!this.announceEffect(u, pc)) {
       if (this.units.get(u.id) === u && u.pendingCast === pc) this.stop(u.id); // raises its ENDCAST
@@ -25908,7 +25911,7 @@ export class SimWorld {
     // the row's `Casterart` (DefendCaster.mdl) carries an SND event `ADEF`, which AnimLookups
     // files under "Defend" and AnimSounds sends to Abilities\Spells\Human\Defend\DefendCaster.wav.
     // Sound only, like a no-wind-up cast: no castStarts, so no clip is held.
-    if (stance && ab.autocastOn) this.castFires.push({ casterId: u.id, code: ab.code, abilityId: ab.id });
+    if (stance && ab.autocastOn) this.castFires.push({ casterId: u.id, code: ab.code, abilityId: ab.id, x: u.x, y: u.y });
     return ab.autocastOn;
   }
 
@@ -29217,7 +29220,7 @@ export class SimWorld {
     return out;
   }
   /** Casts whose effect FIRED this frame (renderer plays the ability's cast sound). */
-  drainCastFires(): Array<{ casterId: number; code: string; abilityId: string }> {
+  drainCastFires(): Array<{ casterId: number; code: string; abilityId: string; x: number; y: number }> {
     if (!this.castFires.length) return this.castFires;
     const out = this.castFires;
     this.castFires = [];
@@ -38007,7 +38010,7 @@ export class SimWorld {
     // whose folder holds DivineShield.wav, so pressing it makes the noise the Paladin's
     // own Divine Shield does. Nothing else pushes for a press, so nothing can double it —
     // a POWERUP walked over is a different path with a sound of its own (drainPowerupPickups).
-    this.castFires.push({ casterId: u.id, code: ad.code, abilityId: abilId });
+    this.castFires.push({ casterId: u.id, code: ad.code, abilityId: abilId, x: u.x, y: u.y });
     // USE_ITEM is raised AFTER the charge is spent: GetItemCharges inside a use trigger
     // reports what's left, which is what the classic "give the item its charge back to
     // make it infinite" JASS idiom relies on (SetItemCharges(GetManipulatedItem(), n+1)).
@@ -39363,7 +39366,7 @@ export class SimWorld {
     this.noteSpell(u, pc, "channel");
     this.noteSpell(u, pc, "cast");
     this.consumeItemUse(u, ib.slot, def, ad?.levelData[0]?.cooldown || 0);
-    this.castFires.push({ casterId: u.id, code: "AIbl", abilityId: ib.abilityId });
+    this.castFires.push({ casterId: u.id, code: "AIbl", abilityId: ib.abilityId, x: u.x, y: u.y });
     this.noteSpell(u, pc, "effect");
     this.noteUse(u, held);
     this.noteSpell(u, pc, "finish");

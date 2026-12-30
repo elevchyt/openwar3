@@ -2052,6 +2052,9 @@ export class SoundBoard {
   private playPool(clip: Clip | null, kind: "death" | "impact" | "ui" | "spell", at?: SoundPos, group = POOL_GROUP[kind]): void {
     if (!clip || !clip.paths.length) return;
     if (!this.audible()) return;
+    // A WORLD sound with no place in the world is not played: flat, it came through at full volume
+    // from the far side of the map. (The menus have no listener, and a "ui" sound is the screen's.)
+    if (clip.threeD && !at && this.listener && kind !== "ui") return;
     const positional = clip.threeD && !!at && !!this.listener;
     // WC3 DistanceCutoff: a positional sound past its cutoff isn't played at all —
     // drop it before reserving a pool slot so far-off battles don't starve the cap.

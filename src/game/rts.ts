@@ -6435,10 +6435,7 @@ export class RtsController {
         const u = this.sim.units.get(c.casterId);
         this.wireFx.castStarts.push({ ...c, x: u?.x ?? c.tx, y: u?.y ?? c.ty });
       }
-      for (const c of fxCf) {
-        const u = this.sim.units.get(c.casterId);
-        this.wireFx.castFires.push({ ...c, x: u?.x ?? 0, y: u?.y ?? 0 });
-      }
+      this.wireFx.castFires.push(...fxCf);
     }
     perfLog.end("sim.fx");
   }
@@ -11637,7 +11634,7 @@ export class RtsController {
   private fxLightnings: SimLightning[] = [];
   private fxLightningStops: string[] = [];
   private fxCastStarts: Array<{ casterId: number; code: string; abilityId: string; hold: number; loop: boolean; tx: number; ty: number; targetId: number; warnArt: string }> = [];
-  private fxCastFires: Array<{ casterId: number; code: string; abilityId: string }> = [];
+  private fxCastFires: FxSnapshot["castFires"] = [];
   private fxCombatTexts: CombatText[] = [];
   private fxTreeHits: FxSnapshot["treeHits"] = [];
   private fxPickups: Array<{ unitId: number; art: string; soundLabel: string }> = [];
@@ -11659,9 +11656,8 @@ export class RtsController {
    * lightning bolt is judged per frame at both of its ends, and a lightning STOP is a tag
    * rather than a place.
    *
-   * An event with NO position to test (a cast whose caster died in the same tick) is let
-   * through: absence of a point is not evidence the point was hidden, and the renderer already
-   * plays such a cast non-positionally.
+   * An event with NO position to test (a cast start whose caster died in the same tick) is let
+   * through: absence of a point is not evidence the point was hidden.
    */
   private fxShown(p: { x: number; y: number } | undefined): boolean {
     return !p || !this.local.fogBlocksAt(p);
@@ -11724,7 +11720,7 @@ export class RtsController {
   }
   drainFxCastFires(): typeof this.fxCastFires {
     if (!this.fxCastFires.length) return this.fxCastFires;
-    const out = this.fxCastFires.filter((c) => this.fxShown(this.sim.units.get(c.casterId)));
+    const out = this.fxCastFires.filter((c) => this.fxShown(this.sim.units.get(c.casterId) ?? c));
     this.fxCastFires = [];
     return out;
   }

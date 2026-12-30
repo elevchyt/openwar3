@@ -21985,7 +21985,8 @@ export class MapViewerScene {
           const def = this.abilities.get(c.abilityId);
           if (!def) continue;
           const caster = world.units.get(c.casterId);
-          const at = caster ? { x: caster.x, y: caster.y, z: this.rts!.floorAt(caster.x, caster.y) } : undefined;
+          const from = caster ?? c; // …or where he was: he may be off the field, or not ours to see
+          const at = { x: from.x, y: from.y, z: this.rts!.floorAt(from.x, from.y) };
           // Target → caster → special first (the effect the player is looking at), then the
           // three carriers a spell that names NO art of its own falls back on: its own
           // `Effectart` (Silence's SilenceAreaBirth → Silence1.wav), its effect object's
