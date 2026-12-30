@@ -324,6 +324,7 @@ export const SUITES = {
     "sim-wire-test.cjs",
     "lobby-test.cjs",
     "word-filter-test.cjs",
+    "mods-list-test.cjs",
     "map-transfer-test.cjs",
     "voice-test.cjs",
     "voice-parser-test.cjs",

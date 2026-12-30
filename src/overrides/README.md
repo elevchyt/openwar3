@@ -19,6 +19,7 @@ language that is layered onto the screen at mount time:
 | [`ui/AdvancedOptionsPane.fdf`](ui/AdvancedOptionsPane.fdf) | Custom Game → Advanced Options: adds a row, and replaces the Observers one. The LAN create screen layers the same file through a second manifest that adds the row and KEEPS the Observers one — on a hosted game that dropdown means what it says |
 | [`ui/AdvancedOptionsDisplay.fdf`](ui/AdvancedOptionsDisplay.fdf) | the LAN game lobby's Advanced Options summary: adds the Computer+ row to the seven the game prints |
 | [`ui/HotkeyEditor.fdf`](ui/HotkeyEditor.fdf) | the hotkey editor, a glue dialog of its own opened from Options → Gameplay (issue #156) — see docs/hotkeys.md |
+| [`ui/ModsPanel.fdf`](ui/ModsPanel.fdf) | Options → Mods: the fourth category button (the column closes up to hold it) and a MOCK-UP of the panel in three layouts, `?modsui=a\|b\|c`, one of which is to stay |
 | [`ui/Loading.fdf`](ui/Loading.fdf) | the loading screen: "Created by: <author>" under the minimap, for a map whose w3i names one |
 | [`ui/LocalMultiplayerCreate.fdf`](ui/LocalMultiplayerCreate.fdf) | LAN → Create Game: adds the "Server:" row under the map list — this computer, the OpenWar3 server, or another watched server |
 

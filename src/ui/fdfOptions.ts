@@ -1,9 +1,12 @@
 import type { DataSource } from "../vfs/types";
 import type { SoundBoard } from "../audio/sounds";
-import { mountFdfScreen, type FdfScreen } from "./fdf/render";
+import { mountFdfScreen, type FdfScreen, type FdfScreenHandlers } from "./fdf/render";
 import { fadePanels } from "./fdf/anim";
 import type { FdfLibrary } from "./fdf/library";
-import { OPTIONS_MENU_OVERRIDE, OW3_STRINGS } from "../overrides";
+import { MODS_OVERRIDE, OPTIONS_MENU_OVERRIDE, OW3_STRINGS } from "../overrides";
+import { adopt } from "./mapBrowser";
+import { ModsPanel, modsLayout, showModsWindow } from "./modsPanel";
+import { widescreen } from "./widescreen";
 import {
   OPTION_DEFS,
   loadOptions,
@@ -60,17 +63,22 @@ import { bindVoiceRow, voiceDownloadPressed } from "./voiceOptions";
 // `LEFT_PANEL_CLIPS` in render/menuScene.ts; the FDF's left column is authored to land inside
 // that frame and needs no nudge (unlike the right-hand columns of the wider screens).
 
+/** The category and OK/Cancel buttons fill the widescreen chain slot. */
+const BUTTON_WIDTH_SCALE = 1.35;
+
 const OPTIONS_FDF = "UI\\FrameDef\\Glue\\OptionsMenu.fdf";
 
-type PanelName = "gameplay" | "video" | "sound";
+type PanelName = "gameplay" | "video" | "sound" | "mods";
 const PANEL_FRAME: Record<PanelName, string> = {
   gameplay: "GameplayPanel",
   video: "VideoPanel",
   sound: "SoundPanel",
+  // Ours (ui/modsPanel.ts), under whichever of its layouts stands in the settings frame.
+  mods: modsLayout() === "b" ? "ModsPanelB" : "ModsPanelA",
 };
 /** The button column on the RIGHT-hand panel, which stays up while the settings frame swings
  *  away and back — so it is what has to say, visibly, that it is dead meanwhile. */
-const COLUMN_BUTTONS = ["GameplayButton", "VideoButton", "SoundButton", "OKButton", "CancelButton"] as const;
+const COLUMN_BUTTONS = ["GameplayButton", "VideoButton", "SoundButton", "ModsButton", "OKButton", "CancelButton"] as const;
 
 export interface OptionsHandlers {
   /** The live SoundBoard, so the Sound panel is audible as you drag it. */
@@ -128,6 +136,16 @@ export async function mountOptions(
   const str = (v: unknown, fallback: string): string => (typeof v === "string" ? v : fallback);
   const bool = (v: unknown): boolean => v === true;
 
+  // Options → Mods (ui/modsPanel.ts). Its rows are a list, so it stamps its own frames into every
+  // build and hands the screen the handlers and words that go with them.
+  const handlers: FdfScreenHandlers = {};
+  const texts: Record<string, string> = {};
+  const mods = modsLayout() === "c" ? null : new ModsPanel(modsLayout(), {
+    container, vfs, handlers, texts,
+    relayout: () => screen.relayout(),
+    buttonScale: () => widescreen(BUTTON_WIDTH_SCALE, 1),
+  });
+
   const screen = await mountFdfScreen({
     container,
     vfs,
@@ -139,20 +157,23 @@ export async function mountOptions(
       lib = l;
       const root = l.resolveRoot("OptionsMenu");
       if (!root) throw new Error("OptionsMenu frame not found in OptionsMenu.fdf");
+      if (mods) adopt(root, "OptionsControlLayer", [mods.build(l)]);
       return root;
     },
     // Our own layer on the Gameplay panel (issue #124): the Game Port and Chat Support rows
     // out, "Use Computer+ as default AI" in. Expressed as an FDF override rather than as DOM
     // surgery here, so the panel stays one declarative file — see src/overrides/.
-    overrides: [OW3_STRINGS, OPTIONS_MENU_OVERRIDE],
-    buttonWidthScale: 1.35, // the category + OK/Cancel buttons fill the widescreen chain slot
+    overrides: [OW3_STRINGS, OPTIONS_MENU_OVERRIDE, MODS_OVERRIDE],
+    textOverrides: texts,
+    buttonWidthScale: BUTTON_WIDTH_SCALE, // the category + OK/Cancel buttons fill the widescreen chain slot
     // A row label is one line, smaller if it must: the rows chain off each other's labels, and a
     // translation that breaks one (German "Einheiten-|nSchatten:") pushed every row under it down.
     oneLineLabels: true,
-    handlers: {
+    handlers: Object.assign(handlers, {
       GameplayButton: () => void showPanel("gameplay"),
       VideoButton: () => void showPanel("video"),
       SoundButton: () => void showPanel("sound"),
+      ModsButton: () => void (mods ? showPanel("mods") : showModsWindow(container, vfs)),
       OKButton: () => {
         saveOptions(working);
         const vsyncChanged = shellVsync !== null && working.vsync !== committed.vsync;
@@ -168,7 +189,7 @@ export async function mountOptions(
       VoiceDownloadButton: () => voiceDownloadPressed(container, vfs),
       // Undo everything this visit changed — including the audio applied live along the way.
       CancelButton: () => { Object.assign(working, committed); applyAudio(committed); applyVideo(committed); applyGameplay(committed); h.onClose(); },
-    },
+    }),
     onBuild: (s) => bind(s),
   });
 
@@ -253,6 +274,7 @@ export async function mountOptions(
   function bind(s: FdfScreen): void {
     applyPanelState(s);
     syncColumn(s);
+    mods?.fill(s);
     for (const d of OPTION_DEFS) bindOne(s, d);
     // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts).
     bindMaxZoomRow(s, {

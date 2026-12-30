@@ -4897,6 +4897,25 @@ body.in-game .fdf-screen.fdf-ingame {
 .ow3-rb-chip img, .ow3-rb-chip-blank { width: 1.25em; height: 1.25em; display: block; object-fit: contain; }
 .ow3-rb-chip.cpu img { opacity: 0.75; }
 .ow3-rb-len { flex: 0 0 3.2em; text-align: right; color: #9a9a9a; }
+/* Options → Mods (ui/modsPanel.ts, ours): what the panel puts into its glue frames. A picked row
+   wears the list box's own blue; a mod that is off is dimmed, its checkbox left bright. */
+.ow3-mods-row { pointer-events: auto; border-bottom: 1px solid rgba(110, 90, 44, 0.3); box-sizing: border-box; }
+.ow3-mods-row.picked { background: #0707a2; }
+.ow3-mods-row:not(.picked):hover, .ow3-mods-row:not(.picked).pad-hover { background: rgba(60, 80, 140, 0.35); }
+.ow3-mods-row.off > .fdf-frame > span { opacity: 0.45; }
+.ow3-mods-row > .fdf-frame > span { white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ow3-mods-arrow.fdf-disabled { opacity: 0.25; }
+.ow3-mods-arrow:not(.fdf-disabled):hover, .ow3-mods-arrow:not(.fdf-disabled).pad-hover { filter: brightness(1.5); }
+.ow3-mods-bin, .ow3-mods-grip { pointer-events: auto; color: #9c8a4a; }
+.ow3-mods-bin:hover, .ow3-mods-bin.pad-hover { color: #ff8080; }
+.ow3-mods-grip:hover, .ow3-mods-grip.pad-hover { color: #fcd312; }
+.ow3-mods-grip { touch-action: none; }
+.ow3-mods-icon { display: block; width: 100%; height: 100%; padding: 12%; box-sizing: border-box; filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.9)); }
+.ow3-mods-row.dragged { opacity: 0.5; }
+.ow3-mods-row.drop-above { box-shadow: inset 0 3px 0 #fcd312; }
+.ow3-mods-row.drop-below { box-shadow: inset 0 -3px 0 #fcd312; }
+.fdf-editbox-input.ow3-mods-link::placeholder { color: rgba(255, 255, 255, 0.38); }
+.ow3-mods.dropping [data-frame="ModsWindow"] { outline: 2px dashed #fcd312; outline-offset: -0.6em; }
 .ow3-rb .ow3-rb-version { flex: 0 0 3.6em; text-align: right; color: #c8b068; white-space: nowrap; }
 .ow3-rb .ow3-rb-date { flex: 0 0 4em; text-align: right; color: #9a9a9a; white-space: nowrap; }
 .ow3-rb-head { font-size: 0.9em; border-bottom: 1px solid rgba(110, 90, 44, 0.5); box-sizing: border-box; }

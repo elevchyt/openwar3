@@ -12,6 +12,7 @@ import hotkeyEditorFdf from "./ui/HotkeyEditor.fdf?raw";
 import loadingFdf from "./ui/Loading.fdf?raw";
 import localMultiplayerCreateFdf from "./ui/LocalMultiplayerCreate.fdf?raw";
 import localMultiplayerJoinFdf from "./ui/LocalMultiplayerJoin.fdf?raw";
+import modsPanelFdf from "./ui/ModsPanel.fdf?raw";
 import optionsMenuFdf from "./ui/OptionsMenu.fdf?raw";
 import chatDialogFdf from "./ui/ChatDialog.fdf?raw";
 import escMenuOptionsPanelFdf from "./ui/EscMenuOptionsPanel.fdf?raw";
@@ -492,6 +493,27 @@ export const MAP_SITES_DIALOG_OVERRIDE: FdfOverride = {
   id: "ow3-map-sites-dialog",
   source: mapSitesDialogFdf,
 };
+
+/**
+ * Options → Mods (ui/modsPanel.ts): the category button under "Sound", and the frames of the
+ * panel itself, which the screen stamps into its own tree because its rows are a list.
+ */
+export const MODS_OVERRIDE: FdfOverride = {
+  id: "ow3-mods",
+  source: modsPanelFdf,
+  add: [{ frame: "ModsBackdrop", into: "OptionsControlLayer" }],
+  // The frame the column hangs in is 3D chrome drawn for THREE buttons, and a fourth at the file's
+  // 0.059 pitch stands below its bottom rail. Its inside is 0.195 tall, so four stand at 0.0487:
+  // the first 0.0147 up and each link 0.0103 tighter (the Mods button carries its own in the FDF).
+  repoint: [
+    { from: "OptionsMenu", to: "OptionsMenu", dy: 0.0147, only: ["GameplayBackdrop"] },
+    { from: "GameplayBackdrop", to: "GameplayBackdrop", dy: 0.0103, only: ["VideoBackdrop"] },
+    { from: "VideoBackdrop", to: "VideoBackdrop", dy: 0.0103, only: ["SoundBackdrop"] },
+  ],
+};
+
+/** The same frames for a dialog of their own, which has no button column to add to. */
+export const MODS_DIALOG_OVERRIDE: FdfOverride = { id: "ow3-mods", source: modsPanelFdf };
 
 /**
  * The View Replay screen's Download Replays dialog (ui/replayBrowser.ts) — the Download Maps

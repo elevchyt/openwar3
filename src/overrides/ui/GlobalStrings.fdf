@@ -141,4 +141,8 @@ StringList {
     // The F12 panel outside a campaign (src/overrides/ui/ChatDialog.fdf): the game's "Messaging"
     // dialog with the campaign's Message Log in it.
     CHAT_AND_LOG                "Chat & Log",
+
+    // Options -> "Mods", the button under "Sound" (src/overrides/ui/ModsPanel.fdf).
+    KEY_MODS                    "|CffffffffM|Rods",
+    KEY_MODS_SHORTCUT           "M",
 }
