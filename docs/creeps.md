@@ -290,6 +290,9 @@ had just saved:
   walks into its range. (The engine's own reading agrees from the other side: what puts a unit
   on the "attacking us" rung is having an attack ORDER on a creep, and a holding unit has no
   attack order at all.)
+  An attack-move clears it too, and it belongs to ONE fight: a camp at rest that looks up at the
+  unit has forgotten it (ours: no source says how long the original remembers). Kept for good, one
+  trick made a hero nobody's target at every camp after it.
 - **The half-second re-pick was a re-decision rather than an upgrade.** It compared the full
   `creepScore`, which carries the within-tier tie-break `- gap` — right for choosing a target
   out of a crowd, wrong for re-opening a fight already joined, because the unit a camp is

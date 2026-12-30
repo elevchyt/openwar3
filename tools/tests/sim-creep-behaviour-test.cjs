@@ -194,6 +194,34 @@ console.log("\n…and the drop STICKS past the cancel, which is the whole of how
   check("…but the camp stays on the Footman it is focusing", gnoll.targetId, b.id);
 }
 
+console.log("\n…and it is a thing of ONE fight: the trick does not hide a unit from the next camp");
+{
+  const tricked = () => {
+    const w = world();
+    const gnoll = creep(w, "ngno", 1000, 1000);
+    const a = footman(w, 1100, 1000), decoy = footman(w, 1180, 960);
+    w.issueHold(decoy.id);
+    const keep = immortal(gnoll, a, decoy);
+    w.issueAttack(a.id, gnoll.id, false, true);
+    runKeeping(w, null, 2, keep);
+    w.issueAttack(a.id, decoy.id, true, true);
+    runKeeping(w, null, 0.2, keep);
+    w.stop(a.id);
+    return { w, a };
+  };
+  const one = tricked();
+  one.w.issueAttackMove(one.a.id, 3000, 1000);
+  check("an attack-move makes it a threat again, as an attack order does", one.a.aggroDropped, false);
+  // Walked up under a plain Move, beside a Footman a little further off: the nearer of the two.
+  const two = tricked();
+  const next = creep(two.w, "ngno", 4000, 4000);
+  two.a.x = 4300; two.a.y = 4000;
+  footman(two.w, 4000, 4400);
+  two.w.issueHold(two.a.id);
+  runKeeping(two.w, null, 1.5, immortal(next, two.a));
+  check("a camp at rest goes for it like for anybody", next.targetId, two.a.id);
+}
+
 console.log("\na camp FOCUSING somebody is not pulled off by a unit walking back in (issue #171)");
 {
   // Maintainer, against the real client: "once creeps are focusing (attacking) someone, they

@@ -3559,10 +3559,12 @@ export interface SimUnit {
    * live order (`attackingCreeps`), the drop lasted only as long as the player held the
    * order, and the camp walked straight back onto the unit the moment it was called off.
    *
-   * It lapses when the unit acts like a threat again — the next attack it takes on anything
-   * HOSTILE, ordered or auto-acquired, clears it in `issueAttack`. So a unit told to Stop
-   * stays dropped for as long as it stands there, and one that resumes swinging is a threat
-   * from that swing on. What the drop does is put it on the BOTTOM rung (`threatTier`), a
+   * It lapses when the unit is SENT to fight again, by an attack order on something hostile or an
+   * attack-move, and never by a swing it takes of its own accord (issueAttack says why). And it
+   * is a thing of ONE fight: a camp at rest that looks up at the unit owes nothing to a trick
+   * played on another camp, or on itself a while ago (`bestCreepTarget`; ours, no source says how
+   * long the original remembers). Without that, one played once made a unit nobody's threat for
+   * the rest of the match. What the drop does is put it on the BOTTOM rung (`threatTier`), a
    * worker's rung, not out of the world: a camp with nothing else in reach still eats it.
    */
   aggroDropped: boolean;
@@ -14631,6 +14633,7 @@ export class SimWorld {
     const fighting = !!foe && foe.hp > 0 && acq > 0 && !distSkip(u, foe, acq, true) && this.engageable(u, foe, true);
     this.clearGuardPost(u);
     u.order = "attackmove";
+    u.aggroDropped = false; // sent to fight by hand: a threat again, as a direct attack makes it
     this.campStirred.add(u.id); // see campQuiet
     u.targetId = null;
     u.inCombat = false;
@@ -31881,6 +31884,7 @@ export class SimWorld {
   /**
    * The next body a poisoner turns to: the nearest hostile not yet carrying its poison, out of
    * everything in its fight range AND everything FIGHTING ITS CAMP wherever it stands
+      if (idle && t.aggroDropped && this.campQuiet(u)) t.aggroDropped = false; // that was another fight
    * (`fightsCamp`), or null when everyone is. "Any creeps with the passive Envenomed Weapons or
    * Slow Poison will prioritize applying the status onto all hostile units in range before
    * following normal creep aggression regardless of their level" (Wowpedia, Creep); "instead of
