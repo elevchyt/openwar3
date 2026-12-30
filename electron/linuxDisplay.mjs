@@ -39,18 +39,3 @@ export function wantsX11({ platform = process.platform, argv = process.argv, env
   if (argv.some((a) => a.startsWith("--ozone-platform"))) return false; // the player's choice, or ours
   return hasXServer(env.DISPLAY, exists);
 }
-
-/**
- * The program that starts this app again, or null for `app.relaunch` (not an AppImage at all).
- *
- * An AppImage's own runtime runs us out of a folder that goes away with this process (its mount,
- * `.mount_…`, or `appimage_extracted_…` where there is no FUSE), so the FILE the player launched is
- * what to start: `APPIMAGE`. But NixOS's `appimage-run` unpacks the AppImage itself, into a folder
- * that stays, and still sets `APPIMAGE` to the packed file. That file cannot mount itself inside
- * its sandbox ("fusermount: mount failed: Operation not permitted"), so a Wayland launch there
- * closed and never came back. Whatever runs from a folder that stays starts its own executable.
- */
-export function restartProgram({ env = process.env, execPath = process.execPath } = {}) {
-  if (!env.APPIMAGE) return null;
-  return /\/(?:\.mount_|appimage_extracted_)[^/]*\//.test(execPath) ? env.APPIMAGE : execPath;
-}

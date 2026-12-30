@@ -430,6 +430,11 @@ export const SUITES = {
     tests: ["linux-display-test.mjs"],
   },
 
+  // What an AppImage starts when it starts itself or an update again, NixOS included (electron/appImage.mjs).
+  appimagestart: {
+    tests: ["appimage-start-test.mjs"],
+  },
+
   // Alt+F4 in a match is a question, and Exit Program is the answer (electron/windowClose.mjs).
   windowclose: {
     tests: ["window-close-test.mjs"],

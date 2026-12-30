@@ -39,13 +39,6 @@ measured.
 - **An AppImage is started again by hand** (`relaunchWith` in `main.mjs`), never with
   `app.relaunch`: its helper runs from the AppImage's mount, which is gone when the old process
   is, so the game closed and never came back. Test any change here on a BUILT AppImage.
-- **On NixOS it is our own executable that is started** (`restartProgram`). `appimage-run` unpacks
-  the AppImage into `~/.cache/appimage-run/<hash>` and runs it in a bubblewrap sandbox, with
-  `APPIMAGE` still naming the packed file, which cannot mount itself in there. Up to 0.4.83 that
-  file was started all the same, so a Wayland launch printed "starting again on X11" and was gone.
-  To reproduce without NixOS: `--appimage-extract` a build, then run its `AppRun` under
-  `bwrap --dev-bind / / --die-with-parent` with `APPIMAGE` and `APPDIR` set, on an Xvfb with
-  `XDG_SESSION_TYPE=wayland` and `WAYLAND_DISPLAY` set.
 - **What Chromium chose** is the `ozone-platform` switch as the main script finds it: `wayland` or
   `x11`. Electron 18 (the i386 build) says nothing there and uses X11 anyway.
 - **It is left alone** when the command line already names a platform (the player's choice, and
@@ -57,6 +50,26 @@ measured.
 
 This replaced "Confine Mouse", an option that locked the pointer and drew the cursor in the page.
 It trailed the hand by a frame or two and did not solve the player's problem.
+
+## NixOS: `appimage-run`
+
+Read this before touching [`electron/appImage.mjs`](../electron/appImage.mjs).
+
+`appimage-run` unpacks the AppImage into `~/.cache/appimage-run/<hash>` and runs it in a bubblewrap
+sandbox, with `APPIMAGE` still naming the packed file, which cannot mount itself in there. Two
+things started that file all the same, and each closed the game for good:
+
+- **Starting again** (`relaunchWith` in `main.mjs`: the X11 launch above, a video option that needs
+  a restart). Up to 0.4.83 a Wayland launch printed "starting again on X11" and was gone. A copy
+  that runs from a folder that stays now starts its own executable (`restartProgram`).
+- **An update** (`updates.mjs`). electron-updater swaps the file and starts the new one through its
+  `spawnLog`; there it is handed to `appimage-exec.sh`, `appimage-run`'s own script and on the PATH
+  in its sandbox, which unpacks the new version and runs it (`startPacked`).
+
+To reproduce without NixOS: take `appimage-exec.sh` from nixpkgs (`pkgs/build-support/appimage`),
+fill in its two `@…@` placeholders, put it on the PATH and run it on a build under
+`bwrap --dev-bind / / --die-with-parent`, on an Xvfb with `XDG_SESSION_TYPE=wayland` and
+`WAYLAND_DISPLAY` set. For an update, build two versions with a `generic` publish URL on localhost.
 
 ## Why Electron 18
 

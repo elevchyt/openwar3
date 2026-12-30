@@ -13,6 +13,7 @@
 // which is worth knowing the first time a hand-uploaded build appears not to exist.
 
 import electronUpdater from "electron-updater";
+import { startPacked } from "./appImage.mjs";
 
 const { autoUpdater } = electronUpdater;
 
@@ -54,6 +55,12 @@ export function startUpdates({ onChange, log, fakeVersion = null } = {}) {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   if (log) autoUpdater.logger = log;
+  // The Linux updater swaps the AppImage and starts the new file itself, which NixOS's sandbox
+  // cannot run as it is (electron/appImage.mjs). `spawnLog` is the one door it starts it through.
+  if (process.platform === "linux") {
+    const spawnLog = autoUpdater.spawnLog.bind(autoUpdater);
+    autoUpdater.spawnLog = (cmd, args, env, stdio) => spawnLog(...startPacked(cmd, args), env, stdio);
+  }
 
   autoUpdater.on("update-available", (info) => set({ phase: "available", version: info?.version ?? null, error: null }));
   autoUpdater.on("update-not-available", () => set({ phase: "none", version: null, error: null }));

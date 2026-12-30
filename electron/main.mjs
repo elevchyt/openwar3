@@ -36,7 +36,8 @@ import { createMapDataStore } from "./mapDataStore.mjs";
 import { arrangeDataDir } from "./dataDir.mjs";
 import { holdClose } from "./windowClose.mjs";
 import { takeOver } from "./singleInstance.mjs";
-import { X11_ARG, restartProgram, wantsX11 } from "./linuxDisplay.mjs";
+import { X11_ARG, wantsX11 } from "./linuxDisplay.mjs";
+import { restartProgram } from "./appImage.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
 import { wireMapSiteViews } from "./mapSitesView.mjs";
@@ -54,7 +55,7 @@ useSettingsDir(DATA_DIR);
  * Start the app again with `args`; the caller then ends this process. False if it could not be.
  *
  * An AppImage is started by hand, as the file the player launched (`APPIMAGE`, set by its runtime),
- * or as our own executable where something else unpacked it (`restartProgram`, NixOS).
+ * or as our own executable where something else unpacked it (electron/appImage.mjs, NixOS).
  * `app.relaunch` cannot do it: it leaves a helper waiting for this process to end, and that helper
  * runs from the AppImage's own mount, which goes away with this process, so nothing ever started
  * (checked on a built AppImage, Electron 44). The new copy is up before this one is gone, as the
