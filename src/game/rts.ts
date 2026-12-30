@@ -7,6 +7,7 @@ import { FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REV
 import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
 import { flyHeight } from "../sim/missile";
+import { FlyOver } from "../render/flyOver";
 import { footprintRadius, type PlacedFootprint, type Footprint } from "../sim/destructibles";
 import { GOLD_MINE_ID } from "../world/mapUnits";
 import { PlacedIndex, type PlacedRef } from "./placement";
@@ -404,6 +405,8 @@ interface Entry {
   floorFoot?: number;
   floorEpoch?: number;
   liftFromSim?: boolean;
+  /** How much higher this flyer rides for the trees under it (render/flyOver.ts), this frame. */
+  over?: number;
   /** The flyer is held DOWN by a net (Web, or Ensnare on a flyer): the height it returns to,
    *  while the model follows the sim's lowered `flyHeight` (syncEntries). Absent otherwise. */
   netLift?: number;
@@ -6774,8 +6777,15 @@ export class RtsController {
         e.floorEpoch = this.floorEpoch;
       }
       e.swims = this.swimming(e, u);
+      // A flyer rides OVER a wood. The slope is the trees' own; the catching-up is for a tree
+      // felled, grown or netted down out of the way under it, which must not drop it in a frame.
+      if (u.flying || e.over) {
+        const over = u.flying && e.moveHeight > 0 && e.netLift === undefined ? this.flyOver.heightAt(u.x, u.y, this.sim.trees) : 0;
+        e.over = e.over === undefined ? over : over + (e.over - over) * Math.exp(-dt * FLY_OVER_CATCH);
+        if (e.over < 0.5) e.over = 0;
+      }
       if (e.floats || e.swims) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor — and so does a swimmer
-      this.loc[2] += e.moveHeight;
+      this.loc[2] += e.moveHeight + (e.over ?? 0);
       const facing = this.sim.drawnFacing(e.simId);
       setZQuat(this.quat, facing);
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
@@ -10574,7 +10584,7 @@ export class RtsController {
    *  whichever is higher of the ground and the water surface (`makeWaterSampler`). The max
    *  keeps a ship honest in the shallows, where the beach rises above the water plane. */
   private standZ(e: Entry, x: number, y: number): number {
-    const ground = this.groundOrDeck(x, y);
+    const ground = this.groundOrDeck(x, y) + (e.over ?? 0);
     return e.floats || e.swims ? Math.max(ground, this.waterAt(x, y)) : ground;
   }
 
@@ -10607,6 +10617,13 @@ export class RtsController {
   setWalkableSampler(sampler: HeightSampler): void {
     this.walkableAt = sampler;
     this.floorEpoch++; // the decks are (re)built before this is handed over
+  }
+
+  /** What flyers ride over, and how much a given one is riding over now: whatever is drawn at a
+   *  flyer's height without being a child of its model adds it (a bolt's end, a missile's). */
+  readonly flyOver = new FlyOver();
+  overOf(simId: number): number {
+    return this.byId.get(simId)?.over ?? 0;
   }
 
   /** A deck is moving (a Volcano's cone rising or sinking): nobody's kept floor holds this frame. */
@@ -14376,6 +14393,9 @@ export const PlaceInstance = { skipUnchanged: true };
 
 /** The kept floor height (Entry.floorZ). On, unless a live A/B turns it off to sample the floor
  *  under every unit every frame again — it changes what placing a unit costs, never where. */
+/** How fast a flyer closes on the height the trees under it ask for, per second. Ours. */
+const FLY_OVER_CATCH = 5;
+
 export const FloorCache = { enabled: true };
 
 /** How far from drawn ground a unit may stand and still be asked for a status bar

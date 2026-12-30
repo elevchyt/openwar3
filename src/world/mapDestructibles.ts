@@ -55,6 +55,8 @@ export interface MapDestructible {
    *  `GetDestructableOccluderHeight`. 0 on an elevator: blizzard.j's GetElevatorHeight reads the
    *  lift's level back out of this number (`1 + occH / bj_CLIFFHEIGHT`), so it starts at level 1. */
   occH: number;
+  /** `flyH` — "Fly-Over Height" (WESTRING_BEVAL_BFLH): how much higher a flyer rides over it. */
+  flyH: number;
   /** The clip the destructible was last told to play (`SetDestructableAnimation`, a kill, a
    *  restore) — the pattern it was matched by, the SIM time it started at and whether it holds its
    *  last frame. Only an ELEVATOR reads it back: its deck rides a bone those clips carry, and a
@@ -205,6 +207,7 @@ export function destructibleRecord(
     isTree: targType === "tree",
     walkable: row.string("walkable") === "1",
     occH: Number(row.string("occH")) || 0,
+    flyH: Number(row.string("flyH")) || 0,
     targType,
     selectable,
     radius: Number(row.string("radius")) || 0,

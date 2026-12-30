@@ -55,6 +55,7 @@ import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootpri
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { readModelTops, type ModelTops } from "./modelExtents";
 import { WalkableSurfaces, frameAtLift, liftAt, type LiftTrack, type WalkableGeoset } from "./walkableHeight";
+import { TREE_FLY_OVER } from "./flyOver";
 import { FOG_FADE_PER_MS, FogOverlay, type BoundaryMask } from "./fogOverlay";
 import { UberSplatOverlay } from "./uberSplatOverlay";
 import { BUILDING_SHADOW, ShadowOverlay } from "./shadowOverlay";
@@ -1899,6 +1900,9 @@ export class MapViewerScene {
    *  (RtsController.interpolate, updateProjectiles); 2 at CLIENT_HZ, which draws the step it ran. */
   private lerpAlpha = 2;
   /** …a missile's last two step positions, for the same (updateProjectiles). */
+  /** …and how far above its simulated path each is drawn, for the trees its thrower flew over as
+   *  it was loosed (`from`) and its target flies over now (render/flyOver.ts). */
+  private readonly projectileOver = new Map<number, { from: number; now: number }>();
   private projectileLerp = new Map<number, { tick: number; p: [Float32Array, Float32Array, Float32Array] }>();
   /** `simTick` when this match's world began — a replay counts its steps from here
    *  (game/replay.ts), so the stamp is the match's own and not the scene's. */
@@ -2954,6 +2958,7 @@ export class MapViewerScene {
       }
       // Ships ride the water the viewer draws, at the viewer's own tileset offset (read lazily —
       // see makeWaterSampler).
+      this.rts.flyOver.flyHOf = (treeId) => this.destructibleById(this.destOfSimTree.get(treeId) ?? -1)?.flyH ?? TREE_FLY_OVER;
       this.rts.setWaterSampler(makeWaterSampler(terrain, () => map.waterHeightOffset));
       this.rts.setFootprintReader((tex) => this.footprintFor(tex)); // pathTex decode is a VFS read
       this.rts.setSiteCheck(this.siteBlocked); // a script's IssueBuildOrder asks the ground first
@@ -8595,7 +8600,7 @@ export class MapViewerScene {
       groundHeight: (x, y) => rts.floorAt(x, y),
       unitAt: (simId) => {
         const u = rts.simView.units.get(simId);
-        return u ? { x: rts.drawnX(u), y: rts.drawnY(u), flyHeight: rts.simView.getUnitFlyHeight(simId) ?? 0 } : null;
+        return u ? { x: rts.drawnX(u), y: rts.drawnY(u), flyHeight: (rts.simView.getUnitFlyHeight(simId) ?? 0) + rts.overOf(simId) } : null;
       },
       visible: (x, y) => vision.stateAt(x, y) === FogState.Visible,
       project: (x, y, z) => {
@@ -9735,7 +9740,7 @@ export class MapViewerScene {
     const y = (this.loc3[1] = this.rts!.drawnY(u));
     // A flyer wears its art at ITS height, not on the terrain under it — the same
     // ground + flyHeight the lightning overlay anchors a bolt's ends with.
-    this.loc3[2] = this.rts!.floorAt(x, y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + zOff;
+    this.loc3[2] = this.rts!.floorAt(x, y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + this.rts!.overOf(unitId) + zOff;
     return true;
   }
 
@@ -10102,10 +10107,10 @@ export class MapViewerScene {
       return {
         sx,
         sy,
-        sz: rts.floorAt(sx, sy) + b.sz + (src?.flyHeight ?? 0),
+        sz: rts.floorAt(sx, sy) + b.sz + (src ? src.flyHeight + rts.overOf(b.srcId) : 0),
         tx,
         ty,
-        tz: rts.floorAt(tx, ty) + b.tz + (dst?.flyHeight ?? 0),
+        tz: rts.floorAt(tx, ty) + b.tz + (dst ? dst.flyHeight + rts.overOf(b.dstId) : 0),
         visible,
       };
     });
@@ -13898,6 +13903,9 @@ export class MapViewerScene {
       // still created — a missile is the one effect that travels, so it is hidden and shown
       // per frame as it crosses the fog line rather than being dropped at birth.
       if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.floorAt(p.x, p.y) + p.z }); // fire/whoosh/gunshot as it launches
+      const shot = world.projectiles.get(p.id);
+      const from = shot ? this.rts!.overOf(shot.sourceId) : 0;
+      if (shot && (from > 0 || this.rts!.overOf(shot.targetId) > 0)) this.projectileOver.set(p.id, { from, now: from });
       this.projectileLoading.add(p.id);
       void this.loadProjectile(p.id, p.art);
     }
@@ -13933,6 +13941,12 @@ export class MapViewerScene {
       this.loc3[0] = p.x;
       this.loc3[1] = p.y;
       this.loc3[2] = this.rts!.groundHeightAt(p.x, p.y) + p.z; // per-projectile launch→impact height
+      const over = this.projectileOver.get(id);
+      if (over) {
+        const left = t && p.startDist > 1 ? Math.min(1, Math.hypot(t.x - p.x, t.y - p.y) / p.startDist) : 0;
+        over.now = over.from * left + this.rts!.overOf(p.targetId) * (1 - left);
+        this.loc3[2] += over.now;
+      }
       const floor = this.rts!.floorAt(p.x, p.y); // …and never through a deck: a rock coming down on the cone that threw it
       if (floor > this.loc3[2]) this.loc3[2] = floor;
       // The missile is drawn between its last step positions, as the bodies are.
@@ -13998,6 +14012,7 @@ export class MapViewerScene {
   private detachProjectile(id: number): void {
     this.projectileLoading.delete(id);
     this.projectileLerp.delete(id);
+    this.projectileOver.delete(id);
     this.projectileHidden.delete(id);
     this.projectileArt.delete(id);
     const inst = this.projectileInsts.get(id);
@@ -14012,6 +14027,8 @@ export class MapViewerScene {
    *  one-shot effect list). Missiles without a Death clip just detach. */
   private impactProjectile(id: number, x: number, y: number, z: number): void {
     this.projectileLoading.delete(id);
+    z += this.projectileOver.get(id)?.now ?? 0;
+    this.projectileOver.delete(id);
     const wasHidden = this.projectileHidden.delete(id);
     // A hammer's crash is an event parked in its own Death clip (see SOUNDED_BY_MISSILE) — heard
     // whether or not the model has streamed in yet, under the same eyes-on-the-spot rule.
@@ -22022,7 +22039,7 @@ export class MapViewerScene {
           // `SetPlayerColor` can move a slot's colour mid-match, and the Ally Color Mode over
           // it (`unitColor`: you blue, allies teal, enemies red) is this screen's own setting.
           const credit = t.kind === "crit" || t.kind === "deny" ? undefined : CREDIT_TEXT[t.kind];
-          const anchor = textAnchor(t.kind, t.unitId, this.rts!.simView.getUnitFlyHeight(t.unitId) ?? 0);
+          const anchor = textAnchor(t.kind, t.unitId, (this.rts!.simView.getUnitFlyHeight(t.unitId) ?? 0) + this.rts!.overOf(t.unitId));
           this.combatText.spawn({
             // A miss carries no text of its own: the word is the client's (GlobalStrings.fdf
             // `MISS` = "miss"), so a localized install prints its own.
