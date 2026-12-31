@@ -1,8 +1,7 @@
 import { Star, createElement as lucideIcon } from "lucide";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
-import type { FdfFrame } from "./fdf/parser";
-import { adopt, BLURB_SCROLLBAR_FDF, setProp } from "./mapBrowser";
+import { BLURB_SCROLLBAR_FDF } from "./mapBrowser";
 import { CHANGELOG_OVERRIDE } from "../overrides";
 import { setGameTip } from "./gameTip";
 import { REPO_URL, loadedReleases, loadMoreReleases, noteLines, olderReleases } from "../data/releaseNotes";
@@ -18,19 +17,7 @@ import { REPO_URL, loadedReleases, loadMoreReleases, noteLines, olderReleases } 
 
 declare const __OW3_VERSION__: string;
 
-/** The three looks Changelog.fdf holds. A dev build shows another with `?changelog=stone`. */
-const LOOKS = { box: "ChangelogBox", stone: "ChangelogStone", list: "ChangelogList" } as const;
-type Look = keyof typeof LOOKS;
-const DEFAULT_LOOK: Look = "box";
-
-function look(): Look {
-  const asked = import.meta.env.DEV ? new URLSearchParams(location.search).get("changelog") : null;
-  return asked && asked in LOOKS ? (asked as Look) : DEFAULT_LOOK;
-}
-
-const DIALOG_FDF = "UI\\FrameDef\\Glue\\DialogWar3.fdf";
 const STONE_FDF = "UI\\FrameDef\\UI\\EscMenuMainPanel.fdf"; // `EscMenuBackdrop`
-const LIST_FDF = "UI\\FrameDef\\Glue\\ListBoxWar3.fdf";
 
 export async function showChangelog(opts: { container: HTMLElement; vfs: DataSource }): Promise<void> {
   const scrim = document.createElement("div");
@@ -40,8 +27,6 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
   /** Which release is up, in `loadedReleases`. */
   let at = 0;
   let status = "Loading...";
-  /** How many versions the list holds (a refill would throw its scrolling away). */
-  let listed = 0;
   let open = true;
 
   const close = (): void => {
@@ -78,13 +63,6 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
     const older = at + 1 < all.length || (all.length > 0 && olderReleases());
     s.setEnabled("ChangelogOlder", older);
     s.setEnabled("ChangelogNewer", at > 0);
-    const list = s.list("ChangelogVersions");
-    if (list && r) {
-      if (listed !== all.length) list.setItems(all.map((x) => ({ value: x.version, label: x.version === __OW3_VERSION__ ? `${x.version} |cff808080(installed)|r` : x.version })));
-      listed = all.length;
-      list.select(r.version);
-      s.frame("ChangelogVersions")?.querySelector(".fdf-list-row.selected")?.scrollIntoView({ block: "nearest" });
-    }
   };
 
   /** Show the release `n` places back from the newest, reading older ones when it is past them. */
@@ -103,8 +81,6 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
     }
     at = Math.max(0, Math.min(n, loadedReleases().length - 1));
     paint();
-    // The list goes on under its last row: have the next page ready before it is reached.
-    if (screen?.list("ChangelogVersions") && at > loadedReleases().length - 6 && olderReleases()) void loadMoreReleases().then(paint, () => undefined);
   };
 
   const onKey = (e: KeyboardEvent): void => {
@@ -126,26 +102,14 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
   };
   window.addEventListener("keydown", onKey, true);
 
-  const rootFrame = LOOKS[look()];
   try {
     screen = await mountFdfScreen({
       container: scrim,
       vfs: opts.vfs,
-      fdfPath: DIALOG_FDF,
-      includeFdf: [LIST_FDF, BLURB_SCROLLBAR_FDF, STONE_FDF],
-      rootFrame,
+      fdfPath: STONE_FDF,
+      includeFdf: [BLURB_SCROLLBAR_FDF],
+      rootFrame: "ChangelogDialog",
       overrides: [CHANGELOG_OVERRIDE],
-      buildRoot: (lib) => {
-        const root = lib.resolveRoot(rootFrame);
-        if (!root) throw new Error(`Changelog.fdf: no ${rootFrame} frame`);
-        const listBox = rootFrame === LOOKS.list ? lib.resolveRoot("ListBoxWar3") : null;
-        if (listBox) {
-          const list: FdfFrame = { ...listBox, name: "ChangelogVersions" };
-          setProp(list, "SetAllPoints", []);
-          adopt(root, "ChangelogVersionsBox", [list]);
-        }
-        return root;
-      },
       centerRoot: true,
       noShortcutKeys: true,
       textOverrides: { ChangelogStarText: "Star on GitHub", ChangelogCloseText: "Close" },
@@ -158,15 +122,12 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
       },
       onBuild: (s) => {
         screen = s;
-        listed = 0;
         const older = s.frame("ChangelogOlder"), newer = s.frame("ChangelogNewer"), star = s.frame("ChangelogStar");
         if (older) setGameTip(older, "Previous version");
         if (newer) setGameTip(newer, "Next version");
         if (star) setGameTip(star, REPO_URL);
         const caption = s.frame("ChangelogStarText")?.querySelector("span");
         caption?.prepend(lucideIcon(Star, { class: "changelog-star", fill: "currentColor", "aria-hidden": "true" }));
-        const list = s.list("ChangelogVersions");
-        if (list) list.onChange = (id) => void show(loadedReleases().findIndex((r) => r.version === id));
         paint();
       },
     });

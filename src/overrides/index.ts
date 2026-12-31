@@ -544,7 +544,7 @@ export const HOTKEY_EDITOR_OVERRIDE: FdfOverride = {
   source: hotkeyEditorFdf,
 };
 
-/** The changelog (`ui/changelogDialog.ts`): a glue dialog of ours, in three looks. See
+/** The changelog (`ui/changelogDialog.ts`): a glue dialog of ours. See
  *  `ui/Changelog.fdf`. */
 export const CHANGELOG_OVERRIDE: FdfOverride = {
   id: "ow3-changelog",
