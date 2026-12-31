@@ -44,3 +44,10 @@ seam. Nothing of Blizzard's is shipped, and nothing was taken from Reforged's ar
 - `REMAKE` holds the outlines for OUR panels (`src/fallback/art/UI/Console/`), which an install from
   before 1.29 wears and whose pieces stand elsewhere. Redraw a panel there and its path must follow.
 - A race that is none of the four (a whole-game mod's) has no outline, so it keeps its panels.
+- **A mod's console may end by itself.** Kenshin Classic+ and Vision Mod fill a thirteenth of their
+  `UITile05`/`06` (the end piece) and leave the rest empty, so the option had no panels to show and our
+  outline trimmed art that was already finished. `isEndPiece` reads that off the picture. Then the mod's
+  piece is always drawn, uncut, and the option shows the GAME's own panels behind it (`GAME_FOLDER` in
+  `vfs/mods.ts`: a file as it is with no mod over it).
+- **The six-slot cover** (`UITile-InventoryCover`) reaches across the info panel's right half. The game's
+  picture is see-through there and a mod's need not be, so the info panel's widgets are drawn after it.

@@ -2790,12 +2790,13 @@ export class GameHud {
       for (const [btn] of this.minimapButtonZones) console_.append(btn);
     }
     if (skinned) console_.append(this.selHpText, this.selMpText);
-    // The crest that replaces the six slots when the selection carries nothing. LAST, so it
-    // paints over them; only the console art's own version of this corner is under it.
+    // The crest that replaces the six slots when the selection carries nothing: over them, and UNDER
+    // the info panel, which it reaches across. The game's own is see-through there; a mod's need not
+    // be (Kenshin Classic+'s is a solid tile, and it cut the training bar and the queue in half).
     this.invCover = document.createElement("div");
     this.invCover.className = "hud-inventory-cover";
     this.invCover.hidden = true;
-    if (skinned) console_.append(this.invCover);
+    if (skinned) console_.append(this.invCover, infoText);
     if (skinned) {
       // The plaque's word. The art leaves the plaque blank and the engine letters it, so it is
       // ours to draw — and it goes with the six pockets: under the crest there is no plaque.

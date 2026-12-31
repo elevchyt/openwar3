@@ -86,6 +86,9 @@ export function modGamePath(path: string): string | null {
   return root ? normalizeMpqPath(root.slice(root.indexOf(":") + 1)) : null;
 }
 
+/** `_game\\<path>`: that file as it is with no mod over it, for what a mod's own cannot be used for. */
+export const GAME_FOLDER = "_game\\";
+
 export class ModsDataSource implements DataSource {
   /** Lower-cased game path → who has it, highest priority first. */
   private readonly hits = new Map<string, Hit[]>();
@@ -285,10 +288,12 @@ export class ModsDataSource implements DataSource {
   }
 
   exists(path: string): boolean {
+    if (path.startsWith(GAME_FOLDER)) return this.base.exists(path.slice(GAME_FOLDER.length));
     return this.base.exists(path) || this.find(path).length > 0 || path.startsWith(SKIN_FOLDER);
   }
 
   async read(path: string): Promise<Uint8Array> {
+    if (path.startsWith(GAME_FOLDER)) return this.base.read(path.slice(GAME_FOLDER.length));
     const made = path.startsWith(SKIN_FOLDER) ? this.skin(path) : this.table(path);
     if (made) return made;
     for (const h of this.find(path)) {
@@ -299,6 +304,7 @@ export class ModsDataSource implements DataSource {
   }
 
   rawBytes(path: string): Uint8Array | null {
+    if (path.startsWith(GAME_FOLDER)) return this.base.rawBytes(path.slice(GAME_FOLDER.length));
     const made = path.startsWith(SKIN_FOLDER) ? this.skin(path) : this.table(path);
     if (made) return made;
     for (const h of this.find(path)) {

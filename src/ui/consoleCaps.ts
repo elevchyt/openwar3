@@ -87,6 +87,21 @@ const REMAKE: Record<CapRace, Record<CapSide, string>> = {
   },
 };
 
+/**
+ * Is this panel an END PIECE already? A mod may draw its console to stop at its own ends (Kenshin
+ * Classic+, Vision Mod: a sixteenth of the picture, the rest empty), so "HUD Sidepanels" had nothing
+ * to show, and nothing to cut. `alpha` is the bottom band's, row by row, `width` wide.
+ */
+export function isEndPiece(alpha: Uint8Array | Uint8ClampedArray, width: number, side: CapSide): boolean {
+  let seen = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    const x = i % width;
+    // The half away from the console.
+    if (alpha[i] > 16 && (side === "left" ? x < width / 2 : x >= width / 2)) seen++;
+  }
+  return seen < alpha.length / 2 / 50;
+}
+
 /** The rim's shade: how wide each stroke along the cut edge is, in texels, and how dark. Several
  *  thin ones over each other are a soft falloff; the narrowest is the dark line every piece of the
  *  console's own art is outlined with. Ours, matched by eye to the edges beside it. */

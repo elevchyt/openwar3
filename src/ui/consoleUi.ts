@@ -46,8 +46,12 @@ import { isTopBarPiece, RESOURCE_KINDS, stockRect, type ResourceReadouts } from 
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { decodeGameText } from "../vfs/gameText";
 import { blpToCanvas } from "../render/blputil";
-import { CAP_WIDTH, capRace, cutCap, type CapSide } from "./consoleCaps";
+import { BAND_ROW, CAP_WIDTH, PANEL_TEXELS, capRace, cutCap, isEndPiece, type CapSide } from "./consoleCaps";
+import { GAME_FOLDER } from "../vfs/mods";
 import { HUD_SCALE_MIN, hudScale, hudSidePanels, onHudLayoutChange } from "./hudLayout";
+
+/** The game's own side panels, laid behind a mod's console that has none (`rootFrame`). */
+const GAME_WALL = "OW3GameSidePanel";
 
 const CONSOLE_FDF = "UI\\FrameDef\\UI\\ConsoleUI.fdf";
 const UPPER_BAR_FDF = "UI\\FrameDef\\UI\\UpperButtonBar.fdf";
@@ -631,10 +635,13 @@ export class ConsoleUi {
     // the race's `UITile05`/`06`, which such an install lacks and vfs/derivedArt.ts makes from
     // its `UITile04` — named by PATH, since its war3skins.txt has no key for them either.
     const edge = this.sideTile();
+    // Under a mod whose console ends by itself (`isEndPiece`) the wall is the game's own, behind the
+    // mod's end pieces: they are what the option leaves, and the wall is what it adds.
+    const wall = edge && this.modEnds ? GAME_FOLDER + edge : edge;
     const side = (file: string, h: number, v0: number, v1: number, point: string, dx: number): void => {
         children.push({
           type: "TEXTURE",
-          name: "",
+          name: file.startsWith(GAME_FOLDER) ? GAME_WALL : "",
           inherits: null,
           withChildren: false,
           props: [
@@ -661,16 +668,19 @@ export class ConsoleUi {
     // meet as more of the same wall. The bottom band can be drawn SMALLER ("HUD Scale",
     // `placeBottom`), and then its panels have that much more to fill: as many as the smallest
     // console needs on this stage.
-    if (edge) {
-      for (let k = 2; k <= 4; k++) {
-        side(`${edge}5`, 0.032, 0, 0.125, "TOPLEFT", -0.256 * k);
-        side(`${edge}6`, 0.032, 0, 0.125, "TOPRIGHT", 0.256 * k);
+    if (wall) {
+      const first = wall === edge ? 2 : 1;
+      const at = children.length;
+      for (let k = first; k <= 4; k++) {
+        side(`${wall}5`, 0.032, 0, 0.125, "TOPLEFT", -0.256 * k);
+        side(`${wall}6`, 0.032, 0, 0.125, "TOPRIGHT", 0.256 * k);
       }
       const reach = (UI_HEIGHT * stageAspect()) / 2 / (HUD_SCALE_MIN / 100) - UI_WIDTH / 2;
-      for (let k = 2; k <= Math.max(4, Math.ceil(reach / 0.256)); k++) {
-        side(`${edge}5`, 0.176, 0.3125, 1, "BOTTOMLEFT", -0.256 * k);
-        side(`${edge}6`, 0.176, 0.3125, 1, "BOTTOMRIGHT", 0.256 * k);
+      for (let k = first; k <= Math.max(4, Math.ceil(reach / 0.256)); k++) {
+        side(`${wall}5`, 0.176, 0.3125, 1, "BOTTOMLEFT", -0.256 * k);
+        side(`${wall}6`, 0.176, 0.3125, 1, "BOTTOMRIGHT", 0.256 * k);
       }
+      if (first === 1) children.unshift(...children.splice(at)); // behind the mod's
     }
 
     const bar = (name: string, point: "TOPLEFT" | "TOPRIGHT", dx: number, dy: number): void => {
@@ -765,18 +775,37 @@ export class ConsoleUi {
   }
   private capArt: Partial<Record<CapSide, string>> | null = null;
 
+  /** A mod's console that ends by itself, over a game whose own panels can stand behind it. */
+  private get modEnds(): boolean {
+    return (this.modEndsFound ??= ((): boolean => {
+      const edge = this.sideTile();
+      if (!edge || !this.vfs.exists(`${GAME_FOLDER}${edge}5.blp`)) return false;
+      const canvas = this.sidePanel(edge, 5);
+      const g = canvas?.getContext("2d");
+      if (!canvas || !g) return false;
+      const top = Math.round((canvas.height * BAND_ROW) / PANEL_TEXELS);
+      const px = g.getImageData(0, top, canvas.width, canvas.height - top).data;
+      return isEndPiece(px.filter((_, i) => i % 4 === 3), canvas.width, "left");
+    })());
+  }
+  private modEndsFound: boolean | null = null;
+
+  private sidePanel(edge: string, n: 5 | 6): HTMLCanvasElement | null {
+    const bytes = this.vfs.rawBytes(`${edge}${n}.blp`);
+    return bytes ? blpToCanvas(bytes, { reviveDeadAlpha: true }) : null;
+  }
+
   private cutCaps(): Partial<Record<CapSide, string>> {
     const out: Partial<Record<CapSide, string>> = {};
     const edge = this.sideTile();
     const race = edge ? capRace(edge) : null;
-    if (!edge || !race) return out;
+    if (!edge || !race || this.modEnds) return out;
     // Whether the panels are the game's or the ones we drew for an install from before 1.29, told
     // by what `rootFrame` tells it by: such an install's console names no fifth tile.
     const fdf = this.vfs.rawBytes(CONSOLE_FDF);
     const remake = !!fdf && !decodeGameText(fdf).includes("ConsoleTexture05");
     for (const [side, n] of [["left", 5], ["right", 6]] as const) {
-      const bytes = this.vfs.rawBytes(`${edge}${n}.blp`);
-      const panel = bytes ? blpToCanvas(bytes, { reviveDeadAlpha: true }) : null;
+      const panel = this.sidePanel(edge, n);
       if (panel) out[side] = cutCap(panel, race, side, remake).toDataURL();
     }
     return out;
@@ -823,7 +852,7 @@ export class ConsoleUi {
       const cap = el.classList.contains("console-cap");
       const panel = !cap && (r.left + r.w <= 0.5 || r.left >= W - 0.5);
       if (cap) el.style.display = panels ? "none" : "";
-      else if (panel) el.style.display = panels || !capped ? "" : "none";
+      else if (panel) el.style.display = panels || !(this.modEnds ? el.dataset.frame === GAME_WALL : capped) ? "" : "none";
     }
     if (screen === this.screen) this.applyScriptHides(); // measured, and what was away is back
   }
