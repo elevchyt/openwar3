@@ -39,6 +39,7 @@ import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } fr
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
+import { isStockChord, rekeyed } from "../data/generalBinds";
 import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { cooldownSweep } from "./cooldownSweep";
 import { hudScale, onHudLayoutChange } from "./hudLayout";
@@ -467,6 +468,8 @@ export interface HudDriver {
   cycleFocus(reverse: boolean): void;
   /** Select + centre on the next idle worker (idle-worker badge / F8 / ~). */
   cycleIdleWorker(): void;
+  /** Select the next of the player's town centers and look at it (Backspace, UI\\HelpStrings.txt). */
+  cycleTownHall(): void;
   /** How many local workers are currently idle (badge count). */
   idleWorkerCount(): number;
   /** Icon (BLP path) of the local player's worker, for the idle-worker button. */
@@ -2388,6 +2391,12 @@ export class GameHud {
       this.refreshSelectionNow();
       return;
     }
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      this.driver.cycleTownHall();
+      this.refreshSelectionNow();
+      return;
+    }
     // WATCHING A REPLAY: the game's own replay keys, as `REPLAY_TOOLTIP_*` name them — Pause
     // pauses, "+" and "-" step the speed (ui/replayPanel.ts). A watcher has no army for "-".
     const replay = this.driver.replayControls();
@@ -2414,9 +2423,9 @@ export class GameHud {
       this.refreshSelectionNow();
       return;
     }
-    // Hero hotkeys F1/F2/F3: select the hero (double-tap centres the camera, and holding
+    // Hero hotkeys F1-F5 (UI\HelpStrings.txt "F1 - F5"): select the hero (double-tap centres the camera, and holding
     // that second tap down keeps the camera on him as he moves).
-    if (e.key === "F1" || e.key === "F2" || e.key === "F3") {
+    if (/^F[1-5]$/.test(e.key)) {
       e.preventDefault();
       // SHIFT adds the hero to what is already selected — a shift-click on its body, made from
       // the keyboard. It moves no camera and starts no double-tap.
@@ -2470,7 +2479,8 @@ export class GameHud {
     // can move the key, and `preventDefault` because Ctrl+C is the browser's own copy. Read
     // here, above the command card's letters, so a card with a "C" on it (Cripple, Coil,
     // Cyclone) cannot eat it — the same precedence Alt-A takes below.
-    if ((e.ctrlKey || e.metaKey) && e.code === "KeyC") {
+    // Alt+C is the same key's other half (UI\MiscUI.txt [Hotkeys] UnitCenter, "Ctrl-C and Alt-C").
+    if ((e.ctrlKey || e.metaKey || e.altKey) && e.code === "KeyC") {
       e.preventDefault();
       this.driver.toggleCameraLock();
       return;
@@ -2503,6 +2513,8 @@ export class GameHud {
       else if (this.driver.creepButtonEnabled()) this.toggleMinimapCreeps();
       return;
     }
+    // The rest of that file's chords (Alt-S, Ctrl-M…) are the scene's, `menuKey`.
+    if (isStockChord(e)) return;
     // GRID hotkeys (Options → Gameplay → "Hotkeys:", issue #142): the key is the button's PLACE
     // on the card rather than a letter the data gave it, so it is matched on the slot index and
     // read off `e.code` — QWER is the card's top row whatever the layout prints on those four
@@ -3658,7 +3670,7 @@ export class GameHud {
     btn.addEventListener("pointerup", refresh);
     btn.onpointerenter = () => {
       const [key, title, body] = opts.tooltip;
-      const t = this.driver.uiString(key, title);
+      const t = rekeyed(this.driver.uiString(key, title));
       const b = this.driver.uiString(`${key}_UBER`, body);
       this.setTooltip(`<div class="hud-tooltip-title">${wc3ToHtml(t)}</div><div class="hud-tooltip-desc">${wc3ToHtml(b)}</div>`);
     };
@@ -4387,7 +4399,8 @@ export class GameHud {
     const nameFmt = gridHotkeys()
       ? `%s (|cfffed312${gridInventoryKey(i)}|r)`
       : this.driver.uiString("ITEM_NAME_HOTKEY", "%s (|cfffed312NumPad %u|r)");
-    const title = wc3ToHtml(nameFmt.replace("%s", s.name).replace("%u", String(INVENTORY_NUMPAD[i])));
+    // The key first: the player's own where they gave the pocket one (data/generalBinds.ts).
+    const title = wc3ToHtml(rekeyed(nameFmt.replace("%u", String(INVENTORY_NUMPAD[i]))).replace("%s", () => s.name));
     const desc = s.desc ? `<div class="hud-tooltip-desc">${wc3ToHtml(s.desc)}</div>` : "";
     const useText = this.driver.uiString("ITEM_USE_TOOLTIP", "|CFFFED312Left-Click to Use|R");
     const use = s.usable ? `<div class="hud-tooltip-desc">${wc3ToHtml(useText)}</div>` : "";

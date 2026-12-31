@@ -792,7 +792,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `cmdSection`'s call sites. The Custom rung has an EDITOR (issue #156, the icon button beside the
   pulldown): its cards are READ out of the tables (`data/hotkeyCatalog.ts`), it edits the player's
   file IN PLACE and takes a value set back to the game's own out of it (`data/customKeysDoc.ts` —
-  never regenerate the file), tooltips are not editable and re-gild themselves, and Save goes back
+  never regenerate the file); its General tab's keys (heroes, camera, pockets, panels, what Shift/Ctrl/Alt
+  do) are ours (`data/generalBinds.ts`), and `ui/generalKeyInput.ts` rewrites a press of one into the
+  game's own key before any handler, so a handler only ever knows the stock key. Tooltips are not editable and re-gild themselves, and Save goes back
   through the install door's own writer (`PickedInstall.saveCustomKeys`). An AUTOCAST button's left
   click and key always CAST (only a stance, `isStance`, toggles on them); the switch is the right
   click alone, as in the original (a double tap of the hotkey was tried and taken back out).

@@ -303,9 +303,14 @@ body.in-game {
 .hk-cap-edit.capturing { box-shadow: 0 0 0 2px #fcd312; }
 .hk-join { color: #8c8c8c; margin: 0 0.2em; font-size: 0.85em; }
 .hk-rows { display: flex; flex-direction: column; gap: 0.3em; }
-.hk-row { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 0.6em; }
+.hk-row { display: grid; grid-template-columns: 10.5em 1fr; align-items: center; gap: 0.6em; }
 .hk-row-keys { text-align: right; white-space: nowrap; overflow: hidden; }
 .hk-row-text { min-width: 0; }
+.hk-row-keys > .hk-cap + .hk-cap { margin-left: 0.25em; }
+/* Ten group keys, five heroes: the caps under what they do. */
+.hk-row.wide { grid-template-columns: 1fr; gap: 0.35em; margin: 0.35em 0; }
+.hk-row.wide > .hk-row-text { order: -1; }
+.hk-row.wide > .hk-row-keys { text-align: left; }
 .hk-row.editable .hk-row-text { display: flex; align-items: center; gap: 0.4em; }
 .hk-row-icon {
   flex: 0 0 auto;

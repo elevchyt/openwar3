@@ -6,12 +6,18 @@
 // grouped and EDITABLE, rather than found again on every unit.
 //
 // Everything else a player presses without a card (heroes, control groups, the camera, the
-// pockets, the menus) is fixed in 1.30.4: no field in any file rebinds it. So it is shown here
-// read-only, in the game's own words, from the page the in-game Help panel shows:
+// pockets, the menus) is fixed in 1.30.4: no field in any file rebinds it. OpenWar3 lets the player
+// move those too, in a store of its own (data/generalBinds.ts), and lists them here in the game's own
+// words, from the page the in-game Help panel shows:
 //
 //   UI\HelpStrings.txt: one page of markup, a gilded key (`|Cfffed312F8 / ~|r`) followed by a
 //   "- what it does" line and maybe some `|Cffa1acff--` sub-bullets. It is split into entries
-//   here, and each entry is sorted into a group by its key.
+//   here, each entry is sorted into a group by its key, and its key into the CAPS that are edited
+//   (`HELP_CAPS`). A localized page names its keys in its own language, so an action no line was
+//   found for is listed under our own words (`GeneralBind.label`): none is ever out of reach.
+//
+// Two of the page's keys are the system's and not listed: Alt+F4 closes the window before a page
+// hears of it, and Print Scrn takes the picture.
 //
 // Three groups have keys the page does not list. Their words come from where the game prints
 // them instead: the minimap column's tooltips (GlobalStrings.fdf `MINIMAP*TOOLTIP`, each with its
@@ -20,6 +26,7 @@
 // (issue #131) and a double tap of an autocast ability's own hotkey.
 
 import type { CatalogButton } from "./hotkeyCatalog";
+import { GENERAL_BINDS, POCKET_DIGITS, type GeneralBind } from "./generalBinds";
 
 export type GeneralGroup = "orders" | "selection" | "groups" | "camera" | "inventory" | "interface";
 
@@ -34,7 +41,10 @@ export const GENERAL_GROUP_LABEL: Record<GeneralGroup, string> = {
   interface: "Interface",
 };
 
-/** One key on the General tab: fixed (`keys` + `text`) or editable (`button`, a `[Cmd*]`). */
+/** One piece of a row's key: a cap that is edited (a `GENERAL_BINDS` id), or words between two. */
+export type CapPart = { bind: string } | { word: string };
+
+/** One row of the General tab: a `[Cmd*]` button of the file's, or the caps of our own bindings. */
 export interface GeneralKey {
   group: GeneralGroup;
   /** The key as the game prints it ("F8 / ~", "Ctrl + <#>"). Empty for an editable one, whose
@@ -44,6 +54,7 @@ export interface GeneralKey {
   text: string;
   /** What follows the key on its line ("(when held issuing a command)"). */
   note?: string;
+  caps?: CapPart[];
   /** For a `[Cmd*]`: the button the editor edits. */
   button?: CatalogButton;
 }
@@ -108,6 +119,37 @@ const PLACE: { test: RegExp; group: GeneralGroup }[] = [
   { test: /Enter/i, group: "interface" },
 ];
 
+const cap = (id: string): CapPart => ({ bind: id });
+const word = (w: string): CapPart => ({ word: w });
+const OR = word("/"), AND = word("+");
+
+/** The Help page's key, as the caps it is made of. */
+const HELP_CAPS: Record<string, CapPart[]> = {
+  "Esc": [cap("cancel")], "Tab": [cap("tab")], "Alt": [cap("bars")], "Ctrl": [cap("subgroup")],
+  "F9": [cap("quests")], "F10": [cap("menu")], "F11": [cap("allies")], "F12": [cap("log")], "F6": [cap("quickSave")],
+  "Alt - Q": [cap("endGame")], "Alt - O": [cap("options")], "Alt - S": [cap("save")], "Alt - L": [cap("load")], "Alt - H": [cap("help")],
+  "Ctrl - M": [cap("music")], "Ctrl - S": [cap("sfx")],
+  "Enter": [cap("chat")], "Shift + Enter": [cap("chatAll")], "Ctrl + Enter": [cap("chatAllies")],
+  "Arrow Keys": [cap("up"), cap("down"), cap("left"), cap("right")],
+  "Ctrl + <#>": [cap("assign"), AND, word("group key")], "Shift + <#>": [cap("append"), AND, word("group key")],
+  "<#>": [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => cap(`group${n}`)),
+  "F1 - F5": [1, 2, 3, 4, 5].map((n) => cap(`hero${n}`)),
+  "F8 / ~": [cap("idle"), OR, cap("idle2")], "Backspace": [cap("hall")], "Spacebar": [cap("alert")],
+  "Ctrl - C / Alt - C": [cap("centre"), OR, cap("centre2")],
+  "Shift + Select Unit": [cap("add"), AND, word("Click")], "Ctrl + Select Unit / Double-Click Unit": [cap("type"), AND, word("Click")],
+  "Middle Mouse Button": [cap("pan")],
+  "Mouse Wheel Up / Page Up": [word("Wheel Up"), OR, cap("zoomIn")], "Mouse Wheel Down / Page Down": [word("Wheel Down"), OR, cap("zoomOut")],
+  "Insert": [cap("turnLeft")], "Delete": [cap("turnRight")],
+};
+
+/** What a row says here, where the page's own line is not what this engine does with the key. */
+const HELP_TEXT: Record<string, string> = {
+  // The page: "Override formation movement during an action." Ours always walks as a body; Alt is the
+  // other thing the game does with it.
+  "Alt": "Show or hide every status bar while it is held.",
+  "Ctrl + Select Unit / Double-Click Unit": "Select all units of that type in the game view. A double click does the same.",
+};
+
 /** Split `UI\HelpStrings.txt` into its key entries. Mouse buttons other than the middle one are
  *  left out: they are the whole game rather than a key, and their sub-bullets run to a page. */
 export function parseHelpKeys(lines: readonly string[]): GeneralKey[] {
@@ -134,14 +176,16 @@ export function parseHelpKeys(lines: readonly string[]): GeneralKey[] {
     }
     if (current && /^-\s/.test(line) && !current.text) current.text = line.replace(/^-\s*/, "").trim();
   }
-  return out.filter((e) => e.text);
+  return out.filter((e) => e.text && HELP_CAPS[e.keys]).map((e) => ({
+    ...e, caps: HELP_CAPS[e.keys], text: HELP_TEXT[e.keys] ?? e.text, ...(HELP_TEXT[e.keys] ? { note: undefined } : {}),
+  }));
 }
 
 /** "Toggle Minimap Terrain (|Cfffed312Alt-T|R)" → the minimap column's key and what it does. */
-function tooltipKey(tip: string, group: GeneralGroup): GeneralKey | null {
+function tooltipKey(tip: string, group: GeneralGroup, id: string): GeneralKey | null {
   const m = /^(.*?)\s*\(\|C[0-9a-f]{8}(.*?)\|R\)\s*$/i.exec(tip);
   if (!m) return null;
-  return { group, keys: m[2].replace(/-/, " - "), text: m[1] };
+  return { group, keys: m[2].replace(/-/, " - "), text: m[1], caps: [cap(id)] };
 }
 
 export interface GeneralSources {
@@ -154,23 +198,34 @@ export interface GeneralSources {
   others: CatalogButton[];
 }
 
+/** The group of an action no line of the game's words was found for. */
+function groupOf(b: GeneralBind): GeneralGroup {
+  if (b.context) return b.context === "select" ? "selection" : b.context;
+  if (/^group/.test(b.id)) return "groups";
+  if (/^(tab|hero\d|idle2?|hall|army)$/.test(b.id)) return "selection";
+  if (/^(up|down|left|right|pan|zoom|turn|alert|centre)/.test(b.id)) return "camera";
+  return b.id === "cancel" ? "orders" : /^pocket/.test(b.id) ? "inventory" : "interface";
+}
+
 export function generalKeys(src: GeneralSources): GeneralKey[] {
   const out: GeneralKey[] = [];
   for (const b of [...src.orders, ...src.others]) out.push({ group: "orders", keys: "", text: b.name, button: b });
   out.push(...parseHelpKeys(src.help));
   // The Help page names Alt and Ctrl held over an order but not Shift, which the game teaches in
   // a loading-screen tip instead (Tip53, quoted at RESERVED_KEYS).
-  out.push({ group: "orders", keys: "Shift", note: "(when held issuing a command)", text: "Queue the order after the unit's current ones." });
+  out.push({ group: "orders", keys: "Shift", caps: [cap("queue")], note: "(when held issuing a command)", text: "Queue the order after the unit's current ones." });
   // Ours (issue #131): "-" is a control group the game keeps for you — every unit that fights.
-  out.push({ group: "selection", keys: "-", text: "Select your whole army. Two rapid presses center view on it." });
+  out.push({ group: "selection", keys: "-", caps: [cap("army")], text: "Select your whole army. Two rapid presses center view on it." });
   // Tip50: "The top two item slots correspond to 7 and 8; the middle two slots, to 4 and 5; and
   // the bottom two slots, to 1 and 2." — with Num Lock on.
-  const POCKET = ["top left", "top right", "middle left", "middle right", "bottom left", "bottom right"];
-  [7, 8, 4, 5, 1, 2].forEach((n, i) =>
-    out.push({ group: "inventory", keys: `Num ${n}`, text: `Use the item in the ${POCKET[i]} slot.` }));
-  for (const key of ["MINIMAPSIGNALTOOLTIP", "MINIMAPTERRAINTOOLTIP", "MINIMAPALLYCOLORTOOLTIP", "MINIMAPCREEPCOLORTOOLTIP"]) {
-    const k = tooltipKey(src.str(key), "interface");
+  GENERAL_BINDS.filter((b) => b.id.startsWith("pocket")).forEach((b, i) =>
+    out.push({ group: "inventory", keys: `Num ${POCKET_DIGITS[i]}`, caps: [cap(b.id)], text: `${b.label}.` }));
+  const column = [["SIGNAL", "signal"], ["TERRAIN", "terrain"], ["ALLYCOLOR", "colors"], ["CREEPCOLOR", "camps"]] as const;
+  for (const [key, id] of column) {
+    const k = tooltipKey(src.str(`MINIMAP${key}TOOLTIP`), "interface", id);
     if (k) out.push(k);
   }
+  const listed = new Set(out.flatMap((k) => (k.caps ?? []).map((c) => ("bind" in c ? c.bind : ""))));
+  for (const b of GENERAL_BINDS) if (!listed.has(b.id)) out.push({ group: groupOf(b), keys: b.stock, caps: [cap(b.id)], text: `${b.label}.` });
   return out;
 }

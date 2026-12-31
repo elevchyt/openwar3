@@ -4223,6 +4223,26 @@ export class RtsController {
     return true;
   }
 
+  /** Select the NEXT of the local player's town centers (UI\HelpStrings.txt: Backspace, "Cycle
+   *  through town center buildings"), standing or still going up. */
+  cycleTownHall(): boolean {
+    this.selectionAction();
+    const halls = this.entries
+      .map((e) => this.sim.units.get(e.simId))
+      .filter((u): u is SimUnit => !!u && u.owner === this.localPlayer && u.hp > 0 && !!this.registry.get(u.typeId)?.classification.includes("townhall"))
+      .map((u) => u.id)
+      .sort((a, b) => a - b);
+    if (!halls.length) return false;
+    const id = halls[(halls.findIndex((h) => this.selected.has(h)) + 1) % halls.length];
+    this.selected.clear();
+    this.selected.add(id);
+    this.selectedMine = null;
+    this.selectedItem = null;
+    this.refocus();
+    this.announceSelection();
+    return true;
+  }
+
   // --- select all army ("-") -------------------------------------------------
 
   /**

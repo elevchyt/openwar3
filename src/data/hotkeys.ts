@@ -61,8 +61,16 @@ let printed = true;
  *  `applyHealthBarOptions` (render/worldOverlays.ts) has, and called from the same two places. */
 export function applyHotkeyOptions(opts: Options): void {
   const v = opts.hotkeys;
+  const was = mode;
   mode = v === "grid" || v === "custom" ? v : "legacy";
   printed = opts.showHotkeys !== false;
+  if (mode !== was) for (const fn of modeListeners) fn();
+}
+
+const modeListeners: Array<() => void> = [];
+/** Hear the row move from one scheme to another. */
+export function onHotkeyModeChange(fn: () => void): void {
+  modeListeners.push(fn);
 }
 
 /** True while the command card prints each button's key in its top-left corner. */

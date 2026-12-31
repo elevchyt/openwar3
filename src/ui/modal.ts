@@ -37,7 +37,7 @@ export const glueModalOpen = (): boolean => (glueScrims?.length ?? 0) > 0;
  * does not un-gate the screen at the bottom.
  */
 export function modalOver(el: Element): boolean {
-  for (const scrim of document.querySelectorAll(SCRIMS)) {
+  for (const scrim of Array.from(document.querySelectorAll(SCRIMS))) {
     if (!scrim.contains(el)) return true;
   }
   return false;

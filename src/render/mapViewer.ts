@@ -131,7 +131,8 @@ import { commandSource, cursorPermille, selectionSource, watchInputSource } from
 import { hotkeyMode } from "../data/hotkeys";
 import { replaySink, type ReplaySink } from "../game/replaySink";
 import { ReplayUploader, installId } from "../game/replayUpload";
-import { autosaveReplay } from "../data/options";
+import { applyAudioOptions, autosaveReplay, loadOptions, saveOptions } from "../data/options";
+import { setGeneralKeyHost } from "../ui/generalKeyInput";
 
 /** What an anonymous install id looks like (game/replayUpload.ts `installId`: a random UUID, or
  *  "unknown" without localStorage — which says nothing and is not written onto a seat). */
@@ -1572,6 +1573,7 @@ export class MapViewerScene {
   }));
   private keys = new Set<string>();
   private dragging = false;
+  private panKey = false; // …or the KEY the player gave it (data/generalBinds.ts) is
   private midPanning = false; // middle-mouse (button 1) held → drag-pan the camera (WC3)
   /** A phone's every-other-frame fog fade and 15 Hz medallion (render/mobilePerf.ts): the time
    *  saved up for the next one, and the frame count that picks it. */
@@ -15294,6 +15296,7 @@ export class MapViewerScene {
           }
         }
       },
+      cycleTownHall: () => { if (this.rts?.cycleTownHall()) this.jumpToSelection(); },
       idleWorkerCount: () => this.rts?.idleWorkerCount() ?? 0,
       workerIcon: () => this.workerIcon(),
       selectAllArmy: (jump) => {
@@ -24593,8 +24596,67 @@ export class MapViewerScene {
     if (alpha <= 0) this.cinematicSkip = null;
   }
 
+  /** One notch = one rung of the ladder, read off the zoom the player is HEADED for (not the eased
+   *  distance mid-flight), so notching fast still advances one stop per notch. */
+  private zoomNotch(dir: number): void {
+    if (!dir || !this.userControl) return; // a cinematic owns the zoom too (7.24)
+    const step = clamp(Math.round(MapViewerScene.zoomStopOf(this.playerDistance)) - dir, 0, zoomSteps());
+    this.setZoomStop(step); // …and this is the zoom a cinematic gives back
+  }
+
+  /** The keys `UI\MiscUI.txt` [Hotkeys] gives the menu's panels (Alt-Q, -O, -S, -L, -H), the music
+   *  and the sounds (Ctrl-M, Ctrl-S), and F6, the Quick Save. True when the press was one of them. */
+  private menuKey(e: KeyboardEvent): boolean {
+    const alt = e.altKey && !e.ctrlKey && !e.metaKey, ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+    const panel = alt ? ({ KeyQ: "endgame", KeyO: "options", KeyS: "save", KeyL: "load", KeyH: "help" } as const)[e.code] : undefined;
+    if (panel) {
+      e.preventDefault();
+      if (glueModalOpen() || this.modalUp || this.deadPanels().has("menu")) return true;
+      if (this.gameMenu?.openAt(panel)) {
+        playFdfClick();
+        this.syncPanelPause();
+      }
+      return true;
+    }
+    const sound = ctrl ? ({ KeyM: "musicEnabled", KeyS: "soundEnabled" } as const)[e.code] : undefined;
+    if (sound) {
+      e.preventDefault();
+      const opts = loadOptions();
+      opts[sound] = opts[sound] !== true;
+      saveOptions(opts);
+      if (this.sounds) applyAudioOptions(this.sounds, opts);
+      this.hud?.showMessage(`${sound === "musicEnabled" ? "Music" : "Sound effects"} ${opts[sound] ? "on" : "off"}.`, -1);
+      return true;
+    }
+    if (e.key === "F6") {
+      e.preventDefault();
+      this.quickSave();
+      return true;
+    }
+    return false;
+  }
+
+  /** F6: the match under one name, over the last one (`UI\MiscUI.txt` QuickSaveFile=QuickSave). */
+  private quickSave(): void {
+    if (!this.onSaveGame || this.modalUp || this.quickSaving) return;
+    const why = this.saveRefusal();
+    if (why) return void this.hud?.showError(why);
+    this.quickSaving = true;
+    void this.onSaveGame("QuickSave").then(
+      () => this.hud?.showMessage("Game saved.", -1),
+      (err: Error) => this.hud?.showError(err.message),
+    ).finally(() => { this.quickSaving = false; });
+  }
+  private quickSaving = false;
+
   private attachControls(): void {
     const c = this.canvas;
+    setGeneralKeyHost({
+      aiming: () => !!this.placement || !!this.rts?.orderMode || !!this.devPlace,
+      replay: () => !!this.replayPlayback,
+      pan: (on) => { this.panKey = on; this.midPanning = on && this.userControl && !this.hardPaused; },
+    });
+    this.detachers.push(() => setGeneralKeyHost(null));
     this.bindVoiceKeys();
     this.on(window, "keydown", (e: KeyboardEvent) => {
       this.scriptKey(e, true);
@@ -24655,6 +24717,13 @@ export class MapViewerScene {
       // into the Allies dialog leaves the letters stuck in `keys` (the field swallows the
       // keyup) and the camera scrolls off on its own afterwards.
       if (isTyping(e.target)) return;
+      if (!e.repeat && this.menuKey(e)) return;
+      // Page Up and Page Down are the wheel's two ways (UI\HelpStrings.txt), a notch a press.
+      if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        this.zoomNotch(e.key === "PageUp" ? -1 : 1);
+        return;
+      }
       // Space centres on the last notification, and again on the one before it — the ring in
       // `noteSpacebarPoint`. Read off `e.code`, so it answers on a layout whose space key
       // reports something else, and swallowed either way: the browser scrolls the page on
@@ -24824,7 +24893,7 @@ export class MapViewerScene {
       if (this.midPanning) {
         // Self-heal: if the middle button isn't actually held any more, the ending
         // pointerup was lost — drop the pan so it can't stick to the cursor.
-        if (!(e.buttons & 4)) this.midPanning = false;
+        if (!(e.buttons & 4) && !this.panKey) this.midPanning = false;
         else if (!this.cameraHeld()) this.midPan(e.movementX, e.movementY);
       }
       if (this.placement) this.updateGhost(e.offsetX, e.offsetY);
@@ -24914,13 +24983,7 @@ export class MapViewerScene {
       "wheel",
       (e: WheelEvent) => {
         e.preventDefault();
-        if (!this.userControl) return; // a cinematic owns the zoom too (7.24)
-        const dir = Math.sign(e.deltaY); // wheel down (+) = zoom out = a rung further out
-        if (!dir) return;
-        // One notch = one rung of the ladder, read off the zoom the player is HEADED for (not
-        // the eased distance mid-flight), so notching fast still advances one stop per notch.
-        const step = clamp(Math.round(MapViewerScene.zoomStopOf(this.playerDistance)) - dir, 0, zoomSteps());
-        this.setZoomStop(step); // …and this is the zoom a cinematic gives back
+        this.zoomNotch(Math.sign(e.deltaY)); // wheel down (+) = zoom out = a rung further out
       },
       { passive: false },
     );

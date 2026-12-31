@@ -172,12 +172,27 @@ unit's command card, and the selected button's key.
 * **The General tab** (first of the six, [`src/data/generalKeys.ts`](../src/data/generalKeys.ts),
   [`src/ui/hotkeyGeneral.ts`](../src/ui/hotkeyGeneral.ts)) holds the keys that belong to no
   unit, and the unit list lists its GROUPS while it is up: Unit Orders, Selection, Control
-  Groups, Camera, Inventory, Interface. Only Unit Orders is editable, because only it is in the
+  Groups, Camera, Inventory, Interface. Every key on it is editable. The order buttons are in the
   file's reach: `[CmdMove]` … `[CmdCancel]` are sections like any other, and one edit moves that
-  key on every card. Everything else is fixed in 1.30.4 and shown read-only in the game's own
-  words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
+  key on every card. Everything else is fixed in 1.30.4, so those bindings are OURS (next bullet).
+  The rows are in the game's own words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
   `MINIMAP*TOOLTIP` strings for Alt-G/T/A/R, Tip50 for the keypad pockets, Tip53 for Shift, and
   our own "-" (issue #131) and the autocast double tap.
+* **The general keys** ([`src/data/generalBinds.ts`](../src/data/generalBinds.ts)) are kept in
+  localStorage (`openwar3.generalKeys`), never in the player's `CustomKeys.txt`, and hold on the
+  Custom rung alone. A binding is a chord by PLACE (`Ctrl+KeyC`). No handler knows about them:
+  [`src/ui/generalKeyInput.ts`](../src/ui/generalKeyInput.ts) is the window's first listener and
+  REWRITES a press of the player's chord into the game's own, and makes the stock key that was
+  moved away from dead. So a new key of the game's is answered in `hud.ts` or `mapViewer.ts` by its
+  stock chord and gets a row in `GENERAL_BINDS`; nothing else. Rules: binding a key another action
+  has SWAPS the two (nothing is ever without a key); a chosen key beats a stock chord; a group's
+  key, a hero's and Tab take no modifier of their own, since Ctrl and Shift over them mean
+  something; what Shift, Ctrl and Alt do is three separate sets (over an order, a selection, a
+  group key); a letter given away here is refused on a card. Only trusted events are translated,
+  because the gamepad dispatches the game's own keys and means them. A string that prints a key
+  goes through `rekeyed`.
+* **`UI\MiscUI.txt` [Hotkeys] beats the card** (`isStockChord`): Alt-S is the Save menu, never the
+  S on a Peasant's card. F6 saves as "QuickSave" (the file's own `QuickSaveFile`).
 * **Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number row are reserved** (`reservedKey`) — each
   already means something on every card (cancel, queue/add, subgroups, the two held-order
   modifiers, heroes and menus, the ten control groups), and the HUD answers them before it asks
@@ -217,7 +232,7 @@ unit's command card, and the selected button's key.
   saved keys last for the session and the editor says so. Either way the text becomes the file
   the next match reads (`saveCustomKeys` → `setCustomKeys`).
 
-`tools/tests/custom-keys-editor-test.cjs` pins the in-place writer, the re-gilding and the catalog.
+`tools/tests/general-keys-test.cjs` pins the general keys. `tools/tests/custom-keys-editor-test.cjs` pins the in-place writer, the re-gilding and the catalog.
 
 ## Showing the key on the button
 

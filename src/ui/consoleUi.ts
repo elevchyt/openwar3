@@ -48,6 +48,7 @@ import { decodeGameText } from "../vfs/gameText";
 import { blpToCanvas } from "../render/blputil";
 import { BAND_ROW, CAP_WIDTH, PANEL_TEXELS, capRace, cutCap, isEndPiece, type CapSide } from "./consoleCaps";
 import { GAME_FOLDER } from "../vfs/mods";
+import { onGeneralKeysChange, rekeyed } from "../data/generalBinds";
 import { HUD_SCALE_MIN, hudScale, hudSidePanels, onHudLayoutChange } from "./hudLayout";
 
 /** The game's own side panels, laid behind a mod's console that has none (`rootFrame`). */
@@ -214,9 +215,11 @@ export class ConsoleUi {
     private actions: ConsoleUiActions,
   ) {
     this.offLayout = onHudLayoutChange(() => this.placeBottom());
+    this.offKeys = onGeneralKeysChange(() => this.applyKeys());
     void this.build();
   }
   private readonly offLayout: () => void;
+  private readonly offKeys: () => void;
 
   /** The element the strip is drawn into, so the host can hang the clock in its gap. */
   element(): HTMLElement | null {
@@ -317,6 +320,25 @@ export class ConsoleUi {
     const dead = this.actions.disabledPanels?.() ?? EMPTY_PANELS;
     for (const b of BUTTONS) screen.setEnabled(b.frame, !dead.has(b.panel));
     this.applyChatCaption(screen);
+    this.applyKeys(screen);
+  }
+
+  /** The words that print a button's key ("F10"), and which of the game's they were. */
+  private keyWords = new WeakMap<Text, string>();
+
+  /** Print the player's own key on the four buttons where they gave one (data/generalBinds.ts). */
+  private applyKeys(screen: FdfScreen | null = this.screen): void {
+    for (const b of BUTTONS) {
+      const button = screen?.frame(b.frame);
+      if (!button) continue;
+      const walk = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+        const stock = this.keyWords.get(n) ?? n.data;
+        if (!/^F(9|1[0-2])$/.test(stock)) continue;
+        this.keyWords.set(n, stock);
+        n.data = rekeyed(`|cffffffff${stock}|r`).slice(10, -2);
+      }
+    }
   }
 
   /** Re-word the fourth button where the host says it is something else (`chatCaption`). The
@@ -330,6 +352,7 @@ export class ConsoleUi {
     // strings may land after the strip's first build), so written only when the answer is news to this button.
     if (button.dataset.caption === caption.live) return;
     button.dataset.caption = caption.live;
+    this.keyWords = new WeakMap(); // new words, with the game's key in them again
     for (const label of button.querySelectorAll<HTMLElement>(".fdf-simple-text > span")) {
       const dead = label.parentElement?.classList.contains("fdf-simple-text-dis");
       label.innerHTML = wc3ToHtml(dead ? caption.dead : caption.live);
@@ -519,6 +542,8 @@ export class ConsoleUi {
 
   dispose(): void {
     this.offLayout();
+    this.offKeys();
+    this.offKeys?.();
     this.screen?.dispose();
     this.screen = null;
     // The host owns the clock object itself and tears it down with the match; this only
@@ -569,6 +594,7 @@ export class ConsoleUi {
           this.applyEnabled(built);
           this.mountQuestGlow(built);
           this.applyObserver(built);
+          this.applyKeys(built);
         },
       });
       prev?.dispose();

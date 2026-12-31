@@ -7,9 +7,9 @@ import { escapeHtml, wc3ToHtml } from "./wc3Text";
 // chosen group is drawn beside it: the orders as the card they are on, the pockets as the 2×3
 // grid they are, everything else as the key and what it does.
 //
-// The `[Cmd*]` orders are the editable ones: a button or a key cap is pressed, then a key — the
-// same capture the unit card's key box runs (`pick`). Everything else is fixed in 1.30.4 and is
-// drawn as plain caps.
+// Every cap is pressed, then a key: the same capture the unit card's key box runs. The `[Cmd*]`
+// orders are the file's (`pick`); the rest are our own bindings (`pickBind`, data/generalBinds.ts).
+// The words between two caps ("Wheel Up", "Click") are the mouse's, and stay.
 
 export interface GeneralView {
   keys: GeneralKey[];
@@ -22,21 +22,25 @@ export interface GeneralView {
   iconUrl: (path: string) => string | null;
   /** Start capturing a new key for an editable button. */
   pick: (b: CatalogButton) => void;
+  /** The same for one of our own bindings: its key, which is being captured, and the press. */
+  bindKey: (id: string) => string;
+  capturingBind: string | null;
+  pickBind: (id: string) => void;
 }
 
 /** A key as a cap prints it. */
 const CAP: Record<string, string> = { Escape: "Esc", " ": "Space", Backspace: "Bksp", Delete: "Del" };
 const capText = (k: string): string => CAP[k] ?? k;
 
-/** "Ctrl - C / Alt - C" → caps. A ` / ` is an alternative, ` + ` and ` - ` a chord, and two
- *  F-keys either side of a dash are a RANGE ("F1 - F5"). `<#>` is any digit. */
-function capsHtml(keys: string): string {
-  return keys.split(/\s+\/\s+/).map((alt) => {
-    const range = /^(F\d+)\s*-\s*(F\d+)$/i.exec(alt);
-    if (range) return `<span class="hk-cap">${range[1]}</span><span class="hk-join">–</span><span class="hk-cap">${range[2]}</span>`;
-    return alt.split(/\s+[+-]\s+/).map((p) => `<span class="hk-cap">${escapeHtml(p.replace("<#>", "#"))}</span>`)
-      .join(`<span class="hk-join">+</span>`);
-  }).join(`<span class="hk-join">/</span>`);
+/** One of our own bindings, as the cap that edits it. */
+function bindCap(view: GeneralView, id: string, label = view.bindKey(id)): HTMLElement {
+  const on = view.capturingBind === id;
+  const el = document.createElement("span");
+  el.className = "hk-cap hk-cap-edit";
+  el.textContent = on ? "…" : label;
+  el.classList.toggle("capturing", on);
+  el.addEventListener("pointerdown", (e) => { if (e.button === 0) { e.preventDefault(); view.pickBind(id); } });
+  return el;
 }
 
 function editableCap(view: GeneralView, b: CatalogButton): HTMLElement {
@@ -69,7 +73,12 @@ function row(view: GeneralView, k: GeneralKey): HTMLElement {
     keys.appendChild(editableCap(view, k.button));
     text.append(k.text);
   } else {
-    keys.innerHTML = capsHtml(k.keys);
+    // The ten group keys and the five heroes' take a line of their own.
+    if ((k.caps?.length ?? 0) > 4) el.classList.add("wide");
+    for (const c of k.caps ?? []) {
+      if ("bind" in c) keys.append(bindCap(view, c.bind));
+      else keys.append(Object.assign(document.createElement("span"), { className: "hk-join", textContent: c.word }));
+    }
     text.innerHTML = wc3ToHtml(k.text) + (k.note ? ` <span class="hk-note">${escapeHtml(k.note.replace(/^\(|\)$/g, ""))}</span>` : "");
   }
   el.append(keys, text);
@@ -130,17 +139,17 @@ function drawList(host: HTMLElement, view: GeneralView, pos: (b: CatalogButton) 
     pane.appendChild(top);
     const hint = document.createElement("div");
     hint.className = "hk-hint";
-    hint.textContent = "These are the same on every unit's card. Click a button, then press its new key.";
+    hint.textContent = "These are the same on every unit's card. Click a key, then press its new one.";
     pane.appendChild(hint);
     const rest = document.createElement("div");
     rest.className = "hk-rows";
     for (const k of keys) if (!k.button) rest.appendChild(row(view, k));
     pane.appendChild(rest);
   } else if (view.group === "inventory") {
-    pane.appendChild(pockets(keys));
+    pane.appendChild(pockets(view, keys));
     const hint = document.createElement("div");
     hint.className = "hk-hint";
-    hint.innerHTML = "The number keypad, with <span class=\"hk-gold\">Num Lock</span> on — the pockets are the same shape as the keys.";
+    hint.innerHTML = "A digit is the number keypad's, with <span class=\"hk-gold\">Num Lock</span> on. Click a slot, then press its new key.";
     pane.appendChild(hint);
   } else {
     const rows = document.createElement("div");
@@ -148,30 +157,41 @@ function drawList(host: HTMLElement, view: GeneralView, pos: (b: CatalogButton) 
     for (const k of keys) rows.appendChild(row(view, k));
     pane.appendChild(rows);
   }
-  pane.appendChild(fixedNote(view.group));
+  pane.appendChild(groupNote(view.group));
   host.appendChild(pane);
 }
 
 /** The six pockets as the console's 2×3 grid, each wearing its keypad key in the corner badge. */
-function pockets(keys: GeneralKey[]): HTMLElement {
+function pockets(view: GeneralView, keys: GeneralKey[]): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "hk-card hk-card-inline hk-pockets";
   for (const k of keys) {
     const cell = document.createElement("div");
     cell.className = "hk-slot";
-    cell.innerHTML = `<span class="hud-count-badge hud-hotkey-badge"><span>${escapeHtml(k.keys.replace(/^Num /, ""))}</span></span>`;
+    const id = k.caps?.find((c) => "bind" in c)?.bind ?? "";
+    const btn = document.createElement("div");
+    btn.className = "hk-btn";
+    const on = view.capturingBind === id;
+    btn.classList.toggle("selected", on);
+    const label = on ? "…" : view.bindKey(id).replace(/^Num (?=\d)/, "");
+    const badge = document.createElement("span");
+    badge.className = "hud-count-badge hud-hotkey-badge";
+    badge.appendChild(document.createElement("span")).textContent = label;
+    badge.classList.toggle("long", label.length > 1);
+    btn.append(badge);
+    btn.addEventListener("pointerdown", (e) => { if (e.button === 0) { e.preventDefault(); view.pickBind(id); } });
+    cell.append(btn);
     wrap.appendChild(cell);
   }
   return wrap;
 }
 
-function fixedNote(g: GeneralGroup): HTMLElement {
+function groupNote(g: GeneralGroup): HTMLElement {
   const el = document.createElement("div");
   el.className = "hk-fixed-note";
-  // data/generalKeys.ts `reservedKey` says which, and why.
   el.textContent = g === "orders"
-    ? "Reserved by the game: Shift, Tab, Alt, Ctrl, F1–F12 and 1–0. Esc is only for Cancel."
-    : "Fixed by the game — no CustomKeys.txt field moves these.";
+    ? "A command button takes a letter. Any other key here takes any key, with Ctrl, Alt or Shift too."
+    : "Click a key, then press its new one. Backspace puts the game's own back.";
   return el;
 }
 

@@ -304,6 +304,7 @@ export const SUITES = {
     "sim-options-test.cjs",
     "custom-keys-test.cjs",
     "custom-keys-editor-test.cjs",
+    "general-keys-test.cjs",
     "sim-profiles-test.cjs",
     "campaign-progress-test.cjs",
     "campaign-custom-test.cjs",

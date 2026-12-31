@@ -296,6 +296,20 @@ export class EscMenu {
     return true;
   }
 
+  /** Open the menu ON one of its panels: Alt+Q, Alt+O, Alt+S, Alt+L and Alt+H (UI\HelpStrings.txt,
+   *  "Activate the Save menu"). False, and nothing shown, where that panel's button is greyed. */
+  openAt(panel: "endgame" | "options" | "help" | "save" | "load"): boolean {
+    if (this.shown) return false;
+    if (panel === "load") return this.showLoad();
+    if (panel === "save" && (!this.actions.saves?.() || !this.actions.onSaveGame || this.actions.saveRefusal?.())) return false;
+    this.show(panel);
+    if (panel === "save") {
+      this.saveName = this.actions.suggestedSaveName?.() ?? "";
+      void this.listSaves();
+    }
+    return true;
+  }
+
   /**
    * The window is being closed (Alt+F4, the title bar's X): the Exit Program box, straight away and
    * over whatever is up — the menu's other panels, a script's dialog, one of the glue's own boxes.

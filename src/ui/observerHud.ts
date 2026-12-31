@@ -24,6 +24,7 @@
 // Every icon names itself on hover through the game's own tooltip slab (`setGameTip`), and a
 // click on a hero, a building at work or a unit type puts the camera on it.
 
+import { rekeyed } from "../data/generalBinds";
 import type { HudDriver, HudSelection } from "./hud";
 import type { ObserverHero, ObserverIcon, ObserverPlayerView } from "../game/observerView";
 import { OBSERVER_MAX_HEROES } from "../game/observerView";
@@ -451,7 +452,7 @@ export class ObserverHud {
     this.buttons = buttons;
     for (const [panel, key, fallback] of [["menu", "KEY_MENU", "Menu (|Cfffed312F10|R)"], ["chat", "KEY_LOG", "Log (|Cfffed312F12|R)"]] as const) {
       const b = el("button", "obs-button obs-esc", buttons);
-      b.innerHTML = `<span>${wc3ToHtml(driver.uiString(key, fallback))}</span>`;
+      b.innerHTML = `<span>${wc3ToHtml(rekeyed(driver.uiString(key, fallback)))}</span>`;
       b.addEventListener("pointerdown", (e) => { if (e.button === 0) e.preventDefault(); });
       b.addEventListener("click", () => driver.openConsolePanel(panel));
     }

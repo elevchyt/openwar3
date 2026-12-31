@@ -17,6 +17,8 @@ import { encodeGameText } from "../vfs/gameText";
 import { loadHelpText } from "../data/uiStrings";
 import { GENERAL_GROUPS, GENERAL_GROUP_LABEL, ORDER_SECTIONS, OTHER_COMMAND_SECTIONS, generalKeys, reservedKey, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
 import { drawGeneral } from "./hotkeyGeneral";
+import { chordLabel, generalBind, saveGeneralBindings, savedGeneralBindings } from "../data/generalBinds";
+import { chordPressed, modPressed, suspendGeneralKeys } from "./generalKeyInput";
 import {
   CATALOG_RACES, HotkeyCatalog, tipField,
   type CatalogButton, type CatalogCard, type CatalogRace, type CatalogUnit, type KeyVariant,
@@ -106,6 +108,11 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   const orderButtons = engine(ORDER_SECTIONS);
   const otherButtons = engine(OTHER_COMMAND_SECTIONS);
   let general: GeneralKey[] = [];
+  /** The General tab's own bindings (heroes, camera, pockets…): a working copy, kept on Save. */
+  const binds = savedGeneralBindings();
+  const bindsWere = savedGeneralBindings();
+  let capturingBind: string | null = null;
+  const unsaved = (): boolean => doc.dirty || !binds.same(bindsWere);
 
   const scrim = document.createElement("div");
   scrim.className = "glue-dialog-scrim dimmed";
@@ -356,10 +363,13 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         keyOf: (b) => keyOf(b),
         capturing: capturing ? selected : null,
         iconUrl,
-        pick: (b) => { selected = b; editingUn = false; capturing = true; paint(); },
+        pick: (b) => { selected = b; editingUn = false; capturing = true; capturingBind = null; status = ""; paint(); },
+        bindKey: (id) => chordLabel(binds.get(id)),
+        capturingBind,
+        pickBind: (id) => { selected = null; capturing = false; capturingBind = id; status = ""; paint(); },
       }, (b) => posOf(b));
     }
-    s.setText("HotkeyStatus", status || (doc.dirty ? "|cffffcc00Unsaved changes|r" : ""));
+    s.setText("HotkeyStatus", status || (unsaved() ? "|cffffcc00Unsaved changes|r" : ""));
   };
 
   const paint = (): void => {
@@ -391,7 +401,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     );
     drawCard();
     paintDetails(s);
-    const dirty = doc.dirty;
+    const dirty = unsaved();
     s.setText("HotkeyStatus", status || (dirty ? "|cffffcc00Unsaved changes|r" : ""));
   };
 
@@ -400,6 +410,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   const pickGeneral = (): void => {
     onGeneral = true;
     capturing = false;
+    capturingBind = null;
     status = ""; // a refusal speaks for the key box it came from, not the next tab
     selected = null;
     screen?.list("HotkeyUnitList")?.setItems(groupItems());
@@ -410,6 +421,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   const pickRace = (r: CatalogRace): void => {
     onGeneral = false;
     capturing = false;
+    capturingBind = null;
     status = ""; // a refusal speaks for the key box it came from, not the next tab
     race = r;
     const first = catalog.units.find((u) => u.race === r);
@@ -426,6 +438,8 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
       if (id.startsWith("@")) generalGroup = id.slice(1) as GeneralGroup;
       selected = null;
       capturing = false;
+      capturingBind = null;
+      status = "";
       paint();
       return;
     }
@@ -444,13 +458,15 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     if (closed) return;
     closed = true;
     window.removeEventListener("keydown", onKey, true);
+    suspendGeneralKeys(false);
+    for (const type of MOUSE_EVENTS) window.removeEventListener(type, onMouse, true);
     screen?.dispose();
     scrim.remove();
     opts.onClosed?.();
   };
 
   const cancel = (): void => {
-    if (!doc.dirty) return close();
+    if (!unsaved()) return close();
     void showGlueDialog({
       container: scrim,
       vfs: opts.vfs,
@@ -462,10 +478,11 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   };
 
   const save = async (): Promise<void> => {
-    if (!doc.dirty) return close();
+    if (!unsaved()) return close();
     const text = doc.serialize();
     try {
-      await saveCustomKeys(text, encodeGameText(text));
+      if (doc.dirty) await saveCustomKeys(text, encodeGameText(text)); // else the file is not touched
+      saveGeneralBindings(binds);
       close();
     } catch (err) {
       status = `|cffff6060${(err as Error).message}|r`;
@@ -482,6 +499,8 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
       dimmed: true,
       onConfirm: () => {
         edits.resetAll();
+        binds.resetAll();
+        capturingBind = null;
         status = "";
         paint();
       },
@@ -506,10 +525,52 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     });
   };
 
+  /** A new key for one of our own bindings. Whatever had it takes the old one, and the status line
+   *  says so, as it says when the key is also a letter some command button answers. */
+  const bindTo = (id: string, chord: string): void => {
+    const set = binds.set(id, chord);
+    if (!set.ok) {
+      status = `|cffff6060${set.why}|r`;
+      return paint(); // and keep listening
+    }
+    capturingBind = null;
+    status = set.swapped
+      ? `|cffffcc00${generalBind(set.swapped).label} is ${chordLabel(binds.get(set.swapped))} now.|r`
+      : /^Key[A-Z]$/.test(chord) ? `|cffffcc00${chordLabel(chord)} no longer presses a command button.|r` : "";
+    paint();
+  };
+
+  /** The drag-scroll may be on the middle or a side button. */
+  const MOUSE_EVENTS = ["mousedown", "mouseup", "auxclick"] as const;
+  const onMouse = (e: MouseEvent): void => {
+    if (!capturingBind || generalBind(capturingBind).kind !== "pan" || ![1, 3, 4].includes(e.button)) return;
+    e.preventDefault(); // a side button goes back a page
+    e.stopPropagation();
+    if (e.type === "mouseup") bindTo(capturingBind, `Mouse${e.button}`);
+  };
+  for (const type of MOUSE_EVENTS) window.addEventListener(type, onMouse, true);
+  suspendGeneralKeys(true);
+
   const onKey = (e: KeyboardEvent): void => {
     // A dialog raised from this one (Discard? Reset?) takes its own keys.
     if ([...document.querySelectorAll(".glue-dialog-scrim")].some((el) => el !== scrim && scrim.contains(el))) return;
     const s = screen;
+    if (capturingBind && s) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const id = capturingBind;
+      const bind = generalBind(id);
+      if (e.key === "Escape" && id !== "cancel") {
+        capturingBind = null;
+        status = "";
+        return paint();
+      }
+      if (e.key === "Backspace") return bindTo(id, bind.stock);
+      const chord = bind.kind === "mod" ? modPressed(e) ?? "?" : e.metaKey ? null : chordPressed(e);
+      if (chord) bindTo(id, chord);
+      return;
+    }
     if (capturing && selected && s) {
       e.preventDefault();
       e.stopPropagation();
@@ -537,6 +598,13 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         // card's key handler can match a press against (the digits were refused above).
         const k = e.key.length === 1 ? e.key.toUpperCase() : "";
         if (!/^[A-Z]$/.test(k)) return;
+        // …and one the General tab gave away is answered there, ahead of any card.
+        const owner = binds.letterOwner(k);
+        if (owner) {
+          status = `|cffff6060${k} is ${owner.label} on the General tab.|r`;
+          paint();
+          return;
+        }
         edits.setKey(selected.section, variantOf(selected), k);
       }
       capturing = false;

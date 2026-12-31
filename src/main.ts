@@ -12,6 +12,8 @@ import "./ui/fullscreen";
 // …then the touch layer, which must stop a finger's own pointer events before any other module's
 // capture listener reads them as the mouse (ui/touchControls.ts).
 import "./ui/touchControls";
+// …and the player's own general keys, turned into the game's ahead of everything that reads one.
+import "./ui/generalKeyInput";
 // …and before any button exists: a press is the left button's (`ow3-alt-press`).
 import "./ui/primaryPress";
 import "./net/wordLists"; // what a multiplayer name and a chat line may say
