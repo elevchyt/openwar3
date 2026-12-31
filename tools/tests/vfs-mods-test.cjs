@@ -7,7 +7,7 @@ const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const built = (p) => require(join(REPO, ".sim-build", "src", p));
 const { ModsDataSource, modGamePath, GAME_FOLDER } = built("vfs/mods.js");
-const { isEndPiece } = built("ui/consoleCaps.js");
+const { isEndPiece, clearEdgeVeil, isConsoleTile } = built("ui/consoleCaps.js");
 const { EditionDataSource } = built("vfs/edition.js");
 const { PatchDataSource } = built("vfs/patch.js");
 const { setMapDataSet } = built("data/edition.js");
@@ -127,6 +127,17 @@ const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => 
   // A side panel of the game's fills its picture; Kenshin Classic+'s is 39 texels of 512, by the console.
   const panel = (from, to) => Uint8Array.from({ length: 64 * 8 }, (_, i) => (i % 64 >= from && i % 64 < to ? 255 : 0));
   check("a side panel that is an end piece already", [isEndPiece(panel(0, 64), 64, "left"), isEndPiece(panel(59, 64), 64, "left"), isEndPiece(panel(0, 5), 64, "right")], [false, true, true]);
+  // Its human tiles have a faint line down each edge, over nothing: the seam in the portrait's window.
+  const tile = Uint8Array.from({ length: 5 * 4 * 4 }, (_, i) => (i % 4 < 3 ? 0 : [
+    36, 0, 0, 0, 40,
+    36, 0, 0, 0, 255, // a real edge
+    36, 9, 0, 0, 40, // art beside the left one
+    0, 0, 0, 0, 0,
+  ][i >> 2]));
+  clearEdgeVeil(tile, 5, 4);
+  check("a stray line on a console tile's edge is wiped", [...tile].filter((_, i) => i % 4 === 3),
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 36, 9, 0, 0, 0, 0, 0, 0, 0, 0]);
+  check("…and it is asked of console tiles alone", ["UI\\Console\\Human\\HumanUITile01", "UI\\Console\\Orc\\OrcUITile-InventoryCover.blp", "UI\\Widgets\\Console\\Human\\CommandButton\\human-button-lvls-overlay.blp"].map(isConsoleTile), [true, true, false]);
   const flac = new Uint8Array(42);
   flac.set(enc("fLaC"));
   flac.set([0x0a, 0xc4, 0x42, 0xf0, 0x00, 0x06, 0xba, 0xa8], 18); // 44 100 Hz, 441 000 samples

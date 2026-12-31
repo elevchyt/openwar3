@@ -1,6 +1,7 @@
 import type { DataSource } from "../../vfs/types";
 import { modalOver } from "../modal";
 import { blpToCanvas } from "../../render/blputil";
+import { isConsoleTile } from "../consoleCaps";
 import { imageBytes } from "../../render/assetSolver";
 import { wc3StripMarkup, wc3ToHtml } from "../wc3Text";
 import { gameFontStack, gameFontsReady, onGameFontsReady } from "../gameFont";
@@ -275,7 +276,7 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     // are painted textures shipped with an all-zero alpha channel, and the game draws them
     // (see render/blputil.ts). It has to be asked for at DECODE time — a canvas premultiplies,
     // so by the time a backdrop is composed the colour is already gone.
-    const canvas = bytes ? blpToCanvas(bytes, { reviveDeadAlpha: true }) : null;
+    const canvas = bytes ? blpToCanvas(bytes, { reviveDeadAlpha: true, consoleTile: isConsoleTile(path) }) : null;
     blpCache.set(path, canvas);
     return canvas;
   };

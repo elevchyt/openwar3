@@ -62,5 +62,8 @@ seam. Nothing of Blizzard's is shipped, and nothing was taken from Reforged's ar
   outline trimmed art that was already finished. `isEndPiece` reads that off the picture. Then the mod's
   piece is always drawn, uncut, and the option shows the GAME's own panels behind it (`GAME_FOLDER` in
   `vfs/mods.ts`: a file as it is with no mod over it).
+- **A mod's tiles may have a faint line down their edges**, one pixel over nothing. Kenshin Classic+'s
+  human ones do, and the join of the first two crosses the portrait's window. `clearEdgeVeil` wipes it as
+  the tile is decoded; no tile of the game's has one.
 - **The six-slot cover** (`UITile-InventoryCover`) reaches across the info panel's right half. The game's
   picture is see-through there and a mod's need not be, so the info panel's widgets are drawn after it.

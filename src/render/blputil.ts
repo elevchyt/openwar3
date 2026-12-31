@@ -2,6 +2,7 @@ import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
 import { DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
 import TgaImage from "mdx-m3-viewer/dist/cjs/parsers/tga/image";
 import { FX_CANVAS } from "./mobilePerf";
+import { clearEdgeVeil } from "../ui/consoleCaps";
 
 // Decode BLP1 bytes into DOM-usable images (plan §10: HUD chrome/icons come
 // from the real game files when an install is mounted).
@@ -10,6 +11,8 @@ export interface BlpOptions {
   /** Draw a PAINTED texture whose alpha channel is entirely zero as opaque — the night elf
    *  and undead menu button faces. Opt-in, and only the UI chrome opts in: see reviveDeadAlpha. */
   reviveDeadAlpha?: boolean;
+  /** A console tile, whose edges a mod may have left a faint line on (ui/consoleCaps.ts). */
+  consoleTile?: boolean;
   /** The canvas is wanted for its bytes, not to be drawn from: keep it in memory. */
   readBack?: boolean;
 }
@@ -28,13 +31,14 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
   // `BTN….tga`, a cinematic filter mask in `war3mapImported\` (RLE, 32-bit). The game reads
   // either format wherever it reads an image, so the bytes decide, not the caller.
   const kept = opts.readBack ? READ_BACK : CPU_CANVAS;
-  if (isDds(bytes)) return ddsToCanvas(bytes, kept);
+  if (isDds(bytes)) return ddsToCanvas(bytes, kept, opts.consoleTile);
   if (!isBlp(bytes)) return tgaToCanvas(bytes, kept);
   try {
     const image = new BlpImage();
     image.load(bytes);
     const data = image.getMipmap(0);
     if (opts.reviveDeadAlpha) reviveDeadAlpha(data);
+    if (opts.consoleTile) clearEdgeVeil(data.data, data.width, data.height);
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
@@ -56,7 +60,7 @@ function isDds(bytes: Uint8Array): boolean {
 }
 
 /** The DDS twin of `blpToCanvas` — what a 1.32+ editor's map imports its icons as. */
-function ddsToCanvas(bytes: Uint8Array, kept = CPU_CANVAS): HTMLCanvasElement | null {
+function ddsToCanvas(bytes: Uint8Array, kept = CPU_CANVAS, consoleTile = false): HTMLCanvasElement | null {
   try {
     const image = new DdsImage();
     image.load(bytes.slice()); // a copy: the parser reads the header off the START of the buffer behind the view
@@ -64,7 +68,9 @@ function ddsToCanvas(bytes: Uint8Array, kept = CPU_CANVAS): HTMLCanvasElement | 
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d", kept)!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    const rgba = new Uint8ClampedArray(data);
+    if (consoleTile) clearEdgeVeil(rgba, width, height);
+    canvas.getContext("2d", kept)!.putImageData(new ImageData(rgba, width, height), 0, 0);
     return canvas;
   } catch {
     return null;
@@ -136,6 +142,6 @@ function reviveDeadAlpha(data: ImageData): void {
   // …one flat colour end to end: a blank, and it is meant to be invisible.
 }
 
-export function blpToDataUrl(bytes: Uint8Array): string | null {
-  return blpToCanvas(bytes, { readBack: true })?.toDataURL() ?? null;
+export function blpToDataUrl(bytes: Uint8Array, opts: BlpOptions = {}): string | null {
+  return blpToCanvas(bytes, { ...opts, readBack: true })?.toDataURL() ?? null;
 }

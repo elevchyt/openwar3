@@ -238,6 +238,7 @@ import { FdfLibrary } from "../ui/fdf/library";
 import { measureUiText, playFdfClick } from "../ui/fdf/render";
 import { UI_HEIGHT } from "../ui/fdf/layout";
 import { blpToCanvas, blpToDataUrl } from "./blputil";
+import { isConsoleTile } from "../ui/consoleCaps";
 import { loadTechRegistry, type TechRegistry } from "../data/techtree";
 import { loadUpgradeRegistry, type UpgradeRegistry } from "../data/upgrades";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
@@ -20429,7 +20430,7 @@ export class MapViewerScene {
     let url = this.iconCache.get(key);
     if (url === undefined) {
       const bytes = read();
-      url = bytes ? blpToDataUrl(bytes) : null;
+      url = bytes ? blpToDataUrl(bytes, { consoleTile: isConsoleTile(path) }) : null;
       // The LAST RESORT (docs/icons.md): a button icon that is neither in the install nor
       // derivable from it (vfs/derivedArt.ts) is drawn as a flat fuchsia square — "this art is
       // missing", said the way the game says it — rather than as an empty slot, so the ability

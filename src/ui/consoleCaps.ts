@@ -102,6 +102,33 @@ export function isEndPiece(alpha: Uint8Array | Uint8ClampedArray, width: number,
   return seen < alpha.length / 2 / 50;
 }
 
+/** A piece of a console's own art (`UI\\Console\\Orc\\OrcUITile01`, `…UITile-InventoryCover`). */
+export function isConsoleTile(path: string): boolean {
+  return /UITile[^\\/]*$/i.test(path);
+}
+
+/** The most alpha a stray edge line has: Kenshin Classic+'s go up to 72, and real edges start well over. */
+const VEIL_MAX = 96;
+
+/**
+ * Wipe the stray line off the edge of a console tile: one row or column of pixels, faintly dark, with
+ * nothing at all beside it. Kenshin Classic+'s enlarged tiles have it, and the join of the human
+ * console's first two runs down the middle of the portrait's window. `rgba` is changed in place.
+ */
+export function clearEdgeVeil(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): void {
+  if (width < 2 || height < 2) return;
+  const line = (edge: number, inner: number, step: number, count: number): void => {
+    for (let i = 0; i < count; i++) {
+      const at = (edge + i * step) * 4 + 3;
+      if (rgba[at] <= VEIL_MAX && rgba[(inner + i * step) * 4 + 3] === 0) rgba[at] = 0;
+    }
+  };
+  line(0, 1, width, height);
+  line(width - 1, width - 2, width, height);
+  line(0, width, 1, width);
+  line((height - 1) * width, (height - 2) * width, 1, width);
+}
+
 /** The rim's shade: how wide each stroke along the cut edge is, in texels, and how dark. Several
  *  thin ones over each other are a soft falloff; the narrowest is the dark line every piece of the
  *  console's own art is outlined with. Ours, matched by eye to the edges beside it. */
