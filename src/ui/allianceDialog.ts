@@ -209,7 +209,7 @@ export class AllianceDialogOverlay {
         rootFrame: "AllianceDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         buildRoot: (lib) => this.rootFrame(lib),
         handlers: {
           AllianceAcceptButton: () => this.accept(),

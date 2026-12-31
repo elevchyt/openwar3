@@ -116,7 +116,7 @@ export class SuspendDialogOverlay {
         rootFrame: "SuspendDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         buildRoot: (lib) => this.rootFrame(lib, rows.length, title),
         textOverrides,
       });

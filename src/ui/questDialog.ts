@@ -217,7 +217,7 @@ export class QuestDialogOverlay {
         rootFrame: "QuestDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         buildRoot: (lib) => this.rootFrame(lib),
         handlers,
         // Selecting a quest is SILENT in the real client — the row is a button only so it can

@@ -111,6 +111,10 @@ export interface FdfScreenOptions {
   /** Place the root at the centre of the screen at its own Width/Height, rather than
    *  stretching it over the whole viewport — how WC3 puts a dialog on screen. */
   centerRoot?: boolean;
+  /** Centre the root across the screen but hang its TOP edge `IN_GAME_PANEL_TOP` below the top
+   *  of it, so a taller panel grows DOWNWARDS: where the game puts every panel it opens over a
+   *  match. Takes `centerRoot`'s place. */
+  hangRoot?: boolean;
   /** Lay the screen out in the authored 4:3 box STRETCHED across the viewport, rather than
    *  scaled by height with the extra width given away. For a screen that is one full-screen
    *  PICTURE with things printed on it — see `stretchBox`. The loading screen is the only one. */
@@ -322,8 +326,8 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     // on the screen's right edge, not a centred 4:3 box's right edge. A CENTRED root
     // instead keeps its own Width/Height and sits in the middle — how the game puts a
     // dialog up: ScriptDialog declares Width 0.288f / Height 0.112f and nothing else.
-    const box = opts.centerRoot
-      ? centreBox(numProp(root, "Width") ?? fit.worldW, numProp(root, "Height") ?? UI_HEIGHT, fit.worldW)
+    const box = opts.centerRoot || opts.hangRoot
+      ? centreBox(numProp(root, "Width") ?? fit.worldW, numProp(root, "Height") ?? UI_HEIGHT, fit.worldW, opts.hangRoot)
       : { x: 0, y: 0, w: fit.worldW, h: UI_HEIGHT };
     // A shrink-wrapped TEXT frame is measured in PIXELS and handed back a world width, and the
     // two axes of that conversion are DIFFERENT on a stretched screen: the glyphs are set at
@@ -1659,9 +1663,19 @@ function wrappedLines(ctx: CanvasRenderingContext2D, para: string, boxPx: number
 
 // --- small helpers ---------------------------------------------------------------
 
-/** Centre a `w × h` frame in the `worldW × 0.6` screen (world units, y-up). */
-function centreBox(w: number, h: number, worldW: number): { x: number; y: number; w: number; h: number } {
-  return { x: (worldW - w) / 2, y: (UI_HEIGHT - h) / 2, w, h };
+/**
+ * How far below the top of the screen the in-game panels start: just under the day/night clock,
+ * overlapping the lower rim of it. No file states it (the FDFs give each panel a size and no
+ * anchor); 0.048 is MEASURED, off a capture of the 1.30.4 client's F10 menu (the panel's top edge
+ * 69-70 px down an 864-line frame) and off a recording of its End Game panel, which is a different
+ * height and starts at the same line.
+ */
+export const IN_GAME_PANEL_TOP = 0.048;
+
+/** Centre a `w × h` frame in the `worldW × 0.6` screen (world units, y-up), or hang it from the
+ *  top of the screen. A panel too tall to hang there (none is) stops at the bottom edge. */
+function centreBox(w: number, h: number, worldW: number, hang = false): { x: number; y: number; w: number; h: number } {
+  return { x: (worldW - w) / 2, y: hang ? Math.max(0, UI_HEIGHT - IN_GAME_PANEL_TOP - h) : (UI_HEIGHT - h) / 2, w, h };
 }
 
 function rgba(args: { n: number | null }[]): string {

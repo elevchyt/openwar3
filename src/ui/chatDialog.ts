@@ -112,7 +112,7 @@ export class ChatDialogOverlay {
         rootFrame: "ChatDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         overrides: [OW3_STRINGS, ESC_TEMPLATES_OVERRIDE, CHAT_LOG_OVERRIDE],
         handlers: {
           ChatAcceptButton: () => this.hide(),

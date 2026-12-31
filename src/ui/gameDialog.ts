@@ -128,7 +128,7 @@ export class GameDialogOverlay {
         rootFrame: "ScriptDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         buildRoot: (lib, measureLines) => this.rootFrame(lib, d, measureLines),
         handlers,
         textOverrides,

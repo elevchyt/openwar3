@@ -106,7 +106,7 @@ export class LogDialogOverlay {
         rootFrame: "LogDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        centerRoot: true,
+        hangRoot: true,
         overrides: [ESC_TEMPLATES_OVERRIDE],
         handlers: {
           LogOkButton: () => this.close(),
