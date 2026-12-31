@@ -307,8 +307,8 @@ export class Viewpoint {
 
   /** No eyes on this spot right now. The test for things that are NOT sim units and so have
    *  their own pick paths: a ground item, a live widget that vanishes with the eyes on it, and
-   *  what a gold mine HOLDS and who is working it. The mine itself is picked on any ground you
-   *  have explored (`hasExplored`, RtsController.fogBlocksMine). */
+   *  a gold mine under the pointer (RtsController.mineSeenAt), with what it holds and who is
+   *  working it. An ORDER reaches the mine on any ground you have explored (fogBlocksMine). */
   fogBlocksAt(p: { x: number; y: number; blockRadius?: number }): boolean {
     if (this.vision.revealed) return false;
     // A tree blocks sight on the cells it stands on, so it shadows its own middle: it is seen when

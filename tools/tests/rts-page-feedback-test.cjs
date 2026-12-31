@@ -107,7 +107,7 @@ console.log("a rally on the ground plays the move arrows once, one on a unit or 
   check("one, there, on the ground", a.length === 1 && a[0].x === 5 && a[0].y === 6 && page.drainOrderArrows().length === 0);
 }
 
-console.log("a gold mine in the fog is picked like one in sight, and one in the black is not");
+console.log("a gold mine in the fog takes orders like one in sight, but no hover and no left click");
 {
   const at = (x) => ({ id: x, x, y: 0, radius: 128, gold: 12500, entangledBy: 0 });
   const mines = [at(1), at(2), at(3)];
@@ -115,7 +115,18 @@ console.log("a gold mine in the fog is picked like one in sight, and one in the 
   // 1 in sight, 2 explored with nobody looking, 3 never explored
   own(page, { local: { fogBlocksAt: (p) => p.x !== 1, hasExplored: (p) => p.x !== 3 }, sim: { nearestMine: (x) => mines.find((m) => m.x === x) ?? null } });
   const picked = [1, 2, 3].map((x) => page.minePickAt(x, 0, 300).mine?.id ?? 0);
-  check("the two on explored ground", picked.join() === "1,2,0", picked.join());
+  check("orders reach the two on explored ground", picked.join() === "1,2,0", picked.join());
+  const seen = [1, 2, 3].map((x) => page.mineSeenAt(x, 0).mine?.id ?? 0);
+  check("the pointer only the one in sight", seen.join() === "1,0,0", seen.join());
+  // …through the doors the pointer comes in by, and out of the hand when the last eyes leave.
+  own(page, { orderMode: null, primary: null, selected: new Set(), hovered: null, hoveredMine: null, hoveredItem: null, selectedMine: null, selectedItem: null, pickAt: () => null, aimPrefers: () => undefined, itemAt: () => null, groundPoint: (x) => [x, 0] });
+  const hovers = [1, 2].map((x) => { page.hoverAt(x, 0); return page.hoveredMine; });
+  check("hovered in sight, not in the fog", hovers.join() === "1,", hovers.join());
+  check("a tap on a fogged one is a tap on the ground", page.selectsMineAt(1, 0) && !page.selectsMineAt(2, 0));
+  page.sim.mines = new Map(mines.map((m) => [m.id, m]));
+  page.selectedMine = page.hoveredMine = 2;
+  page.pruneFogged();
+  check("one held as the fog closes is let go", page.selectedMine === null && page.hoveredMine === null);
 }
 
 console.log("a Haunted Gold Mine run dry goes down on the page too, and one a script removes only goes");
