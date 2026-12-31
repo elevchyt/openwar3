@@ -121,6 +121,17 @@ export const END_BOSS_GLOBAL = "udg_end_boss";
  *  is 0 in v1.24 — their spells hurt nobody there — and 1.00, 1 % more a day, in v1.29. */
 export const SPELL_FACTOR_GLOBAL = "udg_SpellFactor";
 
+/**
+ * THE SEARING BLADE's fire aura, one cell a seat (`[player + 1]`): the `h00C` dummy that
+ * `Trig_on_damage_items` makes 200–500 from the hero on its third blow, under a three-second timed
+ * life. `Trig_Searing_Blade_aura_taken` is a circle of 100 round it, for its own seat's hero and
+ * nobody else (an illusion is refused): the hero in it has its next blow charged, and the aura is
+ * killed. The same names, numbers and triggers in v1.24, v1.29 and 1.57. Only a hero carrying the
+ * blade ever has one, so "there is an aura" is also "it has the item".
+ */
+export const AURA_GLOBAL = "udg_searingBlade_auraUnit";
+export const AURA_TAKE = 100;
+
 /** How far a hero keeps from the edge of a hazard's burn — the ring it treats as the trap. */
 export const HAZARD_MARGIN = 90;
 

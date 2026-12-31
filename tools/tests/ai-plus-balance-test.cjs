@@ -20,6 +20,7 @@ const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEnga
 const { flee, newFlight } = B("steer.js");
 const { intoStrike, sidestep, strikes } = B("strikes.js");
 const { wastedOn, spellWorth, nearlyDead } = B("spells.js");
+const { auraStep, clearLine } = B("aura.js");
 const { activeOf, pressNow } = B("items.js");
 
 let failed = 0;
@@ -371,6 +372,30 @@ check("the Battle Standard is bought by a summoner only",
   check("…nor wait for one far down its road", !intoStrike([fire], { x: 900, y: 0 }, { x: 0, y: 0 }));
   const two = sidestep({ x: 0, y: 0 }, [beast, { x: 0, y: -160, r: 100 }], free);
   check("it never steps out of one into another", !!two && !strikes(beast, two) && !strikes({ x: 0, y: -160, r: 100 }, two));
+}
+
+// --- the Searing Blade's fire aura (aura.ts): 3 s to live, taken inside 100 of it -----------------
+{
+  const free = () => true;
+  const hero = { x: 0, y: 0, radius: 32, speed: 300 };
+  const aura = (over) => ({ x: 400, y: 0, left: 2.8, ...over });
+  const go = (a, things = [], open = free, h = hero) => auraStep(h, a, 100, things, open);
+  const at = (p, x, y) => !!p && p.x === x && p.y === y;
+  check("aura: near, with the way clear, it walks onto it", at(go(aura()), 400, 0), go(aura()));
+  check("aura: the farthest one the map makes is in reach of a fresh start", at(go(aura({ x: 500 })), 500, 0));
+  check("aura: one about to burn out is let go", go(aura({ left: 0.9 })) === null);
+  check("aura: …and so is a far one for a slowed hero", go(aura(), [], free, { ...hero, speed: 90 }) === null);
+  const ogre = { x: 200, y: 0, r: 48 };
+  const round = go(aura(), [ogre]);
+  check("aura: a monster in the way is walked round", !!round && Math.abs(round.y) >= 90 && clearLine(hero, round, 32, [ogre], free), round);
+  check("aura: …unless there is no time to", go(aura({ left: 1.25 }), [ogre]) === null);
+  const ring = Array.from({ length: 12 }, (_, i) => ({ x: Math.cos(i * Math.PI / 6) * 110, y: Math.sin(i * Math.PI / 6) * 110, r: 32 }));
+  check("aura: surrounded, it stays and fights", go(aura(), ring) === null);
+  check("aura: a cliff between them is no way", go(aura(), [], (x) => x < 150 || x > 250) === null);
+  const inHand = { x: -70, y: 0, r: 40 };
+  check("aura: the monster it is hitting does not hold it when the aura is behind it", at(go(aura(), [inHand]), 400, 0));
+  check("aura: …and does when the aura is behind the monster", !at(go(aura({ x: -400 }), [inHand]), -400, 0));
+  check("aura: a body on the far side of it is not in the way", at(go(aura(), [{ x: 480, y: 0, r: 48 }]), 400, 0));
 }
 
 // --- chat ---------------------------------------------------------------------------------------

@@ -12,8 +12,9 @@ import {
   activeOf, BUY_TASTE, consumableOf, isRepair, isReroll, isSpellStack, itemTaste, itemWorth, manaGoal, roastGoal, pressNow, spellStackGoal, stacks,
   type ActiveMoment, type Consumable,
 } from "./items";
+import { auraStep } from "./aura";
 import {
-  END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, SPELL_FACTOR_GLOBAL, WALL_WARN, WAVE_GLOBAL,
+  AURA_GLOBAL, AURA_TAKE, END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, SPELL_FACTOR_GLOBAL, WALL_WARN, WAVE_GLOBAL,
   dist, hazardOf, insideWall, isHeroSeat, plain, type Pt,
 } from "./map";
 import {
@@ -22,7 +23,7 @@ import {
 } from "./chat";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, MAGE_GAP, mageWalks, minionScore, stanceOf, standsBack, type Stance } from "./front";
 import { flee, newFlight, type Flight } from "./steer";
-import { intoStrike, sidestep, type Strike } from "./strikes";
+import { intoStrike, sidestep, strikes, type Strike } from "./strikes";
 import { liveCaster, nearlyDead, spellWorth, wastedOn } from "./spells";
 import { chooseReward, DISPEL, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
@@ -177,6 +178,8 @@ interface Sense {
   hazards: Array<Pt & { r: number }>;
   /** What the monsters' spells are about to land on (strikes.ts). */
   strikes: Strike[];
+  /** The next step to its Searing Blade's fire aura, while there is one worth going for (aura.ts). */
+  aura: Pt | null;
 }
 
 // --- talk (chat.ts) — every number OURS
@@ -304,6 +307,10 @@ const STRIKE_WORTH = 0.05;
 /** What a monster holding a channel is worth over the others, as a target and to a spell. */
 const CHANNEL_FIRST = 5;
 const CHANNEL_WORTH = 3;
+/** The Searing Blade's aura: whoever stands this near may be in the way to it, and a blow this close
+ *  to landing is waited for before the walk. */
+const AURA_LOOK = 700;
+const AURA_SWING = 0.3;
 const STRIKE_SIGHT = 1400;
 const STRIKE_AHEAD = 1.1;
 
@@ -593,14 +600,16 @@ export class BalanceAi {
     if (!home || (!pillar && !boss)) return;
     const s = this.sense(b);
     b.back = !!b.build && standsBack(spellHeavy(b.build), hero, s.heroes);
+    s.aura = this.auraWay(b, hero, s);
     this.itemPass(b, hero, s);
     this.activePass(b, hero, s);
     if (pillar) this.pillarHealPass(b, pillar, s);
     if (b.castIn <= 0) {
       b.castIn = b.plus.castPeriod;
       b.caster.pass(b.clock, { holdsPortal: () => false, home, fightAim: this.comingFight(hero, home, s), freeFriends: true,
-        // Out of the fight for its life: a channel would hold it there, so none is begun.
-        holds: (u, code) => u.id === hero.id && b.stance !== "fight" && isChanneled(code) });
+        // Out of the fight for its life: a channel would hold it there, so none is begun. And nothing at
+        // all on its way to an aura: a cast a step would spend the three seconds it has.
+        holds: (u, code) => u.id === hero.id && (b.stance !== "fight" ? isChanneled(code) : !!s.aura) });
       const ctx: ItemCtx = { home, losing: b.stance !== "fight", portalWorthIt: false, creeping: false, mayShop: false };
       b.belt.beltPass(ctx);
     }
@@ -690,7 +699,7 @@ export class BalanceAi {
   }
 
   private sense(b: Brain): Sense {
-    const s: Sense = { foes: [], waveOn: false, heroes: [], minions: [], hazards: [], strikes: this.incoming(b) };
+    const s: Sense = { foes: [], waveOn: false, heroes: [], minions: [], hazards: [], strikes: this.incoming(b), aura: null };
     const ability = (id: string) => this.host.abilities.get(id);
     for (const u of this.units()) {
       if (u.hidden) continue;
@@ -1012,7 +1021,7 @@ export class BalanceAi {
       b.stance = "fight";
       b.kiteUntil = 0;
       b.walkSince = -1;
-      return false;
+      return this.auraPass(b, hero, s);
     }
     const world = this.host.world;
     const hp = pct(hero);
@@ -1039,6 +1048,7 @@ export class BalanceAi {
       if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + spare)) return this.holdStill(b, hero);
       return this.runFrom(b, hero, near, home, pillar, s.hazards);
     }
+    if (this.auraPass(b, hero, s)) return true;
     const reach = hero.weapon?.range ?? 100;
     const shoots = reach >= KITE_RANGE;
     if (b.back) {
@@ -1082,6 +1092,39 @@ export class BalanceAi {
     b.kiteUntil = b.clock + KITE_TIME;
     b.kiteNext = b.kiteUntil + (shoots ? KITE_GAP : HANDOVER_GAP);
     return this.runFrom(b, hero, near, home, pillar, s.hazards);
+  }
+
+  /**
+   * THE WAY TO ITS FIRE AURA (aura.ts; map.ts `AURA_GLOBAL`), or null: there is none, it burns out
+   * first, or the way is not clear — of bodies, of cliffs, of a trap, of a spell about to land.
+   */
+  private auraWay(b: Brain, hero: SimUnit, s: Sense): Pt | null {
+    const aura = this.host.world.units.get(this.port?.unit(AURA_GLOBAL, b.player + 1) ?? 0);
+    if (!aura || aura.hp <= 0 || aura.vanished || aura.summonLeft <= 0 || hero.stunned) return null;
+    if (b.wall && dist(aura, b.wall) > WALL_KEEP) return null;
+    if (intoStrike(s.strikes, hero, aura) || s.strikes.some((k) => strikes(k, aura))) return null;
+    // A mage that keeps out of the front does not walk into a melee monster's arms for a blow. (One that
+    // shoots reaches it here as well as there.)
+    if (b.back && s.foes.some((f) => (f.weapon?.range ?? 100) <= 200 && dist(f, aura) <= (f.weapon?.range ?? 100) + f.radius + hero.radius)) return null;
+    const things = this.units()
+      .filter((u) => u.id !== hero.id && u.id !== aura.id && !u.building && !u.flying && !u.locust && !u.hidden && u.radius > 0
+        && dist(u, hero) <= AURA_LOOK && (!this.hostileTo(b.player, u) || this.host.visible(b.player, u.x, u.y)))
+      .map((u) => ({ x: u.x, y: u.y, r: u.radius }))
+      .concat(s.hazards.map((h) => ({ x: h.x, y: h.y, r: h.r + HAZARD_MARGIN })));
+    const grid = this.host.world.grid;
+    return auraStep(hero, { x: aura.x, y: aura.y, left: aura.summonLeft }, AURA_TAKE, things, (x, y) => {
+      const [cx, cy] = grid.worldToCell(x, y);
+      return grid.walkable(cx, cy);
+    });
+  }
+
+  /** GO AND GET IT, ahead of the fight and never ahead of its life: only `survivePass` asks, once it
+   *  has decided to stay. A blow already swung is let land, and so is a cast. */
+  private auraPass(b: Brain, hero: SimUnit, s: Sense): boolean {
+    if (!s.aura || this.midCast(b, hero, true)) return false;
+    if (hero.swingLeft >= 0 && hero.swingLeft <= AURA_SWING) return false;
+    this.move(b, hero, s.aura.x, s.aura.y);
+    return true;
   }
 
   /** Is it in the middle of a cast worth finishing — winding up, or (if `channels`) holding one? A cast
