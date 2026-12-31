@@ -1,6 +1,7 @@
 import type { DataSource } from "../vfs/types";
 import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
+import { showChangelog } from "./changelogDialog";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { arg, findFrame, num, setProp, str } from "./mapBrowser";
 import { isRoc } from "../data/edition";
@@ -27,10 +28,9 @@ import { exitApp } from "../assets/nativeInstall";
  * reference prints its build in, so it is the one this line takes.
  *
  * Ours names the project instead of a patch number, and — unlike the reference's, which is
- * inert text — it OPENS THE REPO in a new tab (see `linkRepo`).
+ * inert text — it OPENS THE CHANGELOG (see `linkChangelog`, ui/changelogDialog.ts).
  */
 const VERSION_FRAME = "OpenWar3VersionText";
-const REPO_URL = "https://github.com/elevchyt/openwar3";
 
 /** The running version, stamped in from package.json at build time (vite.config.ts) — the same
  *  number electron-builder puts on the artifact and the updater compares against, so what is on
@@ -130,7 +130,7 @@ export function mountFdfMainMenu(
     // anchor AND the disabled state with it (ui/fdf/render.ts).
     onBuild: (s) => {
       screen = s;
-      linkRepo(s);
+      linkChangelog(s, () => void showChangelog({ container, vfs }));
       for (const name of OFFLINE_BUTTONS) s.setEnabled(name, false);
       // A whole-game mod is played alone for now: nothing in a room says who has it, and a player
       // without it would be looking at another game's units.
@@ -229,7 +229,7 @@ function wearOtherEdition(frame: FdfFrame): void {
 }
 
 /**
- * Make the version line a link to the repo, opening in a new tab.
+ * Make the version line open the changelog.
  *
  * A TEXT frame is a div with one span in it (ui/fdf/render.ts `paintText`), and every FDF
  * frame is `pointer-events: none` — so the span is wrapped in an anchor that takes the
@@ -245,16 +245,16 @@ function wearOtherEdition(frame: FdfFrame): void {
  * text going white — but this line starts white (the reference's build colour), and white has
  * nowhere brighter to go. So it lights to the gold of its sibling template instead.
  */
-function linkRepo(s: FdfScreen): void {
+function linkChangelog(s: FdfScreen, open: () => void): void {
   const el = s.frame(VERSION_FRAME);
   const span = el?.querySelector("span");
   if (!span || span.parentElement?.tagName === "A") return;
 
   const a = document.createElement("a");
   a.className = "fdf-version-link";
-  a.href = REPO_URL;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
+  a.setAttribute("role", "button");
+  a.addEventListener("click", open);
+  setGameTip(a, "What's new");
   a.style.setProperty("--fdf-link-color", span.style.color);
   span.style.color = ""; // inherited from the anchor now — see above
   span.replaceWith(a);

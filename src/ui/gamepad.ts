@@ -619,7 +619,7 @@ function dpad(button: number): void {
  *  part of the dropdown; a list row's delete action is part of the row). */
 const FOCUSABLE = [
   ".fdf-button", ".fdf-popup", ".fdf-checkbox", ".fdf-slider", ".fdf-list-row", ".fdf-editbox-input",
-  ".ow3-glue-btn", ".hk-slot", ".load-gate-link",
+  ".ow3-glue-btn", ".hk-slot", ".load-gate-link", ".fdf-version-link",
 ].join(", ");
 /** …and while a context menu is up (ui/contextMenu.ts) its rows, and nothing else. The menus
  *  themselves as a LIVE collection, because the question is asked every frame (ui/modal.ts). */

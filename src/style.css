@@ -216,6 +216,23 @@ body.in-game {
 .update-release-link:hover,
 .update-release-link.pad-hover { filter: brightness(1.2); }
 
+/* The changelog (ui/changelogDialog.ts): the release notes in a text area of the game's. A bold word
+   is white on the softer body, a heading is the label gold, and a bullet's second line starts under
+   its first word. */
+.changelog-dialog .fdf-textarea-line { color: #cfcabd; line-height: 1.4; padding-right: 0.8em; }
+.changelog-dialog .cl-head { color: rgb(252, 211, 18); font-size: 1.16em; margin-top: 0.75em; }
+.changelog-dialog .cl-sub { color: rgb(252, 211, 18); margin-top: 0.6em; }
+.changelog-dialog .cl-head:first-child, .changelog-dialog .cl-sub:first-child { margin-top: 0; }
+.changelog-dialog .cl-item { padding-left: 0.95em; text-indent: -0.95em; margin-top: 0.28em; }
+.changelog-dialog .cl-item.cl-depth-1 { margin-left: 1.2em; }
+.changelog-dialog .cl-item.cl-depth-2 { margin-left: 2.4em; }
+.changelog-dialog .cl-text { margin-top: 0.4em; }
+.changelog-dialog .cl-text:first-child { margin-top: 0; }
+.changelog-dialog .cl-below { mask-image: linear-gradient(#000 calc(100% - 1.6em), transparent); }
+.changelog-dialog .cl-above { mask-image: linear-gradient(transparent, #000 1.6em); }
+.changelog-dialog .cl-above.cl-below { mask-image: linear-gradient(transparent, #000 1.6em calc(100% - 1.6em), transparent); }
+.changelog-star { width: 0.95em; height: 0.95em; margin-right: 0.45em; vertical-align: -0.1em; }
+
 /* The hotkey editor's command card (ui/hotkeyEditor.ts, issue #156). A 4×3 grid of the game's
    own button icons in their Buttonpos slots, each wearing the in-game card's key badge — the
    `.hud-count-badge.hud-hotkey-badge` rules below are reused as they are, so the key reads

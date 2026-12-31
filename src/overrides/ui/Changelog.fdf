@@ -1,0 +1,246 @@
+// OpenWar3's own glue dialog: what changed in each version, opened from the version line in the
+// corner of the main menu (ui/changelogDialog.ts). The words are GitHub's release notes.
+//
+// **Why a file of ours.** 1.30.4 has no such window, and `UI\FrameDef\` is the player's
+// (src/overrides/README.md). It is declared in the game's own language out of the game's own
+// templates and art, as the hotkey editor is.
+//
+// **The arrows** are the campaign screen's round button (`GlueScreen-CampaignButton-Arrow`, with
+// its pressed and greyed art), and the left one is the same button mirrored: the glue has no pair.
+// Its picture stands in the middle 48 of 64 texels, so the frames are cut a third larger than they
+// look and overlap.
+//
+// **The notes scroll** under the in-game text areas' bar (`EscMenuScrollBarTemplate`, a bare track
+// and a round bead), the one a long map description wears in Custom Game.
+//
+// THREE LOOKS of one window, with the same frame names, so the screen does not care which it is.
+
+Frame "BACKDROP" "ChangelogArrowUp" {
+    BackdropBackground "UI\Widgets\Glues\GlueScreen-CampaignButton-Arrow.blp",
+    BackdropBlendAll,
+}
+Frame "BACKDROP" "ChangelogArrowDown" {
+    BackdropBackground "UI\Widgets\Glues\GlueScreen-CampaignButton-Arrow-Down.blp",
+    BackdropBlendAll,
+}
+Frame "BACKDROP" "ChangelogArrowOff" {
+    BackdropBackground "UI\Widgets\Glues\GlueScreen-CampaignButton-Arrow-Disabled.blp",
+    BackdropBlendAll,
+}
+
+Frame "GLUETEXTBUTTON" "ChangelogNewerTemplate" {
+    Width 0.044,
+    Height 0.044,
+    ControlStyle "AUTOTRACK",
+    ControlBackdrop "ChangelogNewerUp",
+    Frame "BACKDROP" "ChangelogNewerUp" INHERITS "ChangelogArrowUp" { }
+    ControlPushedBackdrop "ChangelogNewerDown",
+    Frame "BACKDROP" "ChangelogNewerDown" INHERITS "ChangelogArrowDown" { }
+    ControlDisabledBackdrop "ChangelogNewerOff",
+    Frame "BACKDROP" "ChangelogNewerOff" INHERITS "ChangelogArrowOff" { }
+}
+Frame "GLUETEXTBUTTON" "ChangelogOlderTemplate" {
+    Width 0.044,
+    Height 0.044,
+    ControlStyle "AUTOTRACK",
+    ControlBackdrop "ChangelogOlderUp",
+    Frame "BACKDROP" "ChangelogOlderUp" INHERITS "ChangelogArrowUp" { BackdropMirrored, }
+    ControlPushedBackdrop "ChangelogOlderDown",
+    Frame "BACKDROP" "ChangelogOlderDown" INHERITS "ChangelogArrowDown" { BackdropMirrored, }
+    ControlDisabledBackdrop "ChangelogOlderOff",
+    Frame "BACKDROP" "ChangelogOlderOff" INHERITS "ChangelogArrowOff" { BackdropMirrored, }
+}
+
+// The Battle.net dialogue box, which the hotkey editor and the Mods dialogs stand on too.
+Frame "BACKDROP" "ChangelogDialogBox" {
+    BackdropTileBackground,
+    BackdropBackground  "UI\Widgets\BattleNet\bnet-dialoguebox-background.blp",
+    BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
+    BackdropCornerSize  0.064,
+    BackdropBackgroundSize  0.128,
+    BackdropBackgroundInsets 0.01 0.01 0.01 0.01,
+    BackdropEdgeFile  "UI\Widgets\BattleNet\bnet-dialoguebox-border.blp",
+}
+
+// --- 1. BOX: the notes straight on the dialogue box, the version beside the arrows. ---------------
+Frame "DIALOG" "ChangelogBox" {
+    Width 0.54,
+    Height 0.47,
+
+    DialogBackdrop "ChangelogBackdrop",
+    Frame "BACKDROP" "ChangelogBackdrop" INHERITS "ChangelogDialogBox" { }
+
+    Frame "GLUETEXTBUTTON" "ChangelogOlder" INHERITS WITHCHILDREN "ChangelogOlderTemplate" {
+        SetPoint TOPLEFT, "ChangelogBox", TOPLEFT, 0.028, -0.022,
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogNewer" INHERITS WITHCHILDREN "ChangelogNewerTemplate" {
+        SetPoint TOPLEFT, "ChangelogOlder", TOPRIGHT, -0.008, 0.0,
+    }
+    Frame "TEXT" "ChangelogTitle" INHERITS "StandardTitleTextTemplate" {
+        Width 0.24,
+        Height 0.024,
+        SetPoint LEFT, "ChangelogNewer", RIGHT, 0.004, 0.0,
+        FontColor 0.99 0.827 0.0705 1.0,
+        FontJustificationH JUSTIFYLEFT,
+        FontJustificationV JUSTIFYMIDDLE,
+    }
+    Frame "TEXT" "ChangelogDate" INHERITS "StandardSmallTextTemplate" {
+        Width 0.17,
+        Height 0.024,
+        SetPoint TOPRIGHT, "ChangelogBox", TOPRIGHT, -0.04, -0.032,
+        FontJustificationH JUSTIFYRIGHT,
+        FontJustificationV JUSTIFYMIDDLE,
+    }
+    Frame "TEXTAREA" "ChangelogNotes" {
+        Width 0.462,
+        Height 0.312,
+        SetPoint TOPLEFT, "ChangelogBox", TOPLEFT, 0.04, -0.074,
+        FrameFont "MasterFont", 0.0125, "",
+        TextAreaLineHeight 0.0125,
+        TextAreaLineGap 0.0,
+        TextAreaInset 0.0,
+        TextAreaScrollBar "ChangelogScrollBar",
+        Frame "SCROLLBAR" "ChangelogScrollBar" INHERITS WITHCHILDREN "EscMenuScrollBarTemplate" { }
+    }
+
+    Frame "BACKDROP" "ChangelogStarBackdrop" INHERITS "StandardMenuSingleButtonBaseBackdrop" {
+        SetPoint BOTTOMLEFT, "ChangelogBox", BOTTOMLEFT, 0.012, 0.008,
+        BackdropMirrored,
+        Frame "GLUETEXTBUTTON" "ChangelogStar" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.159,
+            SetPoint TOPLEFT, "ChangelogStarBackdrop", TOPLEFT, 0.032, -0.015625,
+            ButtonText "ChangelogStarText",
+            Frame "TEXT" "ChangelogStarText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+    Frame "BACKDROP" "ChangelogCloseBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
+        Width 0.2325,
+        Height 0.0525,
+        SetPoint BOTTOMRIGHT, "ChangelogBox", BOTTOMRIGHT, -0.012, 0.012,
+        Frame "GLUETEXTBUTTON" "ChangelogClose" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.095,
+            Height 0.025,
+            SetPoint TOPRIGHT, "ChangelogCloseBackdrop", TOPRIGHT, -0.031, -0.013,
+            ButtonText "ChangelogCloseText",
+            Frame "TEXT" "ChangelogCloseText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+}
+
+// --- 2. STONE: the in-game menu's panel (F10), the notes in a sunken box, the version centred. ----
+Frame "FRAME" "ChangelogStone" {
+    Width 0.46,
+    Height 0.52,
+
+    Frame "BACKDROP" "ChangelogBackdrop" INHERITS "EscMenuBackdrop" {
+        SetAllPoints,
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogOlder" INHERITS WITHCHILDREN "ChangelogOlderTemplate" {
+        SetPoint TOPLEFT, "ChangelogStone", TOPLEFT, 0.024, -0.024,
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogNewer" INHERITS WITHCHILDREN "ChangelogNewerTemplate" {
+        SetPoint TOPLEFT, "ChangelogOlder", TOPRIGHT, -0.008, 0.0,
+    }
+    Frame "TEXT" "ChangelogTitle" INHERITS "EscMenuTitleTextTemplate" {
+        Width 0.24,
+        Height 0.022,
+        SetPoint TOP, "ChangelogStone", TOP, 0.012, -0.027,
+        FontJustificationH JUSTIFYCENTER,
+    }
+    Frame "TEXT" "ChangelogDate" INHERITS "EscMenuLabelTextTemplate" {
+        Width 0.24,
+        Height 0.014,
+        SetPoint TOP, "ChangelogTitle", BOTTOM, 0.0, 0.0,
+        FontColor 0.7 0.7 0.7 1.0,
+        FontJustificationH JUSTIFYCENTER,
+    }
+    Frame "TEXTAREA" "ChangelogNotes" INHERITS WITHCHILDREN "EscMenuTextAreaTemplate" {
+        Width 0.402,
+        Height 0.36,
+        SetPoint TOP, "ChangelogStone", TOP, 0.0, -0.072,
+        FrameFont "MasterFont", 0.0125, "",
+        TextAreaLineHeight 0.0125,
+        TextAreaInset 0.012,
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogStar" INHERITS WITHCHILDREN "EscMenuButtonTemplate" {
+        Width 0.21,
+        SetPoint BOTTOMLEFT, "ChangelogStone", BOTTOMLEFT, 0.029, 0.034,
+        ButtonText "ChangelogStarText",
+        Frame "TEXT" "ChangelogStarText" INHERITS "EscMenuButtonTextTemplate" { }
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogClose" INHERITS WITHCHILDREN "EscMenuButtonTemplate" {
+        Width 0.186,
+        SetPoint BOTTOMRIGHT, "ChangelogStone", BOTTOMRIGHT, -0.029, 0.034,
+        ButtonText "ChangelogCloseText",
+        Frame "TEXT" "ChangelogCloseText" INHERITS "EscMenuButtonTextTemplate" { }
+    }
+}
+
+// --- 3. LIST: a wider box with every version down the left, under the arrows. ----------------------
+Frame "DIALOG" "ChangelogList" {
+    Width 0.7,
+    Height 0.5,
+
+    DialogBackdrop "ChangelogBackdrop",
+    Frame "BACKDROP" "ChangelogBackdrop" INHERITS "ChangelogDialogBox" { }
+
+    Frame "GLUETEXTBUTTON" "ChangelogOlder" INHERITS WITHCHILDREN "ChangelogOlderTemplate" {
+        SetPoint TOPLEFT, "ChangelogList", TOPLEFT, 0.028, -0.022,
+    }
+    Frame "GLUETEXTBUTTON" "ChangelogNewer" INHERITS WITHCHILDREN "ChangelogNewerTemplate" {
+        SetPoint TOPLEFT, "ChangelogOlder", TOPRIGHT, -0.008, 0.0,
+    }
+    Frame "FRAME" "ChangelogVersionsBox" {
+        Width 0.17,
+        Height 0.33,
+        SetPoint TOPLEFT, "ChangelogList", TOPLEFT, 0.036, -0.074,
+    }
+    Frame "TEXT" "ChangelogTitle" INHERITS "StandardTitleTextTemplate" {
+        Width 0.26,
+        Height 0.024,
+        SetPoint TOPLEFT, "ChangelogList", TOPLEFT, 0.226, -0.032,
+        FontColor 0.99 0.827 0.0705 1.0,
+        FontJustificationH JUSTIFYLEFT,
+        FontJustificationV JUSTIFYMIDDLE,
+    }
+    Frame "TEXT" "ChangelogDate" INHERITS "StandardSmallTextTemplate" {
+        Width 0.17,
+        Height 0.024,
+        SetPoint TOPRIGHT, "ChangelogList", TOPRIGHT, -0.04, -0.032,
+        FontJustificationH JUSTIFYRIGHT,
+        FontJustificationV JUSTIFYMIDDLE,
+    }
+    Frame "TEXTAREA" "ChangelogNotes" {
+        Width 0.436,
+        Height 0.33,
+        SetPoint TOPLEFT, "ChangelogList", TOPLEFT, 0.226, -0.074,
+        FrameFont "MasterFont", 0.0125, "",
+        TextAreaLineHeight 0.0125,
+        TextAreaLineGap 0.0,
+        TextAreaInset 0.0,
+        TextAreaScrollBar "ChangelogScrollBar",
+        Frame "SCROLLBAR" "ChangelogScrollBar" INHERITS WITHCHILDREN "EscMenuScrollBarTemplate" { }
+    }
+    Frame "BACKDROP" "ChangelogStarBackdrop" INHERITS "StandardMenuSingleButtonBaseBackdrop" {
+        SetPoint BOTTOMLEFT, "ChangelogList", BOTTOMLEFT, 0.008, 0.012,
+        BackdropMirrored,
+        Frame "GLUETEXTBUTTON" "ChangelogStar" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.159,
+            SetPoint TOPLEFT, "ChangelogStarBackdrop", TOPLEFT, 0.032, -0.015625,
+            ButtonText "ChangelogStarText",
+            Frame "TEXT" "ChangelogStarText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+    Frame "BACKDROP" "ChangelogCloseBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
+        Width 0.2325,
+        Height 0.0525,
+        SetPoint BOTTOMRIGHT, "ChangelogList", BOTTOMRIGHT, -0.012, 0.016,
+        Frame "GLUETEXTBUTTON" "ChangelogClose" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.095,
+            Height 0.025,
+            SetPoint TOPRIGHT, "ChangelogCloseBackdrop", TOPRIGHT, -0.031, -0.013,
+            ButtonText "ChangelogCloseText",
+            Frame "TEXT" "ChangelogCloseText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+}

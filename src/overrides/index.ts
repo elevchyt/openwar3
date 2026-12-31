@@ -9,6 +9,7 @@ import joinAddressDialogFdf from "./ui/JoinAddressDialog.fdf?raw";
 import mapSitesDialogFdf from "./ui/MapSitesDialog.fdf?raw";
 import replayBrowserDialogFdf from "./ui/ReplayBrowserDialog.fdf?raw";
 import hotkeyEditorFdf from "./ui/HotkeyEditor.fdf?raw";
+import changelogFdf from "./ui/Changelog.fdf?raw";
 import loadingFdf from "./ui/Loading.fdf?raw";
 import localMultiplayerCreateFdf from "./ui/LocalMultiplayerCreate.fdf?raw";
 import localMultiplayerJoinFdf from "./ui/LocalMultiplayerJoin.fdf?raw";
@@ -541,6 +542,13 @@ export const REPLAY_BROWSER_DIALOG_OVERRIDE: FdfOverride = {
 export const HOTKEY_EDITOR_OVERRIDE: FdfOverride = {
   id: "ow3-hotkey-editor",
   source: hotkeyEditorFdf,
+};
+
+/** The changelog (`ui/changelogDialog.ts`): a glue dialog of ours, in three looks. See
+ *  `ui/Changelog.fdf`. */
+export const CHANGELOG_OVERRIDE: FdfOverride = {
+  id: "ow3-changelog",
+  source: changelogFdf,
 };
 
 /**
