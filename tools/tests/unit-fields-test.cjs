@@ -382,7 +382,7 @@ function w3u(customs, originals) {
 function baseDef(over = {}) {
   return {
     id: "uaco", name: "Acolyte", typeName: "acolyte", race: "undead",
-    model: "units\\undead\\Acolyte\\Acolyte.mdx", modelScale: 1, selScale: 1,
+    model: "units\\undead\\Acolyte\\Acolyte.mdx", modelScale: 1, selScale: 1, selZ: 0,
     animWalkSpeed: 200, animRunSpeed: 200, animBlend: 0.15, animProps: [], attachAnimProps: [], attachLinkProps: [],
     soundSet: "Acolyte", tint: [1, 1, 1], targType: "ground",
     weaponSound: "", lumberSound: "", armorSound: "Flesh",

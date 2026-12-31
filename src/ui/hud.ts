@@ -5336,6 +5336,7 @@ export class GameHud {
       // Mana, under the HP bar, only for a unit that has a pool (issue #109) — the same
       // -1 = "no pool" contract the hero bar uses.
       bars.manaTrack.hidden = ic.manaFrac < 0;
+      slot.classList.toggle("no-pool", ic.manaFrac < 0); // …whose place its margin keeps (style.css)
       bars.mana.style.clipPath = `inset(0 ${(1 - Math.max(0, Math.min(1, ic.manaFrac))) * 100}% 0 0)`;
       // Only the very last drawn icon can carry the overflow count.
       const showMore = overflow > 0 && i === SEL_GRID_MAX - 1;

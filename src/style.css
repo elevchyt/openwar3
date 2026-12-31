@@ -3138,11 +3138,18 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
   /* The ACTIVE sub-group's icons are drawn larger than the rest, bars and all. Read off the
      original client on a six-icon row of its 345-pixel panel: 50 against 44, both centred on one
      line and one 56-pixel pitch. So: 104 % and 92 % of our column, and the smaller one let down by
-     half the difference. */
+     half the difference.
+     Every icon takes the SAME height off the row, active or not and with a mana bar or without: what
+     it lacks is margin under it. Otherwise a row is as tall as its tallest icon, and Tab from a
+     Footman to a Dragonhawk Rider pushed the rows below down a few pixels. */
   width: 92%;
   justify-self: center;
   margin-top: 6%;
+  --sel-spare: 6%;
+  --sel-pool: 0px;
+  margin-bottom: calc(var(--sel-spare) + var(--sel-pool));
 }
+.hud-sel-icon.no-pool { --sel-pool: calc(var(--sel-bar, 3px) + 3px); } /* a track and the gap over it */
 .hud-sel-icon-art {
   position: relative; /* the "+N" badge sits over the picture, not over the bars */
   aspect-ratio: 1;
@@ -3155,7 +3162,7 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
 /* Focused sub-group: the gold frame is the picture's, but the GLOW belongs to the whole
    icon — art and bars together — so a focused unit reads as one lit block rather than a lit
    picture with two unlit strips hanging off the bottom of it. */
-.hud-sel-icon.focused { width: 104%; margin-top: 0; box-shadow: 0 0 5px 1px rgba(240, 200, 80, 0.8); }
+.hud-sel-icon.focused { width: 104%; margin-top: 0; --sel-spare: 0%; box-shadow: 0 0 5px 1px rgba(240, 200, 80, 0.8); }
 .hud-sel-icon.focused .hud-sel-icon-art { border-color: #f0c850; }
 /* The bars are the SAME thing the world draws over a unit's head (see .unit-hpbar-track):
    the game's own black frame, 1px above and below the fill, with the tinted

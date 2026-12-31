@@ -2331,10 +2331,10 @@ export class AiPlayer {
     const cost = (u: SimUnit): number => (this.onGold(u) ? 2 : u.resKind === "lumber" ? 1 : 0);
     for (const site of sites) {
       const pick = free
-        .filter((u) => u.hp > 0 && !u.constructing)
+        .filter((u) => u.hp > 0 && !u.constructing && world.mayWorkOn(u.id, site.id))
         .sort((a, b) => cost(a) - cost(b)
           || Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(b.x - site.x, b.y - site.y))[0];
-      if (!pick) return;
+      if (!pick) continue;
       if (this.host.execute(this.player, { c: "order", unitId: pick.id, order: { kind: "buildresume", buildingId: site.id }, queued: false })) {
         free.splice(free.indexOf(pick), 1);
         this.orphanSince.set(site.id, now); // given its grace again, should this worker be lost too

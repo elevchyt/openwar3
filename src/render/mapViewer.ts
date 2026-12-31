@@ -656,7 +656,6 @@ const RETICLE_FRAMES = 8;
 // below. A fraction of the ICON rather than absolute px because the icon is sized off a live
 // inventory slot and the console scales with the window; the gauntlet never does.
 const CARRIED_ITEM_OFFSET: [number, number] = [-0.014 / 0.027, -0.008 / 0.0266];
-const BUILD_CLEAR_TIMEOUT = 2; // seconds a builder waits for units to vacate before giving up
 // Command-card icons that aren't tied to a specific unit/ability: the order row
 // (Move/Stop/Hold/Attack/Patrol), a worker's Build/Repair, Cancel, and the four
 // race rally-point flags. Warmed up-front with the data-driven icons so the very
@@ -9336,7 +9335,7 @@ export class MapViewerScene {
   /** When a worker walking to raise a new building (`buildPending`) reaches its
    *  site, clear any of our own units off the footprint, then spawn the
    *  foundation (under construction) and attach it as builder. If the site can't
-   *  be cleared within BUILD_CLEAR_TIMEOUT, give up and refund. A guard set
+   *  be cleared in time (SimWorld.siteVerdict), give up and refund. A guard set
    *  prevents a double-spawn during the async model load — the worker keeps its
    *  `buildPending` (so the sim holds queued follow-ups) until assignBuilder clears it. */
   private tickPendingBuild(dt: number): void {
@@ -9445,8 +9444,9 @@ export class MapViewerScene {
         continue;
       }
       const fp = def.pathTex ? this.footprintFor(def.pathTex) : null;
-      const occupants = fp ? this.footprintOccupants(fp, pb.x, pb.y, w.id) : [];
-      if (occupants.length === 0) {
+      const waited = this.buildWait.get(w.id) ?? 0;
+      const verdict = fp ? world.siteVerdict(w.id, pb.x, pb.y, (fp.w * PATHING_CELL) / 2, (fp.h * PATHING_CELL) / 2, waited) : "clear";
+      if (verdict === "clear") {
         // Site clear (only the builder was there) → raise the foundation.
         this.buildWait.delete(w.id);
         const workerId = w.id;
@@ -9462,44 +9462,18 @@ export class MapViewerScene {
         } else world.cancelPendingBuild(workerId); // no world to raise it in → refund
         continue;
       }
-      // Units are standing where the building must go. Our own were already walked off it
-      // when the order was given (SimWorld.clearBuildSite, every tick while it is pending, and
-      // keeping whatever job they had), so what is left is boxed in or somebody else's. Another
-      // player's body is not ours to move, ally or enemy: "Unable to build there.", at once. (A
-      // computer waits it out like the rest — it would only give the same order again.) For our
-      // own, count down the patience window; when it expires, cancel (the sim refunds the cost).
-      const waited = (this.buildWait.get(w.id) ?? 0) + dt;
-      const theirs = occupants.some((o) => o.owner !== w.owner) && !world.computerPlayers.has(w.owner);
-      if (theirs || waited >= BUILD_CLEAR_TIMEOUT) {
+      // Units are standing where the building must go. Our own walk off it by themselves
+      // (SimWorld.clearBuildSite, every tick while it is pending); another player's may or may not.
+      // The worker waits a moment either way, and then "Unable to build there." (the sim refunds
+      // the cost).
+      if (verdict === "refuse") {
         this.buildWait.delete(w.id);
         world.cancelPendingBuild(w.id);
         world.refuseTo(w.owner, "Cantplace");
       } else {
-        this.buildWait.set(w.id, waited);
+        this.buildWait.set(w.id, waited + dt);
       }
     }
-  }
-
-  /** Movable ground units whose hull overlaps a building footprint (excluding the
-   *  builder). These are what must vacate before the structure can rise.
-   *
-   *  Two kinds of body do NOT hold the raise up. A unit of the BUILDER's own that is walking
-   *  is leaving the site or crossing it — the sim sends ours off the moment the order is given
-   *  (SimWorld.clearBuildSite) — and a gold crew on its round trip is an unbroken stream of
-   *  them, so waiting for a gap cancelled any site laid across the mine→hall line; whoever is
-   *  caught on the cells when the stamp lands is put back on open ground by clearRaisedSite.
-   *  And a Wisp working a tree is up in the canopy, standing on no ground at all. */
-  private footprintOccupants(fp: Footprint, x: number, y: number, excludeId: number): SimUnit[] {
-    const world = this.rts!.simWorld;
-    const halfW = fp.w * 16; // cell = 32 world units → half-extent = cells × 16
-    const halfH = fp.h * 16;
-    const owner = world.units.get(excludeId)?.owner;
-    const out: SimUnit[] = [];
-    for (const u of world.units.values()) {
-      if (u.id === excludeId || (u.owner === owner && u.moving)) continue;
-      if (bodyOnSite(u, x, y, halfW, halfH)) out.push(u);
-    }
-    return out;
   }
 
   /** Bodies of OTHER players (an ally's, an enemy's, a creep's) on the site under the cursor, as
@@ -13680,7 +13654,7 @@ export class MapViewerScene {
     // blend that washes out as a terrain splat — issue #34 f/u). The BLP is still named so
     // the entry loads/draws; its pixels are ignored.
     // …and on a BRIDGE it is painted on the planks rather than tessellated over the streambed
-    // below them (RingInfo.deck, SplatOptions.floor).
+    // below them, and round a FLYER it hangs in the air (RingInfo.deck, SplatOptions.floor).
     // …DOTTED for one of ours an ally is driving under shared control (issue #397).
     this.ringSplats.add(key, info.x, info.y, half, texture, { tint: [vcolor[0], vcolor[1], vcolor[2]], mask: true, dotted: !!info.dashed, floor: info.deck });
     live.add(key);

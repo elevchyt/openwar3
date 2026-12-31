@@ -120,6 +120,7 @@ const settled = (u) => { u.morphT = 0; world.tickRootSettle(u); world.recomputeS
   world.toggleRoot(u);
   settled(u);
   check("uprooted, the move order it refused is taken", world.issueMove(u.id, 900, 900), true);
+  world.units.delete(u.id); // off the ground the next case roots on, which would wait for it
 }
 
 // --- Root is a WALK to a site, even a site under its own feet ---------------------------
@@ -135,7 +136,7 @@ const settled = (u) => { u.morphT = 0; world.tickRootSettle(u); world.recomputeS
   check("ordering it to root where it stands is accepted", world.issueRootAt(u.id, u.x, u.y), true);
   check("…as an order with a destination, not a plant", u.uprooted, true);
   check("…which it holds until it has arrived", JSON.stringify(u.rootPending), JSON.stringify({ x: 512, y: 512 }));
-  world.tickRootAt(u); // it is standing on the spot already: this is the arrival
+  world.tickRootAt(u, 0.05); // it is standing on the spot already: this is the arrival
   check("…and then it plants", u.uprooted, false);
   check("…on the site rather than beside it", [u.x, u.y], [512, 512]);
   settled(u);
@@ -154,7 +155,7 @@ const settled = (u) => { u.morphT = 0; world.tickRootSettle(u); world.recomputeS
   // Straight to the arrival: the walk itself is an ordinary move order and belongs to the
   // pathing tests, and what is under test here is what happens once it has stopped short.
   u.rootPending = { x: 768, y: 768 };
-  world.tickRootAt(u);
+  world.tickRootAt(u, 0.05);
   check("planting starts from where the walk stopped", [Math.round(u.x), Math.round(u.y)], [816, 768]);
   u.morphT = u.rootSettle.dur / 2;
   world.tickRootSettle(u);

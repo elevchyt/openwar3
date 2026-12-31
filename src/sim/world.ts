@@ -1932,10 +1932,10 @@ const ANCIENT_REST_DELAY = 2;
  *  dropped rather than teleported from further out. */
 const ROOT_ARRIVE_SLACK = 64;
 
-/** How long an Ancient that has reached its site gives its owner's OWN units to finish walking off
- *  it (seconds), before it plants and whoever is still boxed in there is put on open ground
- *  (`pushOutOfFootprint`). The same patience a builder has (mapViewer's BUILD_CLEAR_TIMEOUT). */
-const ROOT_CLEAR_TIME = 2;
+/** How long a worker or an Ancient that has reached its site waits for whoever stands on it to leave
+ *  (seconds), before it gives up with "Unable to build there." / "Unable to root there." In no data
+ *  file: the original's, as the developer remembers it ("around 3 seconds"). */
+const SITE_CLEAR_TIME = 3;
 
 /**
  * Does `u` stand on the ground a building centred at (x,y) would take — in the way of it?
@@ -1950,6 +1950,13 @@ export function bodyOnSite(u: SimUnit, x: number, y: number, halfW: number, half
 }
 
 const MAX_QUEUED_ORDERS = 35; // WC3 action-queue cap (shift-queued ORDERS on a unit)
+/** Is `u` a worker about its work — a gold or lumber round trip, a building it is raising or mending?
+ *  It is walked round a build site rather than off it (resumeOffSite), and its traffic across one
+ *  holds nothing up. */
+function onTheJob(u: SimUnit): boolean {
+  return u.constructing > 0 || u.order === "repair" || (!!u.worker && (u.order === "harvest" || u.order === "return"));
+}
+
 /** The two orders that, at the end of a worker's queue, mean "and stay there": it does not go back
  *  to the job it was on (queueOrder, interruptGatherLoop). */
 const endsJob = (o: QueuedOrder): boolean => o.kind === "stop" || o.kind === "hold";
@@ -8577,6 +8584,16 @@ export class SimWorld {
     const t = u.escortId !== null ? this.units.get(u.escortId) : undefined;
     if (!t || this.hostile(u, t)) u.escortId = null;
     else if (this.issueFollow(u.id, t.id)) u.followPush = 0; // back to its place, not told to close in
+  }
+
+  /** May this worker take up a building that is still going up? Only one of its own race, or one it
+   *  could have founded itself (a custom map's worker, whose `Builds` list may name anything): a
+   *  Peasant does not hammer at a Barracks an Orc is raising. MENDING a finished one is another
+   *  matter, and any race's worker does it (repairRefusal). */
+  mayWorkOn(workerId: number, buildingId: number): boolean {
+    const w = this.units.get(workerId);
+    const b = this.units.get(buildingId);
+    return !!w?.worker && !!b?.building && (w.race === b.race || !!this.techReg?.builds(w.typeId).includes(b.typeId));
   }
 
   /** Assign a worker to construct a building (walk there; progress advances
@@ -16494,7 +16511,10 @@ export class SimWorld {
 
   /** Walk the player's own units off every build site that has been ordered. Called once a
    *  tick (and at once from issueBuildNew, so the order and the shuffle are one moment), and
-   *  idempotent: a unit already walking to ground off the site is left to walk. */
+   *  idempotent: a unit already walking to ground off the site is left to walk.
+   *
+   *  A unit that has been ORDERED onto the site is let through: it goes where it was sent, and only
+   *  then steps off again. Turning it back on the way would refuse the player's own order. */
   private tickBuildSites(): void {
     let any = false;
     for (const w of this.units.values()) {
@@ -16520,15 +16540,52 @@ export class SimWorld {
       const r = half + body;
       const on = (x: number, y: number): boolean => Math.abs(x - pb.x) < r && Math.abs(y - pb.y) < r;
       const dest = o.moving && o.path.length ? o.path[o.path.length - 1] : null;
-      // Standing on it, or on its way to STOP on it. A unit merely crossing is left alone —
-      // the raise does not wait on a unit of ours that is walking (tickPendingBuild).
-      if (!on(o.x, o.y) && !(dest && on(dest[0], dest[1]))) continue;
-      if (dest && !on(dest[0], dest[1])) continue; // already leaving
+      if (onTheJob(o)) {
+        // A worker standing on it, or on its way to WORK from it: another stand spot serves as well.
+        if (!(dest ? on(dest[0], dest[1]) : on(o.x, o.y))) continue;
+      } else {
+        if (!on(o.x, o.y)) continue;
+        // Still going somewhere: leaving, crossing, or sent to this very spot and not there yet.
+        if (o.moving || o.order === "move" || o.order === "attackmove" || o.order === "patrol") continue;
+        if (o.order === "idle" && o.orderQueue.length) continue; // its next order takes it away
+      }
       if ((this.siteNudgedAt.get(o.id) ?? -Infinity) > this.elapsed - SITE_NUDGE_COOLDOWN) continue;
       this.siteNudgedAt.set(o.id, this.elapsed);
       this.resumeOffSite(o, pb.x, pb.y, half);
     }
   }
+
+  /**
+   * The builder (or the Ancient) has reached its site and has stood there `waited` seconds: may the
+   * building rise? "wait" while anybody is on the ground, "refuse" once SITE_CLEAR_TIME has gone by
+   * with somebody still there — ours, an ally's or an enemy's alike — and "clear" the moment they
+   * have left.
+   *
+   * Two kinds of our own body do not refuse it. A worker on its round trip is an unbroken stream, so
+   * waiting for a gap in one cancelled any site laid across the mine→hall line: it is not waited for
+   * at all. A unit walking off or across is waited for, but not given up over. Whoever of them is
+   * caught when the stamp lands is put on open ground (clearRaisedSite, pushOutOfFootprint).
+   */
+  siteVerdict(builderId: number, x: number, y: number, halfW: number, halfH: number, waited: number): "clear" | "wait" | "refuse" {
+    const owner = this.units.get(builderId)?.owner;
+    let anybody = false;
+    let stays = false;
+    for (const u of this.units.values()) {
+      if (u.id === builderId || !bodyOnSite(u, x, y, halfW, halfH)) continue;
+      let passing = false;
+      if (u.owner === owner && u.moving) {
+        if (onTheJob(u)) continue;
+        const end = u.path[u.path.length - 1];
+        passing = !end || Math.abs(end[0] - x) >= halfW + u.radius || Math.abs(end[1] - y) >= halfH + u.radius;
+      }
+      anybody = true;
+      if (!passing) stays = true;
+    }
+    if (!anybody) return "clear";
+    if (waited < SITE_CLEAR_TIME) return "wait";
+    return stays ? "refuse" : "clear";
+  }
+
   /**
    * A foundation has just been stamped: put every ground body still standing on its cells back
    * on open ground, and re-plan whoever was about to walk THROUGH them.
@@ -16925,7 +16982,10 @@ export class SimWorld {
       case "follow": return this.issueFollow(id, o.targetId, o.offX, o.offY);
       case "harvest": return this.issueHarvest(id, o.res, o.nodeId, o.ax, o.ay);
       case "returnresources": return this.issueReturnResources(id, o.depotId);
-      case "buildresume": this.assignBuilder(id, o.buildingId, o.ax, o.ay); return true;
+      case "buildresume":
+        if (!this.mayWorkOn(id, o.buildingId)) return false;
+        this.assignBuilder(id, o.buildingId, o.ax, o.ay);
+        return true;
       case "repair": return this.issueRepair(id, o.buildingId, o.hpPerSec, o.goldPerHp, o.lumberPerHp);
       case "buildnew": this.issueBuildNew(id, o.defId, o.x, o.y, o.gold, o.lumber, o.paid); return true;
       case "drink": return this.issueDrink(id, o.wellId);
@@ -16988,9 +17048,8 @@ export class SimWorld {
   /** An Ancient walking to a site it was told to plant on has stopped: settle it there.
    *  Nothing happens while it is still moving. Returns whether it planted.
    *
-   *  The ground is asked again here, as a builder's is: another player's body on it is not ours to
-   *  move, so the order is off and the player is told ("Unable to root there."). Our own were sent
-   *  off it when the order was given (clearBuildSite) and get a moment to finish. */
+   *  The ground is asked again here, as a builder's is (siteVerdict): whoever stands on it gets a
+   *  moment to leave, and if they have not the order is off ("Unable to root there."). */
   private tickRootAt(u: SimUnit, dt: number): boolean {
     const site = u.rootPending;
     if (!site || u.moving || !u.uprooted) return false;
@@ -17000,19 +17059,17 @@ export class SimWorld {
       return this.giveUpRoot(u);
     }
     const half = this.siteOf(u)?.half ?? 0;
-    let ours = false;
-    for (const o of this.units.values()) {
-      if (half <= 0) break;
-      if (o === u || !bodyOnSite(o, site.x, site.y, half, half)) continue;
-      if (o.owner !== u.owner) return this.giveUpRoot(u);
-      ours = true;
+    if (half > 0) {
+      const verdict = this.siteVerdict(u.id, site.x, site.y, half, half, site.waited ?? 0);
+      site.waited = (site.waited ?? 0) + dt;
+      if (verdict === "wait") return false;
+      if (verdict === "refuse") return this.giveUpRoot(u);
     }
-    if (ours && (site.waited = (site.waited ?? 0) + dt) < ROOT_CLEAR_TIME) return false;
     u.rootPending = null;
     // The site is handed to the plant itself, which walks the last stretch onto it across the
     // root animation instead of jumping there (SimUnit.rootSettle).
     if (!this.toggleRoot(u, site)) return this.giveUpRoot(u);
-    this.pushOutOfFootprint(u.id); // …and whoever of ours could not get off by itself
+    this.pushOutOfFootprint(u.id); // …and whoever of ours was still walking across it
     return true;
   }
 

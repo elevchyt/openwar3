@@ -1720,6 +1720,8 @@ export class Authority {
     // it is the player's live intent rather than a stale client's echo.
     const u = this.sim.units.get(id);
     if (!u || (isOffField(u) && !u.insideBuild)) return false;
+    // A half-built structure of another race is refused before anything is dropped for it.
+    if (o.kind === "buildresume" && !this.sim.mayWorkOn(id, o.buildingId)) return false;
     this.notePlayerOrder(id, o); // fire EVENT_..._ISSUED_ORDER for the trigger engine
     // …but it takes those orders WITHOUT leaving the job. Every order for a peon in the wall
     // goes into its queue, shift or no shift — an unqueued one REPLACING the queue, exactly as

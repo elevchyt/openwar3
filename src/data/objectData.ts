@@ -160,6 +160,7 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // different column from the model scale above and the one the click radius is measured in
   // (SEL_RADIUS_PER_SCALE). Azure Tower Defense sets it on 37 of its types.
   ussc: (d, v) => { d.selScale = n(v); },
+  uslz: (d, v) => { d.selZ = n(v); }, // "Art - Selection Circle - Height" (unitUI selZ)
   uble: (d, v) => { d.animBlend = n(v); },
   // "Art - Animation - Walk/Run Speed": the gait the walk clips were AUTHORED at, which the
   // renderer re-rates the cycle against — see UnitDef.animWalkSpeed. A model swapped in by
@@ -491,7 +492,6 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   umxp: "no terrain pitch/roll on models (maxPitch)", umxr: "no terrain pitch/roll on models (maxRoll)",
   uscb: "no bull-scaling (scaleBull)",
   usew: "no selection circle on water flag", ushr: "no shadow-on-water flag",
-  uslz: "no selection-circle Z offset (selZ)",
   utcc: "no custom team colour (customTeamColor)", utco: "no team-colour override (teamColor)",
   uisz: "no swim launch/impact heights (impactSwimZ)", ulsz: "no swim launch/impact heights (launchSwimZ)",
 

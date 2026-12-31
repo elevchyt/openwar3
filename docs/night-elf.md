@@ -361,8 +361,10 @@ uprooting lifts the stamp and carries it (`SimUnit.rootedStamp`), and planting l
 down — snapped to the build grid, where a fresh building would go.
 
 The spot itself is cleared like a worker's build site: the player's own units are walked off it when
-the order is given (`clearBuildSite`), and one of anybody else's on it refuses the order, at the click
-(`strangersOnSite`) or on arrival (`giveUpRoot`, `Cantroot`).
+the order is given (`clearBuildSite`). One that is ORDERED onto it is let through, and steps off once it
+has got there. One of anybody else's is refused at the click (`strangersOnSite`). On arrival the Ancient,
+like a worker, waits three seconds for whoever is there to leave (`siteVerdict`), and then gives up with
+"Unable to root there." (`giveUpRoot`).
 
 Planting also has to **stop and let go first**. An uprooted Ancient holds a mover's reservation
 and, mid-step, a claim on the tile ahead; asking `footprintBuildable` while it still holds them

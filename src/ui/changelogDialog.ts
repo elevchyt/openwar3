@@ -122,9 +122,7 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
       },
       onBuild: (s) => {
         screen = s;
-        const older = s.frame("ChangelogOlder"), newer = s.frame("ChangelogNewer"), star = s.frame("ChangelogStar");
-        if (older) setGameTip(older, "Previous version");
-        if (newer) setGameTip(newer, "Next version");
+        const star = s.frame("ChangelogStar");
         if (star) setGameTip(star, REPO_URL);
         const caption = s.frame("ChangelogStarText")?.querySelector("span");
         caption?.prepend(lucideIcon(Star, { class: "changelog-star", fill: "currentColor", "aria-hidden": "true" }));

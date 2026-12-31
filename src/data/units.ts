@@ -167,6 +167,7 @@ export interface UnitDef {
    *  height. 0 for nearly every ground unit. */
   occlusionHeight: number;
   selScale: number; // Art - Selection Scale (unitUI "scale"); ring size basis
+  selZ: number; // Art - Selection Circle - Height (unitUI "selZ"): 230 on a flyer, 0 on the ground
   /** Art - Animation - Walk Speed / Run Speed (unitUI "walk"/"run"). NOT how fast the unit
    *  moves — the movement speed at which the model's "Walk" / "Walk Fast" clips were AUTHORED
    *  to look natural at 1.0x playback. They are literal copies of the MDX sequence's own
@@ -831,6 +832,7 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       modelScale: u ? num(u, "modelScale", 1) : 1,
       occlusionHeight: u ? num(u, "occH", 0) : 0,
       selScale: u ? num(u, "scale", 1) : 1,
+      selZ: u ? num(u, "selZ", 0) : 0,
       animWalkSpeed: u ? num(u, "walk", 0) : 0,
       animRunSpeed: u ? num(u, "run", 0) : 0,
       animBlend: u ? num(u, "blend", 0.15) : 0.15,
@@ -1311,6 +1313,7 @@ export function destructibleUnitDef(d: {
     // 128 for a tree, 60 for a crate. `selScale` is a MULTIPLE of the 72-unit circle a
     // unit at scale 1 wears (SEL_RADIUS_PER_SCALE), so the diameter converts by 72.
     selScale: (d.selCircle || d.radius * 2 || 72) / 72,
+    selZ: 0,
     animWalkSpeed: 0,
     animRunSpeed: 0,
     animBlend: 0.15,

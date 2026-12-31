@@ -86,6 +86,7 @@ function seat(units, opts = {}) {
       hauntsMines: () => false,
       stashOf: () => ({ gold: opts.gold ?? 1000, lumber: opts.lumber ?? 1000 }),
       pendingTrained: () => [],
+      mayWorkOn: (w, b) => (opts.foreign ? !opts.foreign(w, b) : true),
       repairRefusal: (w, b) => (opts.refuse ? opts.refuse(w, b) : null),
       ...(opts.rates ? { repairRates: () => opts.rates } : {}),
     },
@@ -350,6 +351,18 @@ console.log("\n-- a scaffold whose builder is gone is finished (resumeOrphans) -
   host.world.elapsed = 10;
   ai.resumeOrphans();
   check("a site somebody is building is left alone", asked.length, 0);
+}
+{
+  // A scaffold of another race's (an ally's gift, a charmed worker's) is nobody's here to raise.
+  const site = building("hbar", 40, { constructionLeft: 30 });
+  const idle = worker("idle");
+  for (const u of [site, idle]) u.weapons = [];
+  const { ai, asked, host } = seat([site, idle], { foreign: () => true });
+  host.world.elapsed = 0;
+  ai.resumeOrphans();
+  host.world.elapsed = 10;
+  ai.resumeOrphans();
+  check("a scaffold no worker of ours may raise is left alone", asked.length, 0);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

@@ -346,6 +346,9 @@ export interface RingInfo {
    * units below the planks its unit is visibly standing on. Where there is a deck the ring is
    * drawn FLAT on the deck instead — a deck has no terrain corners to conform to, and it is
    * flat enough to need none.
+   *
+   * An AIR unit's circle is flat for the same reason and hangs in the air round it
+   * (RtsController.ringInTheAir), so it is stated here too.
    */
   deck?: number;
   radius: number;
@@ -10028,7 +10031,7 @@ export class RtsController {
   private resumeBuildAt(picked: number, queued: boolean): boolean {
     const target = this.sim.units.get(picked);
     if (!target) return false;
-    const workers = [...this.orderees].filter((id) => !!this.sim.units.get(id)?.worker);
+    const workers = [...this.orderees].filter((id) => this.sim.mayWorkOn(id, picked)); // of its own race
     const spread = ringTargets(this.sim, workers, target.x, target.y, target.radius, SPEED_BUILD_SPREAD);
     let any = false;
     for (const id of workers) {
@@ -10790,6 +10793,23 @@ export class RtsController {
     return this.sim.passiveWritten(this.localPlayer, slot) && this.sim.passivePlayers(this.localPlayer, slot) === false;
   }
 
+  /** The circle round one unit, wherever it is drawn: selected, hovered, boxed or indicated. */
+  private ringRound(e: Entry, u: RenderUnit): RingInfo {
+    return { x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.ringInTheAir(e, u) ?? this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+  }
+
+  /** The world height an air unit's circle floats at, or undefined for one that lies on the ground.
+   *  `Units\UnitUI.slk` `selZ` ("Art - Selection Circle - Height") says how high: 230 on every
+   *  flyer that has one, a hair under the 240 most of them fly at, and 0 on everything that walks.
+   *  It rides up and down with the body — over a wood, off the ground as a Destroyer lifts, and down
+   *  to the ground with one a net has landed. */
+  private ringInTheAir(e: Entry, u: RenderUnit): number | undefined {
+    const def = this.registry.get(e.typeId);
+    if (!def?.selZ || e.moveHeight <= 0) return undefined;
+    const up = def.selZ + e.moveHeight - lift(def.moveHeight) + (e.over ?? 0);
+    return this.standZ(e, u.x, u.y) + Math.max(up, 0);
+  }
+
   /** Ground-circle info for every selected unit (the renderer draws each ring as
    *  a flat model on the terrain so geometry occludes it). */
   selectionRings(): RingInfo[] {
@@ -10804,9 +10824,7 @@ export class RtsController {
       // Buildings get a ring sized to their footprint (a constant tiny ring is
       // hidden under the model); units keep the constant ring. Neutral Passive
       // entities ring yellow.
-      // Air units' ring floats at their flight altitude (e.moveHeight matches the
-      // model's drawn base), so it hugs the unit instead of sitting on the ground.
-      if (u && e) out.push({ x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
+      if (u && e) out.push({ ...this.ringRound(e, u), dashed: this.allyDrives(id) });
     }
     if (this.selectedMine !== null) {
       const m = this.sim.mines.get(this.selectedMine);
@@ -10828,7 +10846,7 @@ export class RtsController {
     const u = this.frameUnit(id);
     const e = this.byId.get(id);
     if (!u || !e || isOffField(u)) return null;
-    return { x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+    return this.ringRound(e, u);
   }
 
   /** Ground-circles for the units currently inside the live drag-box, so the player previews
@@ -10839,7 +10857,7 @@ export class RtsController {
     for (const id of this.previewIds) {
       const u = this.frameUnit(id);
       const e = this.byId.get(id);
-      if (u && e) out.push({ x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
+      if (u && e) out.push(this.ringRound(e, u));
     }
     return out;
   }
@@ -10851,7 +10869,7 @@ export class RtsController {
     if (this.hovered !== null && !this.selected.has(this.hovered)) {
       const u = this.frameUnit(this.hovered);
       const e = this.byId.get(this.hovered);
-      if (u && e) return { x: this.bodyX(e, u), y: this.bodyY(e, u), z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+      if (u && e) return this.ringRound(e, u);
     }
     if (this.hoveredMine !== null && this.hoveredMine !== this.selectedMine) {
       const m = this.sim.mines.get(this.hoveredMine);

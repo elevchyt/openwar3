@@ -254,7 +254,6 @@ function linkChangelog(s: FdfScreen, open: () => void): void {
   a.className = "fdf-version-link";
   a.setAttribute("role", "button");
   a.addEventListener("click", open);
-  setGameTip(a, "What's new");
   a.style.setProperty("--fdf-link-color", span.style.color);
   span.style.color = ""; // inherited from the anchor now — see above
   span.replaceWith(a);

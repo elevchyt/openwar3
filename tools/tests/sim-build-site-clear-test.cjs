@@ -255,6 +255,55 @@ console.log("RAISE — a body caught on the cells when the stamp lands is put ba
   }
 }
 
+// A unit the player SENDS onto the spot goes there; it is only then that it steps off again.
+console.log("SENT THERE — a unit ordered onto a site reaches it before it leaves it");
+{
+  const SITE = [2560, 2560];
+  const { world } = makeWorld();
+  const builder = addUnit(world, 2, SITE[0] - 2400, SITE[1]);
+  world.issueBuildNew(builder.id, "hhou", SITE[0], SITE[1], 80, 20, true);
+  const foot = addUnit(world, 1, SITE[0] + 700, SITE[1], false);
+  world.issueOrder(foot.id, { kind: "move", x: SITE[0], y: SITE[1] });
+  let nearest = Infinity;
+  run(world, 9, () => { nearest = Math.min(nearest, Math.hypot(foot.x - SITE[0], foot.y - SITE[1])); });
+  check("it got to where it was sent", nearest < 24, `nearest ${nearest.toFixed(0)}`);
+  check("…and is off the site again", !onSite(foot, SITE[0], SITE[1]), `at ${foot.x.toFixed(0)},${foot.y.toFixed(0)}`);
+  check("…while the builder is still walking", !!builder.buildPending && builder.moving);
+}
+
+console.log("WAIT — the builder gives whoever stands there three seconds, then gives up");
+{
+  const SITE = [2560, 2560];
+  const { world } = makeWorld();
+  const builder = addUnit(world, 2, SITE[0] - 130, SITE[1]);
+  const ask = (waited) => world.siteVerdict(builder.id, SITE[0], SITE[1], SITE_HALF, SITE_HALF, waited);
+  check("an empty site is clear at once", ask(0) === "clear");
+  const foe = addUnit(world, 1, SITE[0], SITE[1], false);
+  foe.owner = foe.team = 1;
+  check("an enemy on it is waited for", ask(0) === "wait" && ask(2.9) === "wait");
+  check("…and refuses it after three seconds", ask(3) === "refuse");
+  world.issueMove(foe.id, SITE[0] + 900, SITE[1]);
+  run(world, 2);
+  check("…but not once it has left", ask(1) === "clear");
+  const ours = addUnit(world, 3, SITE[0], SITE[1], false);
+  world.issueMove(ours.id, SITE[0] + 900, SITE[1]);
+  world.tick(DT);
+  check("one of ours walking off is waited for, and refuses nothing", ask(0) === "wait" && ask(3) === "clear");
+}
+
+console.log("RACE — a worker takes up only its own race's scaffold");
+{
+  const { world } = makeWorld();
+  const peasant = addUnit(world, 1, 2400, 2560);
+  const farm = addBuilding(world, 50, "hhou", 2560, 2560, 80, 30);
+  const burrow = addBuilding(world, 51, "otrb", 2560, 2960, 80, 30, { race: "orc" });
+  check("a Peasant takes up a Farm", world.mayWorkOn(peasant.id, farm.id));
+  check("…and not an Orc Burrow", !world.mayWorkOn(peasant.id, burrow.id));
+  check("the order is refused", !world.issueOrder(peasant.id, { kind: "buildresume", buildingId: burrow.id }) && peasant.constructing === 0);
+  burrow.building.constructionLeft = 0;
+  check("once it stands, he may mend it", world.issueRepair(peasant.id, burrow.id, 10, 0, 0) && peasant.order === "repair");
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) FAILED`);
   process.exit(1);
