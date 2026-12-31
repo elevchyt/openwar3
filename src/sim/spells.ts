@@ -3200,13 +3200,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //
   // Both halves are UNDISPELLABLE — Acid Bomb is on Liquipedia's Dispel roll-call of what no
   // dispel removes (`survivesDispel`), so the armour and the burn run their whole clock.
+  //
+  // No target is a flask whose target DIED under it: it breaks where the body fell, over
+  // everybody round it at the SECONDARY damage (world.ts SPLASHES_WITHOUT_TARGET).
   ANab: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t) return;
     const lvl = def.levelData[rank - 1];
     const life = lvl.duration || 15;
     const tick = d(lvl, 5, 1) || 1;
-    for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
+    for (const o of enemiesInArea(api, caster, def, t?.x ?? ctx.x, t?.y ?? ctx.y, lvl.area || 200)) {
       // The splash is stopped by a shield as well, and spends it (tools/items-lab E). On the one it
       // was thrown at, the whole bomb already was (applySpellEffect).
       if (o !== t && api.shielded(caster, o)) continue;
@@ -3276,13 +3278,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataB "Chance To Miss (%)"       0.45/0.65/0.8
   //   DataC "Movement Speed Modifier"  0.15/0.3/0.5, a POSITIVE number that slows
   ANdh: (api, caster, def, rank, ctx) => {
-    const t = api.getUnit(ctx.targetId);
-    if (!t) return;
+    const t = api.getUnit(ctx.targetId); // none = it died under the flask, as for Acid Bomb
     const lvl = def.levelData[rank - 1];
     const states = silenceStates(lvl, 1);
     // A shield saves the one it was thrown at and nobody beside him (tools/items-lab E).
-    const blocked = api.shielded(caster, t);
-    for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
+    const blocked = !!t && api.shielded(caster, t);
+    for (const o of enemiesInArea(api, caster, def, t?.x ?? ctx.x, t?.y ?? ctx.y, lvl.area || 200)) {
       if (blocked && o === t) continue;
       applySilenceStates(api, o, def, states, "haze", dur(lvl, o) || 12, caster.id);
     }

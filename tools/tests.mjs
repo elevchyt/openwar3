@@ -126,6 +126,7 @@ export const SUITES = {
     "sim-construction-armor-test.cjs",
     "sim-missile-art-test.cjs",
     "sim-missile-disjoint-test.cjs",
+    "sim-flask-dead-target-test.cjs",
     "sim-spell-missile-caster-test.cjs",
     "sim-artillery-test.cjs",
     "sim-pulverize-test.cjs",

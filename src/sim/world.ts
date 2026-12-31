@@ -238,6 +238,9 @@ export interface SimProjectile extends MissileFlight {
    *  was teleported, or climbed into a hold: where it was last seen. The missile stops homing (`targetId` is cleared), flies on to this spot and
    *  dissipates there with nothing delivered — see missileDisjointed. */
   lost?: { x: number; y: number };
+  /** Set beside `lost` when the target was lost by DYING: a thrown flask still breaks and splashes
+   *  where the body fell (SPLASHES_WITHOUT_TARGET); any other missile lands there empty. */
+  targetDied?: boolean;
   /** The ground ITEM this shot was loosed at (issueAttackItem): it flies at the item's spot
    *  (`lost`, or an artillery `area`) and its roll comes off the item's hit points on landing. */
   itemId?: number;
@@ -2059,6 +2062,15 @@ const MAX_CAST_NESTING = 8;
  * other spell missile still lands as the caster that threw it (issue #350).
  */
 const SOURCE_ON_HIT: ReadonlySet<string> = new Set(["AHtb", "AEsh"]);
+
+/**
+ * The spell missiles that go off where they come down though the unit they were thrown at DIED on
+ * the way: the two flasks that break over an `Area1`, Acid Bomb and Drunken Haze ("The flask
+ * breaks upon impact, splashing a powerful acid on nearby hostile units", `[ANab]` Ubertip). In
+ * the original an Acid Bomb whose target dies still reaches the spot and catches whoever stands
+ * round it (the developer, 2026-12-31); the Haze is the same throw, and taken to do the same.
+ */
+const SPLASHES_WITHOUT_TARGET: ReadonlySet<string> = new Set(["ANab", "ANdh"]);
 
 export interface DamageBlow {
   target: EventUnitInfo;
@@ -12843,8 +12855,9 @@ export class SimWorld {
     this.releaseEntangled(u);
     this.units.delete(u.id);
     this.unitsVersion++; // see unitsInOrder
+    this.missilesFlyOn(u);
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
-    this.teleportedFrom.delete(u.id); // a missile at a unit that is gone fizzles; nothing reads these again
+    this.teleportedFrom.delete(u.id); // its missiles have their spot now (missilesFlyOn); nothing reads these again
     this.boardedFrom.delete(u.id);
     this.removals.push(u.id);
     return true;
@@ -12876,8 +12889,9 @@ export class SimWorld {
     if (this.missileCasters.has(u.id)) this.removedMissileCasters.add(u.id); // see SOURCE_ON_HIT
     this.units.delete(u.id);
     this.unitsVersion++; // see unitsInOrder
+    this.missilesFlyOn(u);
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
-    this.teleportedFrom.delete(u.id); // a missile at a unit that is gone fizzles; nothing reads these again
+    this.teleportedFrom.delete(u.id); // its missiles have their spot now (missilesFlyOn); nothing reads these again
     this.boardedFrom.delete(u.id);
     this.removals.push(u.id);
     this.unitDrops.delete(u.id);
@@ -33139,7 +33153,7 @@ export class SimWorld {
    * Orc Burrow, Goblin Zeppelin and Devour) / the target is teleported / the target dies" —
    * and adds that "abilities with missiles follow the same behaviour as the Missile weapon
    * type", which is why a Storm Bolt disjoints on a Blink exactly as an arrow does. Death is
-   * handled by the caller (the unit is simply gone from `units`); the other three are here,
+   * handled as it happens (missilesFlyOn); the other three are here,
    * plus a fourth the page does not put on that list — invulnerability — argued below.
    *
    * What is NOT in that list is DISTANCE. The community lore that a missile dies at "base
@@ -33288,9 +33302,23 @@ export class SimWorld {
     }
   }
 
+  /** `u` has died, or left the world: every missile homing on it flies on to where it stood
+   *  (`lost`) and comes down there, rather than going off in the air where it happened to be. A
+   *  Possession's soul is the exception, it has nowhere to be without its body (tickPossessions). */
+  private missilesFlyOn(u: SimUnit): void {
+    for (const p of this.projectiles.values()) {
+      if (p.targetId !== u.id || p.lost || p.area || p.wave || p.possession) continue;
+      // One it had already dodged this very step (a Blink, a hold) keeps the spot it dodged from.
+      const dodged = this.missileDisjointed(p, u);
+      p.lost = dodged && dodged !== "fizzle" ? dodged : { x: u.x, y: u.y };
+      p.targetDied = p.lost !== dodged;
+      p.targetId = 0;
+    }
+  }
+
   /** Advance in-flight projectiles toward their (moving) targets; deal damage on
-   *  arrival, and fizzle harmlessly if the target died, or disjointed the shot before
-   *  it landed (missileDisjointed). */
+   *  arrival. One whose target died (missilesFlyOn) or disjointed it (missileDisjointed)
+   *  flies on to a spot instead. */
   private tickProjectiles(dt: number): void {
     this.tickSpiderReturns(dt);
     for (const p of this.projectiles.values()) {
@@ -33312,8 +33340,9 @@ export class SimWorld {
         continue;
       }
       const t = this.units.get(p.targetId);
-      // The target DIED (killUnit deletes it) — the first of the ways a missile misses. The
-      // rest are the disjoint (Blink, a Wind Walk, a step into a Burrow, a Divine Shield).
+      // The first of the ways a missile misses, the target's DEATH, was dealt with as it died
+      // (missilesFlyOn); no unit here is a shot loosed at one already gone. The rest are the
+      // disjoint (Blink, a Wind Walk, a step into a Burrow, a Divine Shield).
       const disjoint = t ? this.missileDisjointed(p, t) : "fizzle";
       if (disjoint && disjoint !== "fizzle") {
         p.lost = disjoint;
@@ -33404,10 +33433,11 @@ export class SimWorld {
     }
   }
 
-  /** Fly a missile whose target was lost (a fade, a teleport, a hold) to the spot it was last seen and let it burst
+  /** Fly a missile whose target was lost (a death, a fade, a teleport, a hold) to the spot it was last seen and let it burst
    *  there EMPTY: the impact clip plays (the arrow hits the ground, the Death Coil pops) but no
    *  damage, orb, spill or spell effect rides it, and no weapon clang sounds — nothing was hit.
-   *  See missileDisjointed. */
+   *  See missileDisjointed. A flask whose target DIED is the one that is not empty
+   *  (SPLASHES_WITHOUT_TARGET). */
   private tickLostProjectile(p: SimProjectile, dt: number): void {
     const l = p.lost!;
     const dx = l.x - p.x;
@@ -33424,6 +33454,10 @@ export class SimWorld {
     p.y = l.y;
     this.projectileImpacts.push({ id: p.id, x: l.x, y: l.y, z: p.impactZ });
     this.dropShotWard(p, l.x, l.y); // the shot still comes down, and so does its cloud
+    if (p.spell && p.targetDied && SPLASHES_WITHOUT_TARGET.has(p.spell.code)) {
+      const caster = this.spellCasterOf(p);
+      if (caster) this.applySpellEffect(p.spell.code, p.spell.rank, caster, { targetId: 0, x: l.x, y: l.y }, this.abilities?.get(p.spell.abilityId));
+    }
     if (p.itemId) this.damageItem(p.itemId, p.damage);
     this.removeProjectile(p.id);
   }
@@ -36840,6 +36874,7 @@ export class SimWorld {
       u.hp = 1;
       u.reviveT = window;
       u.vanished = true;
+      this.missilesFlyOn(u); // it DIED, whatever comes next: a missile in the air lands on the body
       // No clock of its own: standUp takes it off, so the body cannot blink out a tick early.
       u.buffs.push({ kind: "mark", group: REINCARNATION_BODY, timeLeft: Infinity, total: Infinity, sourceId: u.id, value: 0, value2: 0, art: "", fx: [], buffId: "", delay: 0, undispellable: true });
       this.recomputeStats(u); // off the field THIS tick, not next
@@ -37352,8 +37387,9 @@ export class SimWorld {
     this.noteDeadStats(u);
     this.units.delete(u.id); // Map delete during values() iteration is safe
     this.unitsVersion++; // see unitsInOrder
+    this.missilesFlyOn(u);
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
-    this.teleportedFrom.delete(u.id); // a missile at a unit that is gone fizzles; nothing reads these again
+    this.teleportedFrom.delete(u.id); // its missiles have their spot now (missilesFlyOn); nothing reads these again
     this.boardedFrom.delete(u.id);
     this.deaths.push(u.id);
     // …and anything BOUND to it goes with it — "Lasts 50 seconds or until the avatar dies".

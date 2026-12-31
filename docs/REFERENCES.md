@@ -87,7 +87,10 @@ nothing in the air — and decides whether the attack instance is created at all
 line: *"Missile and Artillery-type attacks are unaffected by RMB."* So the widely repeated "a missile
 dies at base range + RMB" is folklore — there is no flight-distance cap in the data, and none is
 invented here. Implemented as `missileDisjointed` in `src/sim/world.ts`
-(`tools/tests/sim-missile-disjoint-test.cjs`).
+(`tools/tests/sim-missile-disjoint-test.cjs`). A missile whose target DIES flies on to where the body
+fell and comes down there (`missilesFlyOn`), empty, except the two thrown flasks: an Acid Bomb still
+splashes whoever stands round the spot (the developer, 2026-12-31), and Drunken Haze is taken to be
+the same throw (`tools/tests/sim-flask-dead-target-test.cjs`).
 
 **Invulnerability wipes status effects, and Mirror Image wipes even that.** Three rules that look
 alike and are not — `dispelUnit` keeps `undispellable`, `clearStatusForInvulnerable` keeps that plus
