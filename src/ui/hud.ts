@@ -1066,12 +1066,13 @@ function bakeRows(rows: readonly (readonly number[])[], w = 64): string {
  *  the FILL height (px) of one of the two stat bars under an icon, which has to come down with
  *  the icon or a 12-column icon would be more bar than art. The largest tier's 5 is STATBAR_ROWS
  *  — the number of fill rows the client shows in a bar floating over a unit — so a big group
- *  icon's bar is the same art at the same size as the one over that unit's head. */
+ *  icon's bar is the same art at the same size as the one over that unit's head. `big` and `small` are the
+ *  focused icon and the others, in percent of a column: the first tier's are the original's. */
 const SEL_GRID_TIERS = [
-  { max: 12, cols: 6, bar: 5, gap: 4 },
-  { max: 24, cols: 8, bar: 4, gap: 3 },
-  { max: 36, cols: 10, bar: 3, gap: 2 },
-  { max: 48, cols: 12, bar: 2, gap: 2 },
+  { max: 12, cols: 6, bar: 5, gap: 4, big: 95, small: 75 },
+  { max: 24, cols: 8, bar: 4, gap: 3, big: 100, small: 86 },
+  { max: 36, cols: 10, bar: 3, gap: 2, big: 104, small: 92 },
+  { max: 48, cols: 12, bar: 2, gap: 2, big: 104, small: 92 },
 ] as const;
 /** How many icons the grid can ever draw — the largest tier. Everything past this is a "+N". */
 const SEL_GRID_MAX = SEL_GRID_TIERS[SEL_GRID_TIERS.length - 1].max;
@@ -5018,6 +5019,8 @@ export class GameHud {
       this.selHpText.dataset.state = barState(sel.maxHp > 0 ? sel.hp / sel.maxHp : 1);
       this.selMpText.textContent = poolReadout(Math.floor(sel.mana), sel.maxMana);
       const icons = this.driver.selectionIcons();
+      // A GROUP is titled by nothing: the original's panel is the icons alone.
+      this.selName.hidden = icons.length > 0;
       if (icons.length > 0) {
         this.showSelectionGrid(icons);
         return;
@@ -5314,6 +5317,8 @@ export class GameHud {
     this.selGrid.style.setProperty("--sel-cols", String(tier.cols));
     this.selGrid.style.setProperty("--sel-bar", `${tier.bar}px`);
     this.selGrid.style.setProperty("--sel-gap", `${tier.gap}px`);
+    this.selGrid.style.setProperty("--sel-big", `${tier.big}%`);
+    this.selGrid.style.setProperty("--sel-small", `${tier.small}%`);
     const overflow = Math.max(0, icons.length - SEL_GRID_MAX);
     this.selGridSlots.forEach((slot, i) => {
       const ic = icons[i];

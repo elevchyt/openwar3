@@ -3098,10 +3098,13 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    count, bar height and gap — 6 columns of big icons for 12 units, down to 12 columns for
    48 — rather than the grid fixing one shape. */
 .hud-sel-grid {
+  /* Where the original starts it, with no name over a group: six icons to a row on the panel's own
+     0.03125 pitch, the first row's top 0.0162 down (a 1.30.4 screenshot at 1080p). */
+  position: absolute; left: calc(var(--fdf) * 0.0072); top: calc(var(--fdf) * 0.0162);
+  width: calc(var(--fdf) * 0.1875);
   display: grid;
   grid-template-columns: repeat(var(--sel-cols, 8), 1fr);
   gap: var(--sel-gap, 3px);
-  padding: 2px;
   align-content: start;
   /* Each icon ends with its OWN bars. Stretched to its row, an Archer beside a Demon Hunter was as
      tall as he is, and the glow round her read as an empty mana bar under a unit that has none. */
@@ -3118,16 +3121,17 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
   padding: 0;
   cursor: pointer;
   /* The ACTIVE sub-group's icons are drawn larger than the rest, bars and all. Read off the
-     original client on a six-icon row of its 345-pixel panel: 50 against 44, both centred on one
-     line and one 56-pixel pitch. So: 104 % and 92 % of our column, and the smaller one let down by
-     half the difference.
+     original client at 1080p on a six-icon row: 50 pixels against 39, both centred on one line and
+     one 56-pixel pitch. `--sel-big` and `--sel-small` are those as shares of the column (the
+     smaller grids, which are ours, use more of theirs: SEL_GRID_TIERS), and the smaller icon is let
+     down by half the difference.
      Every icon takes the SAME height off the row, active or not and with a mana bar or without: what
      it lacks is margin under it. Otherwise a row is as tall as its tallest icon, and Tab from a
      Footman to a Dragonhawk Rider pushed the rows below down a few pixels. */
-  width: 92%;
+  width: var(--sel-small, 75%);
   justify-self: center;
-  margin-top: 6%;
-  --sel-spare: 6%;
+  margin-top: calc((var(--sel-big, 95%) - var(--sel-small, 75%)) / 2);
+  --sel-spare: calc((var(--sel-big, 95%) - var(--sel-small, 75%)) / 2);
   --sel-pool: 0px;
   margin-bottom: calc(var(--sel-spare) + var(--sel-pool));
 }
@@ -3144,7 +3148,7 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
 /* Focused sub-group: the gold frame is the picture's, but the GLOW belongs to the whole
    icon — art and bars together — so a focused unit reads as one lit block rather than a lit
    picture with two unlit strips hanging off the bottom of it. */
-.hud-sel-icon.focused { width: 104%; margin-top: 0; --sel-spare: 0%; box-shadow: 0 0 5px 1px rgba(240, 200, 80, 0.8); }
+.hud-sel-icon.focused { width: var(--sel-big, 95%); margin-top: 0; --sel-spare: 0%; box-shadow: 0 0 5px 1px rgba(240, 200, 80, 0.8); }
 .hud-sel-icon.focused .hud-sel-icon-art { border-color: #f0c850; }
 /* The bars are the SAME thing the world draws over a unit's head (see .unit-hpbar-track):
    the game's own black frame, 1px above and below the fill, with the tinted
