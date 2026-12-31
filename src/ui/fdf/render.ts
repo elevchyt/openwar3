@@ -113,7 +113,8 @@ export interface FdfScreenOptions {
   centerRoot?: boolean;
   /** Centre the root across the screen but hang its TOP edge `IN_GAME_PANEL_TOP` below the top
    *  of it, so a taller panel grows DOWNWARDS: where the game puts every panel it opens over a
-   *  match. Takes `centerRoot`'s place. */
+   *  match, but for the boxes that ask about LEAVING it, which are centred (EscMenu's Exit
+   *  Program, GameDialogHandlers.endsGame). Takes `centerRoot`'s place. */
   hangRoot?: boolean;
   /** Lay the screen out in the authored 4:3 box STRETCHED across the viewport, rather than
    *  scaled by height with the extra width given away. For a screen that is one full-screen

@@ -433,7 +433,10 @@ export class EscMenu {
         rootFrame: "EscMenuMainPanel",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        hangRoot: true,
+        // The Exit Program question stands in the MIDDLE of the screen (the developer's call): it is a
+        // box of its own, which Alt+F4 raises over anything. Every other panel hangs under the clock.
+        centerRoot: panel === "confirmquit",
+        hangRoot: panel !== "confirmquit",
         overrides: [OW3_STRINGS, ESC_TEMPLATES_OVERRIDE, ESC_OPTIONS_OVERRIDE],
         oneLineLabels: true, // the Options panels' rows, as on the glue screen (ui/fdf/rowLabels.ts)
         buildRoot: (lib) => this.rootFrame(lib),
