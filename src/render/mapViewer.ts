@@ -1695,7 +1695,6 @@ export class MapViewerScene {
    *  what it last put on each, so it looks at the object again and re-tints it once the effect
    *  lets go, exactly as it did when it read every doodad's colour back every pass. */
   private readonly fogRecheck = new Set<object>();
-  private cheatBuf = ""; // rolling buffer of typed letters, for WC3 chat cheat codes
   private footprints = new Map<string, Footprint | null>();
   private metrics = new MetricsOverlay();
   private hud: GameHud | null = null;
@@ -7072,7 +7071,7 @@ export class MapViewerScene {
         target.dispatchEvent(new KeyboardEvent("keyup", init));
       },
       // Cheat — "only if the game is single player", which is what `cheatsAllowed` already says.
-      cheat: (code) => void this.typedCheat(code),
+      cheat: (code) => void this.typedCheat(code, (line) => this.hud?.showMessage(line, -1)),
       // DoNotSaveReplay — this match's recording is dropped when it closes (closeReplay).
       doNotSaveReplay: () => {
         this.replayForbidden = true;
@@ -15663,9 +15662,14 @@ export class MapViewerScene {
    * `/dev` is OURS (it opens the dev tools panel — a slash command, so it can never collide
    * with a cheat code the original game has or a word a player means as chat); the rest are the
    * original game's (data/cheats.ts).
+   *
+   * `answer` shows that line; `plain` takes the text when it was no cheat after all, which for
+   * `motherland` is only known once the campaigns are read (a chapter there is not).
    */
-  private typedCheat(text: string): boolean {
+  private typedCheat(text: string, answer: (line: string) => void, plain: () => void = () => undefined): boolean {
     if (!this.cheatsAllowed || !this.rts) return false;
+    const enabled = (now: boolean): void =>
+      answer(this.globalStrings?.strings.get(now ? "CHEATENABLED" : "CHEATDISABLED") ?? (now ? "Cheat enabled!" : "Cheat disabled!"));
     let on = true; // a one-shot is always "enabled"
     if (text.trim().toLowerCase() === "/dev") on = this.hud?.toggleDevTools() ?? false;
     else {
@@ -15675,8 +15679,11 @@ export class MapViewerScene {
       // "Power of the Horde", under the name the install keeps it by.
       else if (typed.do === "song") this.sounds?.playMusic("Sound\\Music\\mp3Music\\PH1.mp3");
       else if (typed.do === "chapter") {
-        void this.chapterMap?.(typed.race, typed.level).then((map) => {
-          if (map && this.rts) this.leaveForLevel(map);
+        void (this.chapterMap?.(typed.race, typed.level) ?? Promise.resolve(null)).catch(() => null).then((map) => {
+          if (!this.rts) return;
+          if (!map) return plain();
+          enabled(true);
+          this.leaveForLevel(map);
         });
         return true;
       } else {
@@ -15688,8 +15695,7 @@ export class MapViewerScene {
         }
       }
     }
-    const key = on ? "CHEATENABLED" : "CHEATDISABLED";
-    this.hud?.showMessage(this.globalStrings?.strings.get(key) ?? (on ? "Cheat enabled!" : "Cheat disabled!"), -1);
+    enabled(on);
     return true;
   }
 
@@ -15743,8 +15749,16 @@ export class MapViewerScene {
       this.metrics.toggle(metric);
       return;
     }
-    if (this.typedCheat(text)) return;
     target = this.chatTargetFor(target);
+    // A cheat's answer stands in the chat where the code would have: the player's own line, on
+    // this screen alone. Nobody is told it and the map's script does not hear it.
+    const answer = (line: string): void => this.showChat({ from: this.localPlayer, text: line, target });
+    if (this.typedCheat(text, answer, () => this.say(text, target))) return;
+    this.say(text, target);
+  }
+
+  /** Send a line as chat: through the host's ruling on a client, straight out anywhere else. */
+  private say(text: string, target: ChatTarget): void {
     const link = this.rts?.matchLinkHandle ?? null;
     // On a CLIENT nothing is shown yet: the host decides who hears this, ourselves included,
     // and its ruling comes straight back. Showing it optimistically would mean a message that
@@ -24490,17 +24504,6 @@ export class MapViewerScene {
     return this.canvas.width / this.canvas.height || 1;
   }
 
-  /** `iseedeadpeople` typed straight at the map, with no chat line open: ours, from before there
-   *  was one. The rest of the codes are chat lines (`typedCheat`). */
-  private checkCheatCode(key: string): void {
-    if (key.length !== 1 || !/[a-z]/i.test(key)) return;
-    this.cheatBuf = (this.cheatBuf + key.toLowerCase()).slice(-16);
-    if (this.cheatBuf.endsWith("iseedeadpeople") && this.cheatsAllowed) {
-      this.rts?.toggleRevealAll();
-      this.cheatBuf = "";
-    }
-  }
-
   /** Register an input listener FOR THE LENGTH OF THE MATCH, remembering how to take it off.
    *
    *  Every surface these hang on outlives the match: `window`, `document`, and the `#map`
@@ -24734,7 +24737,6 @@ export class MapViewerScene {
         return;
       }
       this.keys.add(e.key.toLowerCase());
-      this.checkCheatCode(e.key);
     });
     this.on(window, "keyup", (e: KeyboardEvent) => {
       this.scriptKey(e, false);

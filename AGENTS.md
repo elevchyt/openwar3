@@ -231,6 +231,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Cheat codes:** the original's are typed as chat lines (`src/data/cheats.ts`) and all land in
   `RtsController.cheat`, which asks the rules thread, records the replay and refuses an online
   match. A new switch joins `MIRRORED_CHEATS`, or the page answers wrongly whether it is on.
+  The code has to be the WHOLE line ("warpten now" is chat), and its answer takes the line's place in
+  the typist's own chat: nobody is told it, and the map's script never hears it.
   To test fast: `greedisgood 9999`, `warpten`, `whoisjohngalt`, `synergy`, `pointbreak`.
 - **Match logs:** read [`docs/match-log.md`](docs/match-log.md) before touching
   [`src/game/matchLog.ts`](src/game/matchLog.ts), [`electron/logStore.mjs`](electron/logStore.mjs)

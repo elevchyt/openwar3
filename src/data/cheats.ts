@@ -50,7 +50,8 @@ const AMOUNT: Record<string, MatchCheat[]> = {
   leafittome: ["lumber"],
 };
 
-/** The cheat a chat line is, or null when it is chat. */
+/** The cheat a chat line is, or null when it is chat. The code has to be the WHOLE line: "warpten
+ *  now" is chat, and only the codes that take an amount, an hour or a chapter have more after them. */
 export function parseCheat(line: string): TypedCheat | null {
   const [code, ...args] = line.trim().toLowerCase().split(/\s+/);
   const number = args.length === 1 && /^\d+(\.\d+)?$/.test(args[0]) ? Number(args[0]) : null;

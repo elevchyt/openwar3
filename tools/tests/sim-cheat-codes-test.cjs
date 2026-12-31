@@ -30,7 +30,8 @@ console.log("what is typed");
   check("DayLightSavings with an hour", parseCheat("daylightsavings 13.5"), { do: "match", kinds: ["clock"], n: 13.5 });
   check("…and without", parseCheat("daylightsavings").kinds, ["holdclock"]);
   check("ISeeDeadPeople", parseCheat("ISeeDeadPeople"), { do: "reveal" });
-  for (const chat of ["", "gg", "greedisgood lol", "warpten now", "greed is good", "constructor", "__proto__", "daylightsavings 99", "motherland orc"]) {
+  for (const chat of ["", "gg", "greedisgood lol", "warpten now", "greed is good", "constructor", "__proto__", "daylightsavings 99", "motherland orc",
+    "now warpten", "warptennow", "warpten 5", "whosyourdaddy!", "iseedeadpeople now", "greedisgood 1000 now", "greedisgood -5"]) {
     check(`"${chat}" is chat`, parseCheat(chat), null);
   }
 }
