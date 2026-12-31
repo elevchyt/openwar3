@@ -2786,15 +2786,16 @@ export class RtsController {
   }
 
   /** The same test for a GOLD MINE, which is not a sim unit and so has its own pick path (it is
-   *  found from the ground point, not from the unit entries — see mineAt). A mine is a building
-   *  like any other: the fog keeps its image once you have explored it, but the image is not the
-   *  mine. You cannot select it, hover it, send a worker into it or rally to it until something
-   *  of yours is looking at it. */
+   *  found from the ground point, not from the unit entries — see mineAt). Only the BLACK keeps a
+   *  mine from you: one standing in explored fog is hovered (yellow ring, yellow hand), selected,
+   *  rallied to and sent workers at like one in sight. Read off footage of the original, where five
+   *  Peons are right-clicked onto a mine nobody is near. What it holds is the last reading
+   *  (snapshot.ts sends no gold for a mine out of sight), and a crew label still wants eyes. */
   private fogBlocksMine(m: { x: number; y: number }): boolean {
-    return this.local.fogBlocksAt(m);
+    return !this.local.hasExplored(m);
   }
 
-  /** The gold mine at a ground point — the ONLY way a mine is picked, so that the fog gate holds
+  /** The gold mine at a ground point — the ONLY way a mine is picked, so that the gate above holds
    *  for every click that can land on one (select, hover, right-click harvest, rally). */
   private mineAt(x: number, y: number, radius: number): SimMine | null {
     const m = this.sim.nearestMine(x, y, radius);
@@ -2883,7 +2884,7 @@ export class RtsController {
       const u = this.sim.units.get(this.hovered);
       if (u && this.fogBlocksClick(u)) this.hovered = null;
     }
-    // A selected gold mine drops out the same way the moment its last watcher leaves.
+    // A gold mine stays selected in the fog, and drops out only with the black mask back over it.
     const sm = this.selectedMine !== null ? this.sim.mines.get(this.selectedMine) : null;
     if (sm && this.fogBlocksMine(sm)) this.selectedMine = null;
     const hm = this.hoveredMine !== null ? this.sim.mines.get(this.hoveredMine) : null;
@@ -8070,7 +8071,7 @@ export class RtsController {
         this.lastVoiceId = null;
         return;
       }
-      // Fogged mines are images, not click targets — and a covered one is its building (above).
+      // A mine in explored fog is a click target too (fogBlocksMine) — and a covered one is its building (above).
       const m = this.minePickAt(g[0], g[1], 300).mine;
       if (m) {
         this.selected.clear();
@@ -12921,7 +12922,7 @@ export class RtsController {
     // Workers in the selection right-clicking a resource start harvesting.
     // Generous pick radii: mines are 4×4 tiles, and clicking a tree canopy
     // lands the ground ray well behind the trunk.
-    // …and you cannot mine what you cannot see. A covered mine was its building, above.
+    // …and you cannot mine what you have never seen. A covered mine was its building, above.
     const mine = this.minePickAt(hit[0], hit[1], 320).mine;
     if (mine) {
       // An UPROOTED Tree of Life right-clicked onto a free mine goes and TAKES it — the night
@@ -13090,7 +13091,7 @@ export class RtsController {
     const target = picked !== null ? this.sim.units.get(picked) : undefined;
     let mine = target?.mineId ? this.sim.mines.get(target.mineId) ?? null : null;
     const hit = this.groundPoint(cssX, cssY);
-    if (!mine && hit) mine = this.mineAt(hit[0], hit[1], 320); // …and you cannot mine what you cannot see
+    if (!mine && hit) mine = this.mineAt(hit[0], hit[1], 320); // …and you cannot mine what you have never seen
     if (mine && this.sendToMine(mine, prim, queued)) { this.ack(false); return; }
     const treeHit = this.treePickPoint() ?? hit; // raised plane → clicking up the tree still hits
     const tree = treeHit ? this.sim.nearestTree(treeHit[0], treeHit[1], 140) : null;
@@ -14195,8 +14196,7 @@ export class RtsController {
    * economy: only the local player's and their allies' workers are counted (`readsSideOf` —
    * a watcher reads everybody's), and a crewed mine of the enemy's floats nothing, not even
    * the denominator, because how full their mine is is what scouting is for. It needs EYES:
-   * a mine in the fog floats none (`fogBlocksMine`, the same gate its hover and its click
-   * take), though with a worker of yours on it you have them. And on a client it is the
+   * a mine in the fog floats none (its hover and its click ask less: `fogBlocksMine`), though with a worker of yours on it you have them. And on a client it is the
    * authority's answer (`MineSnapshot.crew`, computed per recipient by the same
    * `mineCrewFor`), because the harvest targets it is counted from were never sent.
    *
@@ -14211,7 +14211,7 @@ export class RtsController {
           this.crewedMines.delete(m.id); // a dry mine has no crew to be short of
           continue;
         }
-        if (this.fogBlocksMine(m)) continue; // a live reading needs eyes on the mine
+        if (this.local.fogBlocksAt(m)) continue; // a live reading needs eyes on the mine
         let crew = this.snapshot.active ? this.snapshot.mineCrew(m.id) : this.sim.mineCrewFor(m, this.crewSide);
         // A classic mine whose last worker has been pulled off it answers null (it counts only
         // workers still ON the mine — SimWorld.mineCrewFor), and a label that simply vanished

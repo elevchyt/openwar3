@@ -134,6 +134,9 @@ Other rules the box keeps:
   spell's included, reaches a NEUTRAL building on explored ground: a map's Pearl Reef is worked by
   night and from across the map, with no name under the cursor. A player's remembered building
   stays out of reach. It never wears a health bar, and its panel prints no life.
+- **A gold mine asks only for EXPLORED ground** (`fogBlocksMine`): in the fog it is ringed yellow under
+  the cursor, selected, rallied to and right-clicked by workers as if it were in sight, as footage of the
+  original shows. The gold it reads is the last we saw, and the 3/5 crew label still wants eyes on it.
 - The live marquee **previews exactly what the release will take**, each ring in its own
   allegiance colour (`ringAllegiance`), so the one enemy a box may take previews red rather
   than pretending to be a unit you command.
