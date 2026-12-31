@@ -8379,12 +8379,6 @@ export class MapViewerScene {
     this.suspendDialog = new SuspendDialogOverlay(ui, this.vfs, skin);
     this.cinematic = new CinematicPanelOverlay(ui, this.liveAssets, skin);
     this.dialog = new GameDialogOverlay(ui, this.vfs, skin, {
-      // Every ending carries a way out: the engine's own quit button, or a campaign's "Quit Mission",
-      // which CustomVictoryDialogBJ and CustomDefeatDialogBJ add as an ordinary one.
-      endsGame: (d) => {
-        const quitMission = this.globalStrings?.strings.get("GAMEOVER_QUIT_MISSION");
-        return d.buttons.some((b) => b.quit || (!!quitMission && b.text === quitMission));
-      },
       // WC3 closes a dialog on ANY button click, and a QUIT button additionally ends the
       // game — both are the engine's doing, which is why blizzard.j's MeleeVictoryDialogBJ
       // registers a trigger on its quit button and gives it no action. Order matters: the

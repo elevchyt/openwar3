@@ -54,9 +54,6 @@ const prop = (key: string, ...args: Arg[]): FdfProp => ({ key, args });
 /** A dialog on screen. `onClick` is raised with the clicked button. */
 export interface GameDialogHandlers {
   onClick(button: DialogButtonObj): void;
-  /** Is this the end of the match ("Victory!", "Defeat!", "You were disconnected."), rather than
-   *  something the map asks along the way? */
-  endsGame(dialog: DialogObj): boolean;
 }
 
 export class GameDialogOverlay {
@@ -131,9 +128,7 @@ export class GameDialogOverlay {
         rootFrame: "ScriptDialog",
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
-        // An ending ("Victory!", "Quit Game") is centred; a map's own dialog hangs under the clock.
-        centerRoot: this.handlers.endsGame(d),
-        hangRoot: !this.handlers.endsGame(d),
+        centerRoot: true,
         buildRoot: (lib, measureLines) => this.rootFrame(lib, d, measureLines),
         handlers,
         textOverrides,
