@@ -176,7 +176,9 @@ On the client: `LanLobby.addRelay(url, "official")` (main.ts `lanSession`, once 
 `OFFICIAL_SERVERS`, EU first) watches each as a Servers List row with no ✕, listed first in that
 order, never removed — not by `removeRelay`, not by the beacon's set, and not by `promote`, so
 joining a friend's LAN game leaves them watched; and leaving one official server for another (a
-game hosted in Europe, then one joined in the US) re-watches the one left on a fresh socket. `normalizeRelayUrl` dials a
+game hosted in Europe, then one joined in the US) re-watches the one left on a fresh socket.
+Leaving the ROOM (Cancel, the host closing it, a join refused) goes back to our own relay with
+everything watched again (`goHome`), so "This Computer" is on the Server menu for the next game. `normalizeRelayUrl` dials a
 public hostname with no port `wss://` on 443, where Railway serves a generated domain. The Create
 Game screen's "Server:" row (`LAN_CREATE_OVERRIDE`) picks WHERE a room is announced —
 `LanLobby.host(…, on)` promotes that server's connection exactly as `join` does — lists this

@@ -903,6 +903,81 @@ const ME = { id: 2, name: "Joiner", host: false };
     lobby.close();
   }
 
+  console.log("\nwith the room on a server behind us, we stand on this computer again");
+  {
+    const fresh = async () => {
+      const made = [];
+      const lobby = new LanLobby(() => { const t = fakeTransport(); made.push(t); return t; }, memoryStore());
+      await lobby.connect();
+      lobby.addRelay("openwar3-eu.up.railway.app", "official");
+      lobby.addRelay("192.168.1.42");
+      await tick();
+      const official = made.find((t) => t.url === OFFICIAL);
+      official.onMessage({ t: "rooms", rooms: [{ ...ROOM, id: "4", name: "Theirs" }] });
+      return { made, lobby, official };
+    };
+    const ALL = ["own", "official", "typed"];
+    const kinds = (lobby) => lobby.hostTargets.map((t) => t.kind);
+    {
+      const { made, lobby, official } = await fresh();
+      lobby.host("G", "Host", "Echo Isles", "m", 2, false, OFFICIAL);
+      official.onMessage({ t: "created", room: { ...ROOM, id: "5" }, you: { id: 1, name: "Host", host: true }, token: "tok" });
+      check("hosting there, it is the only place", kinds(lobby), ["official"]);
+      lobby.leave();
+      check("the server hears us go before the line is closed", [official.sent.at(-1).t, official.connected], ["leave", false]);
+      await tick();
+      check("Cancel gives the Server menu everything back, this computer first", kinds(lobby), ALL);
+      made.filter((t) => t.connected && t.url === undefined)[0].onMessage({ t: "rooms", rooms: [{ ...ROOM, id: "1", name: "Mine" }] });
+      check("…and the list our own games", lobby.snapshot.rooms.map((r) => r.key), ["#1"]);
+      lobby.host("G", "Host", "Echo Isles", "m", 2, false, "");
+      check("…and the next game goes up on this computer", made.filter((t) => t.connected && t.url === undefined)[0].sent.map((m) => m.t), ["create"]);
+      lobby.close();
+      check("closing leaves no line open", made.filter((t) => t.connected).length, 0);
+    }
+    {
+      const { lobby, official } = await fresh();
+      lobby.join(`${OFFICIAL}#4`, "Bob");
+      official.onMessage({ t: "error", message: "That game is full." });
+      await tick();
+      check("a join refused does too", kinds(lobby), ALL);
+      check("…and still says why", lobby.snapshot.error, "That game is full.");
+      lobby.close();
+    }
+    {
+      const { lobby, official } = await fresh();
+      lobby.join(`${OFFICIAL}#4`, "Bob");
+      official.onMessage({ t: "joined", room: { ...ROOM, id: "4" }, you: ME, peers: [ME], token: "tok" });
+      official.onMessage({ t: "room-closed", reason: "The host left the game." });
+      await tick();
+      check("a host who closes the room does too", [kinds(lobby), lobby.snapshot.error], [ALL, "The host left the game."]);
+      lobby.close();
+    }
+    {
+      const { lobby, official } = await fresh();
+      lobby.join(`${OFFICIAL}#4`, "Bob");
+      official.onMessage({ t: "joined", room: { ...ROOM, id: "4" }, you: ME, peers: [ME], token: "tok" });
+      lobby.handOff();
+      official.onMessage({ t: "room-closed", reason: "The host left the game." });
+      await tick();
+      check("a MATCH's wire is left alone: ending it is the match's own", lobby.primary, { url: OFFICIAL, kind: "official" });
+      lobby.close();
+    }
+    {
+      const { made, lobby, official } = await fresh();
+      lobby.host("G", "Host", "Echo Isles", "m", 2, false, OFFICIAL);
+      official.onMessage({ t: "created", room: { ...ROOM, id: "5" }, you: { id: 1, name: "Host", host: true }, token: "tok" });
+      const plain = made.length;
+      lobby.leave();
+      const home = made.slice(plain).find((t) => t.url === undefined);
+      await tick();
+      made.slice(plain).find((t) => t.url === FRIEND).onMessage({ t: "rooms", rooms: [{ ...ROOM, id: "9", name: "Friend's" }] });
+      lobby.join(`${FRIEND}#9`, "Bob");
+      await tick();
+      check("a game joined straight after is where we stand, and home is let go", [lobby.primary.url, home.connected], [FRIEND, false]);
+      lobby.close();
+    }
+  }
+
   console.log("\na server that is still knocking cannot have a game put on it");
   {
     const made = [];

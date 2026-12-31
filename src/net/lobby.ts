@@ -249,6 +249,11 @@ export class LanLobby {
   /** Our own relay's game list, kept apart from the merged one so a remote's update cannot be
    *  mistaken for ours (the reconnect consults OURS, and only ours). */
   private ownRooms: RoomInfo[] = [];
+  /** The machines `promote` stopped watching, the one it moved to among them: what `goHome` watches
+   *  again once the game there is behind us. */
+  private away: { url: string; source: RelaySource }[] = [];
+  /** `goHome`'s dial to our own relay, until it answers. Null once anything else has taken over. */
+  private homeward: LobbyTransport | null = null;
   private state: LobbyState = { ...EMPTY };
   /** True while a dropped connection is being recovered — a rejoin is in flight and the
    *  incoming game list is about to be consulted for our room (item 11a-client). */
@@ -615,6 +620,7 @@ export class LanLobby {
     for (const [url, entry] of [...this.remotes]) {
       if (entry.source === "found" && !wanted.has(url)) this.removeRelay(url);
     }
+    this.away = this.away.filter((a) => a.source !== "found" || wanted.has(a.url));
     for (const url of wanted) {
       // `isOurOwn` throws for our own address, and a beacon can legitimately carry it: two copies
       // of the game on one machine hear each other, which is how this gets tested.
@@ -726,6 +732,9 @@ export class LanLobby {
     const t = entry?.transport;
     if (!entry || !t) return; // still knocking: there is nothing yet to promote
     this.remotes.delete(url);
+    letGo(this.homeward);
+    this.homeward = null;
+    this.away.push({ url, source: entry.source });
     if (entry.retry !== null) clearTimeout(entry.retry);
     // The connection we are LEAVING is let go, not lost. A socket we close ourselves still fires
     // its close event a beat later, and the handlers on it are the primary's: `onLost` nulled the
@@ -751,6 +760,7 @@ export class LanLobby {
       if (other.source === "official") continue;
       if (other.retry !== null) clearTimeout(other.retry);
       this.remotes.delete(otherUrl);
+      this.away.push({ url: otherUrl, source: other.source });
       letGo(other.transport);
     }
     // Leaving one OFFICIAL server for another (a game hosted in Europe, then one joined in the
@@ -760,6 +770,43 @@ export class LanLobby {
       this.addRelay(leaving, "official");
       return;
     }
+    this.mergeRooms();
+  }
+
+  /**
+   * Back to our own relay from the one a game took us to (`promote`), with every machine that was
+   * watched before watched again.
+   *
+   * Leaving a room used to leave us STANDING on its server: "This Computer" was gone from the
+   * Create Game screen's Server menu, and with it the games on our own relay and on every address
+   * the player had typed in, until they walked out of Multiplayer and back.
+   *
+   * Never once the match owns the wire (its teardown is `close`), nor in the middle of a
+   * reconnect, whose dial is to the server the game is on.
+   */
+  private goHome(): void {
+    if (!this.primaryUrl || this.handedToMatch || this.reconnecting) return;
+    letGo(this.transport);
+    this.transport = null;
+    this.primaryUrl = undefined;
+    this.playerRun = false;
+    this.ownRooms = [];
+    const away = this.away;
+    this.away = [];
+    for (const { url, source } of away) this.addRelay(url, source);
+    const t = this.newTransport();
+    this.homeward = t;
+    t.onMessage = (m) => this.handle(m);
+    t.onClose = (reason) => { if (this.transport === t) this.onLost(reason); };
+    void t.connect(undefined).then(
+      () => {
+        if (this.homeward !== t) return; // another game was joined, or the screen closed: let go there
+        this.homeward = null;
+        this.transport = t;
+        this.mergeRooms();
+      },
+      () => { if (this.homeward === t) this.homeward = null; }, // no relay of our own (a static page)
+    );
     this.mergeRooms();
   }
 
@@ -780,6 +827,7 @@ export class LanLobby {
     this.mapSent.clear();
     this.mapStarted.clear();
     this.set({ phase: "browsing", room: null, peers: [], you: null, downloads: {} });
+    this.goHome();
   }
 
   refresh(): void {
@@ -1028,6 +1076,9 @@ export class LanLobby {
     // screen is up next.
     letGo(this.transport);
     this.transport = null;
+    letGo(this.homeward);
+    this.homeward = null;
+    this.away = [];
     for (const entry of this.remotes.values()) {
       if (entry.retry !== null) clearTimeout(entry.retry);
       letGo(entry.transport);
@@ -1116,6 +1167,7 @@ export class LanLobby {
         this.mapSent.clear();
         this.mapStarted.clear();
         this.set({ phase: "browsing", room: null, peers: [], you: null, error: m.reason, downloads: {} });
+        this.goHome();
         // Then the match, AFTER the state settles — the same order `peer-rejoin` uses, so
         // anything reading the lobby in response sees the room already gone.
         return this.onRoomClosed(m.reason);
@@ -1152,7 +1204,9 @@ export class LanLobby {
           this.reclaiming = false;
           return this.giveUp(m.message);
         }
-        return this.set({ error: m.message });
+        this.set({ error: m.message });
+        if (!this.state.room) this.goHome(); // a full game, or one that has gone: we are in none
+        return;
       case "seat":
         this.seatAsked?.(m.held, m.left ?? 0);
         this.seatAsked = null;

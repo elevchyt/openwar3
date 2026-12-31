@@ -645,7 +645,8 @@ function lanCreateScreen(vfs: DataSource): { chrome: "BattlenetCustom"; mount: (
         } else {
           // This machine's own relay may still be connecting: WAIT for the socket, since a
           // `LanLobby` with no transport yet drops a send on the floor without a word.
-          void connected.then(announce).catch(() => {}); // the failure is already on screen, on the list we came from
+          // One that answers NOW is not waited for: it may have come up after that first dial failed.
+          void (lobby.primary ? Promise.resolve() : connected).then(announce).catch(() => {}); // the failure is already on screen, on the list we came from
         }
         void glue.goTo(lanLobbyScreen(vfs, { path, info }, advanced));
       },
