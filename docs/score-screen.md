@@ -31,6 +31,12 @@ the menu is built under that black, which `Glue.show` lifts as the panels drop i
 on the loading layer, ABOVE the menus' own fade, so it fades with a veil of its own and hands over
 to `Glue.cover` at full black.
 
+**Where it leads** is the screen the match was SET UP on (`afterMatch`, `main.ts`), as in the
+original: a custom game goes back to the Custom Game screen, still on the map just played and with
+its player rows at their defaults, and a LAN or online game to the list of games. A chapter goes to
+its campaign. The main menu is for a match no such screen started (a replay, a saved game) and for
+a lost connection that still holds the seat, since "Reconnect?" is asked there.
+
 **Nothing is counted once the match is DECIDED** (`MatchStats.freeze`, called where `RemovePlayer`
 decides it and where the wire ends it): a winner who presses Continue Game and goes on razing is
 no longer playing the match the screen records, and Elapsed Time stops at the decision too.

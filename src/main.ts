@@ -305,6 +305,7 @@ function mainMenuScreen(vfs: DataSource): { chrome: "MainMenu"; mount: () => Pro
   return {
     chrome: "MainMenu",
     mount: async () => {
+      afterMatch = null;
       const screen = await mountFdfMainMenu(ui, vfs, {
         onSinglePlayer: () => void glue.goTo(singlePlayerScreen(vfs)),
         onGame: (edition, mod) => void switchGame(vfs, edition, mod),
@@ -666,7 +667,10 @@ function lanLobbyScreen(
     chrome: "MultiplayerPreGameChat",
     mount: () => mountLanLobbyScreen(ui, vfs, editionMaps(), lanSession().lobby, map, {
       onCancel: () => void glue.goTo(lanScreen(vfs)),
-      onStart: (path, info, config, link) => void startGame(mapFileFor(path), info, config, link, undefined, path),
+      onStart: (path, info, config, link) => {
+        afterMatch = lanScreen;
+        void startGame(mapFileFor(path), info, config, link, undefined, path);
+      },
       onCountdownTick: () => glueAudio?.countdownTick(),
     }, advanced),
   };
@@ -688,7 +692,7 @@ function singlePlayerScreen(vfs: DataSource): GlueScreenDef {
     sides: singlePlayerSides,
     // The default hand comes back HERE rather than when Back was clicked — under the black, with
     // the campaign screen already gone (GlueScreenDef.onArrived).
-    onArrived: () => applyMenuCursor(vfs),
+    onArrived: () => { afterMatch = null; applyMenuCursor(vfs); },
     mount: () => mountSinglePlayerMenu(ui, vfs, {
       onCampaign: () => void openCampaignScreen(vfs),
       onCustomCampaign: () => void glue.goTo(customCampaignScreen(vfs)),
@@ -1312,7 +1316,10 @@ function skirmishScreen(vfs: DataSource): { chrome: "SinglePlayerSkirmish"; moun
     chrome: "SinglePlayerSkirmish",
     mount: () => mountSkirmish(ui, vfs, editionMaps(), {
       onCancel: () => void glue.goTo(singlePlayerScreen(vfs)),
-      onStart: (file, info, config, path) => void startGame(file, info, config, undefined, undefined, path),
+      onStart: (file, info, config, path) => {
+        afterMatch = skirmishScreen;
+        void startGame(file, info, config, undefined, undefined, path);
+      },
     }),
   };
 }
@@ -1865,12 +1872,18 @@ function endMatch(): void {
 }
 
 /** Leave the current match (F10 → End Game): tear down the map scene and return to
- *  the main menu over its animated 3D scene. A fresh scene is built next game.
+ *  the menu it was started from (`afterMatch`) over its animated 3D scene. A fresh scene is built next game.
  *
  *  `scores` puts the SCORE SCREEN between the two (issue #199) — handed over by every quit that
  *  asks for one (MapViewerScene.leave), and dismissed by its OK. */
 /** The patch level a replay or a saved game changed, to put back when it is left. */
 let patchWas: string | null = null;
+
+/** The screen the running match was SET UP on, which is where leaving it goes back to: the Custom
+ *  Game screen, still on the map just played and with its player rows back at their defaults, as
+ *  the original does it, or the list of LAN games. Null is the main menu, for a match that no such
+ *  screen started (a replay, a saved game, a seat walked back into). A chapter has its own list. */
+let afterMatch: ((vfs: DataSource) => GlueScreenDef) | null = null;
 
 function exitToMenu(scores: ScoreTable | null = null): void {
   endMatch();
@@ -1911,11 +1924,16 @@ function exitToMenu(scores: ScoreTable | null = null): void {
     if (next > 0 && next < campaigns.length && isCampaignOpen(campaigns, next)) campaignState.campaign = campaigns[next];
   }
   campaignSelectForced = false;
+  // Thrown out of a LAN game that may still hold the seat: the main menu is where "Reconnect?" is
+  // asked (offerReconnect), so that is where it goes.
+  const lost = afterMatch === lanScreen && !!new LanLobby(() => new WebSocketTransport()).pendingMatch()?.match;
+  const behind = lost ? null : afterMatch;
+  afterMatch = null;
   const toMenu = (): void => void showMenuBackground(vfs).then(() => {
     if (!vfs) return;
     // glue.show() plays the chrome's Birth itself, so the DOM and the panel arrive together.
     if (campaign && campaignState) void glue.show(campaignScreen(vfs));
-    else void glue.show(mainMenuScreen(vfs));
+    else void glue.show((behind ?? mainMenuScreen)(vfs));
   });
   lastScores = scores ?? lastScores;
   if (scores && vfs) void showScoreScreen(vfs, scores).then(toMenu);
