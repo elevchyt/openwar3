@@ -2849,7 +2849,9 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
    name stands in the screenshot the rest of this panel was laid over, and how wide it is there (the
    smaller strings match at the file's own size; the game's face runs tighter at this one). */
 .hud-sel-name { font-size: calc(var(--fdf) * 0.01225); line-height: calc(var(--fdf) * 0.013); padding-top: calc(var(--fdf) * 0.0008); margin-bottom: calc(var(--fdf) * -0.0008); color: #fff; text-align: center; white-space: nowrap; text-shadow: calc(var(--fdf) * 0.002) calc(var(--fdf) * 0.002) 0 rgba(0, 0, 0, 0.9); }
-.hud-sel-sub { font-size: calc(var(--fdf) * 0.0085); line-height: 1; color: #c9a24a; text-align: center; }
+/* The class line, for a hero with no XP bar (an enemy's): SimpleInfoPanel.fdf `SimpleClassValue`,
+   the value template's white at 0.0085, hung 0.0055 under the name. */
+.hud-sel-sub { font-size: calc(var(--fdf) * 0.0085); line-height: 1; color: #fff; text-align: center; white-space: nowrap; text-shadow: calc(var(--fdf) * 0.001) calc(var(--fdf) * 0.001) 0 rgba(0, 0, 0, 0.9); }
 .hud-sel-sub:not(:empty) { margin: calc(var(--fdf) * 0.0055) 0; }
 /* Hero XP / summon-timer bar — the label (level + experience, or "Summoned Unit
    (Ns)") sits INSIDE the bar, centred over the purple (XP) / green (summon) fill. */

@@ -95,8 +95,9 @@ off the unit:**
   is that it IS a summon, because a client's own targeting asks that.
   A timed form's clock (a Militia's 40 seconds) and a Hex's or Polymorph's go by the same rule.
 
-To an enemy, `isSummon`/`isIllusion` both report `false`, so the image keeps a hero's XP bar,
-no tint and no timer — an ordinary Blademaster.
+To an enemy, `isSummon`/`isIllusion` both report `false`, so the image reads as any enemy hero
+does: no tint, no timer, and the plain "Level 5 Blademaster" line where its own side sees a bar
+(an enemy's experience is never shown, `SelectionInfo.xpShown`) — an ordinary Blademaster.
 
 An **observer** is told, and is told about BOTH sides. `readsSideOf` is `seesFor` plus the
 watcher's own rule — its seat is outside the alliance matrix (`ui/lobby.ts OBSERVER_PLAYER`),

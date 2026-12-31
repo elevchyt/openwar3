@@ -224,6 +224,7 @@ export interface HudSelection {
   xp: number; // hero current experience
   xpThis: number; // XP threshold for the current level
   xpNext: number; // XP threshold for the next level
+  xpShown: boolean; // this viewer may read the hero's experience (never an enemy's)
   skillPoints: number; // unspent hero skill points
   strength: number; // base attribute (without item bonus)
   agility: number;
@@ -5198,12 +5199,8 @@ export class GameHud {
         // A summon wins over the hero bar: a Mirror Image illusion IS a hero (it copies the
         // Blademaster exactly), but to its owner it must read as what it is — a temporary
         // copy on a 60s clock — not carry a hero's XP bar. To an ENEMY the same illusion
-        // reports isSummon=false (rts.selectedInfo), so it keeps the XP bar and stays
-        // indistinguishable from the real thing — and the bar it shows them is the ORIGINAL's,
-        // filled to the same place, because the sim mirrors his experience onto his copies
-        // (`mirrorXpToIllusions`). Left at the spawn default it would read 0 into the level
-        // while the real hero's read three quarters, which is the answer the ability exists to
-        // hide, printed on the enemy's own panel.
+        // reports isSummon=false (rts.selectedInfo), so it reads as any enemy hero
+        // does — the plain class line, no bar — and stays indistinguishable from the real thing.
         if (sel.hexLabel) {
           // HEXED / POLYMORPHED — the same countdown bar, and the ONE case that outranks the
           // hero branch below (a summon, a timed form and a hero all sit under it). Two
@@ -5222,12 +5219,15 @@ export class GameHud {
         } else if (sel.isHero && sel.level > 0 && !sel.isSummon) {
           const span = sel.xpNext - sel.xpThis;
           const into = Math.max(0, Math.round(sel.xp - sel.xpThis));
-          this.selSub.textContent = ""; // level + XP live inside the bar; no extra label
-          this.xpBar.hidden = false;
+          // An ENEMY's experience is not told: the original draws no bar over an enemy hero, only
+          // the same words as a plain line under the name (`SimpleClassValue`) — the developer's
+          // screenshot of the 1.30.4 client, Test of Balance.
+          this.selSub.textContent = ""; // with a bar, level + XP live inside it; no extra label
+          this.xpBar.hidden = !sel.xpShown;
           this.xpBar.classList.remove("summon");
           this.stockClassLine = this.driver.uiString("INFOPANEL_LEVEL_CLASS", "Level %u %s").replace("%u", String(sel.level)).replace("%s", sel.name);
           // A map that hid the bar and put the class line on screen itself reads it there.
-          if (this.stockClassOn) this.selSub.innerHTML = wc3ToHtml(this.stockClassLine);
+          if (this.stockClassOn || !sel.xpShown) this.selSub.innerHTML = wc3ToHtml(this.stockClassLine);
           // The bar reads "Level 1 Demon Hunter", as the game writes it — `InfoPanelStrings.fdf`
           // INFOPANEL_LEVEL_CLASS "Level %u %s"; the raw XP numbers are the bar's hover
           // tooltip, not its label.
