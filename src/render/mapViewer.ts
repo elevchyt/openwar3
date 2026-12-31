@@ -31,6 +31,7 @@ import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, s
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { nextBuilder } from "../game/buildShare";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -9278,7 +9279,8 @@ export class MapViewerScene {
       this.cancelPlacement();
       return;
     }
-    if (!this.placementValid(x, y, this.pendingBuildCells(queued ? 0 : p.workerId))) {
+    const builder = this.placementBuilder(queued);
+    if (!this.placementValid(x, y, this.pendingBuildCells(queued ? 0 : builder))) {
       // Which refusal depends on WHY — see placementRefusal.
       this.refuse(this.placementRefusal(p.def, x, y));
       return;
@@ -9301,16 +9303,16 @@ export class MapViewerScene {
     // down (Authority, `build`), so the fourth tower of a row the stash cannot cover is a
     // "Not enough gold." at the click, with the ghost still on the cursor — and clearing the
     // queue later hands back every building in it that never started.
-    if (!this.canAfford(p.def.goldCost, p.def.lumberCost, this.rts.simWorld.units.get(p.workerId)?.owner ?? this.localPlayer)) return; // the WORKER's owner pays (#397)
+    if (!this.canAfford(p.def.goldCost, p.def.lumberCost, this.rts.simWorld.units.get(builder)?.owner ?? this.localPlayer)) return; // the WORKER's owner pays (#397)
     // Affordability, the charge and the order are all the authority's now — the renderer
     // used to charge the stash itself and post the price into the order (docs/multiplayer.md).
     if (!this.rts.execute(this.localPlayer, {
-      c: "build", unitId: p.workerId, defId: p.def.id, x, y, queued,
+      c: "build", unitId: builder, defId: p.def.id, x, y, queued,
     })) return;
     this.sounds?.playUi("PlaceBuildingDefault"); // WC3 building-placement confirm
     // Shift-placing KEEPS the building on the cursor, so the next site is one more click
     // rather than Build → pick the tower again → click (WC3 — it is how a line of towers or
-    // a wall of Farms actually gets laid down). The armed ghost stays with the same worker
+    // a wall of Farms actually gets laid down). The armed ghost stays with the same group
     // and the same building; it ends the way any placement does — an unshifted click, a
     // right-click, Escape, or selecting something else — or LETTING GO OF SHIFT, which is
     // what actually ends it in the game: the ghost rides the cursor for as long as the
@@ -9319,6 +9321,24 @@ export class MapViewerScene {
     if (queued) { p.shiftQueued = true; return; }
     this.cardPage = "root";
     this.cancelPlacement();
+  }
+
+  /** Who raises the building on the cursor if it is put down now: the next of the selected workers
+   *  with nothing to build yet (game/buildShare.ts). An item's builder and an Ancient planting
+   *  itself are the one unit that was pressed, whoever else is selected. */
+  private placementBuilder(queued: boolean): number {
+    const p = this.placement;
+    const rts = this.rts;
+    if (!p) return 0;
+    if (!rts || p.itemSlot !== undefined || p.rootUnitId !== undefined) return p.workerId;
+    const units = rts.simView.units;
+    const owner = units.get(p.workerId)?.owner ?? this.localPlayer; // one bank pays, and it is the worker's (#397)
+    const group: SimUnit[] = [];
+    for (const id of rts.selectedUnitIds()) {
+      const u = units.get(id);
+      if (u?.worker && u.owner === owner && this.tech.builds(u.typeId).includes(p.def.id)) group.push(u);
+    }
+    return nextBuilder(group, p.workerId, queued) ?? p.workerId;
   }
 
   /** The Acolyte's summoning kneel, played once over the structure it has just laid down.
@@ -14346,7 +14366,7 @@ export class MapViewerScene {
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
       return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
     };
-    const reserved = this.pendingBuildCells(p.workerId);
+    const reserved = this.pendingBuildCells(this.placementBuilder(false));
     let best: [number, number] | null = null;
     let bestScore = Infinity;
     const COLS = 18, ROWS = 10;
@@ -14707,7 +14727,7 @@ export class MapViewerScene {
     // will take: an unshifted placement retires its worker's own orders, so those cells are
     // free to it and the squares must not be drawn red over them. Shift is read from the
     // held-key set so the grid re-colours the instant the player reaches for it.
-    this.placeReserved = this.pendingBuildCells(this.keys.has("shift") ? 0 : this.placement.workerId);
+    this.placeReserved = this.pendingBuildCells(this.keys.has("shift") ? 0 : this.placementBuilder(false));
     // Rebuild the green/red footprint collider grid under the ghost.
     this.rebuildPlacementFootprint(x, y);
     if (this.buildGhost) {
@@ -22158,9 +22178,17 @@ export class MapViewerScene {
       perfLog.end("drains");
       // Reset the command page + placement when the selection changes.
       if (this.rts && this.rts.selectedId !== this.lastSelected) {
+        // …unless what changed it is the leader going into its building for good (a Wisp becomes
+        // the Ancient) with the rest of the group still selected: the next of them has the ghost.
+        const p = this.placement;
+        const heir = p && p.itemSlot === undefined && p.rootUnitId === undefined && p.workerId === this.lastSelected
+          && !this.rts.simView.units.has(p.workerId) ? this.rts.simView.units.get(this.rts.selectedId ?? 0) : undefined;
         this.lastSelected = this.rts.selectedId;
-        this.cardPage = "root";
-        if (this.placement) this.cancelPlacement();
+        if (p && heir?.worker && this.tech.builds(heir.typeId).includes(p.def.id)) p.workerId = heir.id;
+        else {
+          this.cardPage = "root";
+          if (p) this.cancelPlacement();
+        }
       }
       // Advance animations by REAL elapsed time (fixes 2x speed on high-refresh
       // displays), replicating War3MapViewer.update() = super.update() + map.update().
