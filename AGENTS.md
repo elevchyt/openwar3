@@ -524,6 +524,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Layout:** sim in `src/sim/` (world, pathing, `spells.ts`), game glue in `src/game/rts.ts`, rendering + command card
   in `src/render/mapViewer.ts`, HUD DOM in `src/ui/hud.ts`, data tables in `src/data/` (units, techtree, `abilities.ts`),
   audio in `src/audio/`, styles in `src/style.css`.
+- **Changelog:** the main menu's version line opens [`src/ui/changelogDialog.ts`](src/ui/changelogDialog.ts), which draws
+  GitHub's own release notes (`src/data/releaseNotes.ts`), so what a release says there is what a player reads: keep to
+  headings, bullets, bold and links, the markdown it knows. "Star on GitHub" is there whatever else failed. Its
+  three looks share their frame names (`src/overrides/ui/Changelog.fdf`; `?dev&changelog=stone`).
+- **Flyers over trees:** a flyer rises by the tree's own `flyH` as it comes up to it
+  ([`src/render/flyOver.ts`](src/render/flyOver.ts)). It is the PICTURE's height alone, so whatever is drawn at a flyer
+  (bar, ring, missile, bolt) asks for the same rise.
 - **UI kit:** [`packages/ui`](packages/ui/README.md) (`@openwar3/ui`) is the glue-screen look drawn from scratch
   (glue button, Human panel, tooltip, heading, loading bar) that BOTH the landing page (`web/`, React binding) and the
   game's load gate (`src/ui/gate.ts`, DOM binding) are built from, because that screen runs before any FrameDef can be
