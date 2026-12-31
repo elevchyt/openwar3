@@ -173,7 +173,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   rules hold: never write a step's length as a literal, only as `dt`; a repeating clock CARRIES what
   it overran by into its next round (`overrun`), or a 0.65 s weapon loses 7 % of its blows; and
   whatever is drawn on or beside a body (shadow, effect, bar, camera) asks `rts.drawnX/drawnY`, never
-  `u.x`. A building's RISE is drawn between steps too (`glideRise`). A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
+  `u.x`. A building's RISE is drawn between steps too (`glideRise`), and so is a cooldown's sweep (`SweepClock`, `src/ui/cooldownSweep.ts`). A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
   `tools/tests/sim-step-rate-test.cjs` holds fights, chops and walks equal at both.
 - **Sim kernel:** read [`docs/sim-kernel.md`](docs/sim-kernel.md) before touching
   [`src/sim/kernel.ts`](src/sim/kernel.ts), `crates/sim-kernel/`, `src/sim/pathfind.ts`, a write to

@@ -45,6 +45,7 @@ export const SUITES = {
     "render-doodad-scale-test.cjs",
     "render-model-pick-test.cjs",
     "ui-pointer-cursor-test.cjs",
+    "ui-cooldown-sweep-test.cjs",
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
     "render-faded-prop-test.cjs",

@@ -41,7 +41,7 @@ import { matchHost } from "./gamepad";
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
 import { isStockChord, rekeyed } from "../data/generalBinds";
 import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
-import { cooldownSweep } from "./cooldownSweep";
+import { runningSweep, SweepClock } from "./cooldownSweep";
 import { hudScale, onHudLayoutChange } from "./hudLayout";
 import { TEAM_COLORS } from "../vfs/derivedArt";
 
@@ -1729,6 +1729,7 @@ export class GameHud {
   private cmdLabels: HTMLSpanElement[] = []; // per-slot fallback text (icon-less buttons)
   private cmdCdOverlay: HTMLDivElement[] = []; // per-slot radial cooldown sweep
   private cmdCdText: HTMLSpanElement[] = []; // per-slot cooldown seconds count
+  private cmdSweeps = Array.from({ length: 12 }, () => new SweepClock()); // …and where each sweep is drawn between the rules' steps
   private cmdCount: HTMLSpanElement[] = []; // per-slot corner count badge (skill points)
   private cmdHotkey: HTMLSpanElement[] = []; // per-slot corner key box ("Show hotkeys on command buttons")
   /** What the card was last DRAWN from — every field the drawing reads, slot by slot — and
@@ -1740,6 +1741,9 @@ export class GameHud {
   private invCount: HTMLSpanElement[] = []; // per-slot charge count badge
   private invCdOverlay: HTMLDivElement[] = []; // per-slot radial cooldown sweep
   private invCdText: HTMLSpanElement[] = []; // per-slot cooldown seconds count
+  private invSweeps = Array.from({ length: 6 }, () => new SweepClock());
+  /** Seconds of GAME time the frames have come to: what a cooldown sweep is drawn on. */
+  private gameClock = 0;
   private invKey = "";
   /** The `UI-ModalButtonOn.mdx` sparkle, simulated once and blitted onto every lit button. */
   private modalFx!: ModalButtonFx;
@@ -2056,7 +2060,9 @@ export class GameHud {
     this.setArmed(false);
   }
 
-  frame(dtMs: number): void {
+  /** One drawn frame: `dtMs` of the player's time, `worldMs` of the world's (0 while it is stopped). */
+  frame(dtMs: number, worldMs: number): void {
+    this.gameClock += worldMs / 1000;
     if (this.off) return;
     this.syncCheatPanel();
     // A stopped world greys the WHOLE console — the command card, the pockets, the hero
@@ -4471,8 +4477,7 @@ export class GameHud {
       const cd = this.invCdOverlay[i];
       if (s && s.cooldownLeft > 0) {
         cd.hidden = false;
-        const elapsedDeg = (1 - s.cooldownFrac) * 360;
-        cd.style.background = cooldownSweep(elapsedDeg);
+        cd.style.background = runningSweep(this.invSweeps[i], s.cooldownLeft, s.cooldownFrac, this.gameClock);
         this.invCdText[i].textContent = cdSeconds(s.cooldownLeft);
       } else {
         cd.hidden = true;
@@ -4914,8 +4919,7 @@ export class GameHud {
       cd.hidden = false;
       // The revealed (elapsed) wedge grows clockwise from the top; the blue part
       // is what's still on cooldown (cooldownSweep).
-      const elapsedDeg = (1 - (c.cooldownFrac ?? 0)) * 360;
-      cd.style.background = cooldownSweep(elapsedDeg);
+      cd.style.background = runningSweep(this.cmdSweeps[idx], c.cooldownLeft, c.cooldownFrac ?? 0, this.gameClock);
       this.cmdCdText[idx].textContent = cdSeconds(c.cooldownLeft);
     }
   }

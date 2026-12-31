@@ -21747,7 +21747,7 @@ export class MapViewerScene {
       this.rts?.holdSelectionInfo(true);
       try {
         perfLog.begin("ui.hud");
-        if (!perfFlag("nohud")) this.hud?.frame(dt);
+        if (!perfFlag("nohud")) this.hud?.frame(dt, wdt);
         perfLog.end("ui.hud");
         perfLog.begin("ui.clock");
         this.updateClock(wdt);
