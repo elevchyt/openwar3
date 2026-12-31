@@ -202,7 +202,7 @@ console.log("The trees on it turn sickly, and stay so when the blight is gone");
   for (let i = 0; i < 100; i++) world.tick(0.05);
   check("a Ghoul's axe blights the tree it is chopping", far.blighted === true && far.hp < 50, `${far.hp}`);
   check("…a Peasant's leaves his alone", !other.blighted && other.hp < 50, `${other.hp}`);
-  check("…and the hit names the tree, for a player on another machine", world.drainTreeHits().some((h) => h.blighted === far.id));
+  check("…and it is in the news of turned trees, for a player on another machine", world.drainBlightedForWire().some((t) => t.id === far.id));
 }
 
 // ---------------------------------------------------------------------------------------
