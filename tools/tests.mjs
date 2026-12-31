@@ -184,6 +184,7 @@ export const SUITES = {
     { file: "sim-cast-range-buffer-test.cjs", data: true },
     { file: "sim-cast-hold-test.cjs", data: true },
     { file: "sim-ward-targets-test.cjs", data: true },
+    { file: "sim-targeted-as-test.cjs", data: true },
     { file: "rts-point-reticle-test.cjs", data: true },
     { file: "sim-megathread-facts-test.cjs", data: true },
     { file: "sim-possession-test.cjs", data: true },

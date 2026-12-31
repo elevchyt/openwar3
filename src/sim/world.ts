@@ -12417,7 +12417,7 @@ export class SimWorld {
     u.tornadoSpinTick += dt;
     if (u.tornadoSpinTick < interval) return;
     const caught = this.unitsInAreaInternal(u.x, u.y, spinLvl.area || 275).filter((t) =>
-      t !== u && !t.building && !t.flying && !t.invulnerable && !(t.spinCooldown > 0) &&
+      t !== u && !t.building && !t.invulnerable && !(t.spinCooldown > 0) &&
       this.hostile(u, t) && this.targsAdmit(t, spinDef.targetFlags));
     // Nobody to toss: the interval has run, so the first to walk in is caught at once.
     if (!caught.length) {
@@ -12539,8 +12539,8 @@ export class SimWorld {
    * something the mine could hurt and does not spend it — and `enemy`, which is the Ubertip's
    * "enemy units". A BUILDING is excluded on top of that, because the Ubertip's verb is *move*
    * near and a structure never moves: a mine laid beside an enemy Farm would otherwise detonate
-   * on the frame it landed. Both clauses are the Stasis Trap's, which reads its trigger the
-   * same way (`!e.flying && !e.building`, tickWards).
+   * on the frame it landed. The row alone says which flyer is spared, so one a script has made
+   * "targeted as ground" sets it off (the Stasis Trap reads its trigger the same way, tickWards).
    */
   private tickMine(u: SimUnit, dt: number): void {
     if (u.hp <= 0) return;
@@ -12570,10 +12570,10 @@ export class SimWorld {
       return;
     }
     const blast = u.abilities.find((a) => a.code === "Adda" && a.level >= 1);
-    const blastFlags = (blast && this.abilities?.get(blast.id)?.targetFlags) || [];
+    const blastFlags = (blast && this.abilities?.get(blast.id)?.targetFlags) || ["ground"];
     const trigger = lvl.castRange > 0 ? lvl.castRange : 200;
     for (const t of this.unitsInAreaInternal(u.x, u.y, trigger)) {
-      if (t.id === u.id || t.hp <= 0 || t.invulnerable || t.flying || t.building) continue;
+      if (t.id === u.id || t.hp <= 0 || t.invulnerable || t.building) continue;
       if (!this.hostile(u, t) || !this.targsAdmit(t, blastFlags)) continue;
       this.kill(u); // …and `deathBlast` goes off on the way out — the mine IS the explosion
       return;
@@ -20393,6 +20393,8 @@ export class SimWorld {
       if (u.typeId === "otot") {
         const astaDef = this.abilities?.get("Asta");
         const asta = astaDef?.levelData[0];
+        // `[Asta] targs1` "ground,neutral,enemy": no flyer, no building, and no `ward`.
+        const catches = (e: SimUnit) => e.hp > 0 && this.targsAdmit(e, astaDef?.targetFlags ?? ["ground"]) && this.hostile(u, e);
         // `Sta1` "Activation Delay" (DataA, 10 — WorldEditStrings WESTRING_AEVAL_STA1): a trap
         // younger than that cannot go off. It is the counterplay, and classic.battle.net's
         // Witch Doctor page states it as one: "It takes 10 seconds to activate a Stasis Trap.
@@ -20416,7 +20418,7 @@ export class SimWorld {
         // (Hero 2.5) sec." (classic.battle.net). The trap's own LIFE is `Dur1` (summonSpell).
         const heroStun = asta && asta.heroDuration > 0 ? asta.heroDuration : stunDur;
         if (!u.trap.fuse) {
-          if (!this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && !isWardTarget(e) && this.hostile(u, e))) continue; // `[Asta] targs1` "ground,neutral,enemy": no `ward`
+          if (!this.unitsInAreaInternal(u.x, u.y, trig).some(catches)) continue;
           // `Sta5` "Detonation Delay" (DataE, 0.5 since 1.32.6; the row had no such column before, and
           // the wait was a second).
           u.trap.fuse = Number.isFinite(age) ? age + ((asta ? this.dataOf(asta, 4, 0) : 0) || 1) : 1;
@@ -20435,7 +20437,7 @@ export class SimWorld {
               this.kill(e, e.id);
               continue;
             }
-            if (e.hp > 0 && !e.flying && !e.building && !e.magicImmune && !isWardTarget(e) && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
+            if (!e.magicImmune && catches(e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
           }
           this.kill(u, u.id); // trap consumed, by its own hand
         }

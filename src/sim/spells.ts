@@ -2787,7 +2787,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AUim: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     const hit = (t: SimUnit) => {
-      if (!api.hostile(caster, t) || t.flying || t.magicImmune) return; // …an immune one is not even lifted (A 55)
+      if (!api.hostile(caster, t) || !api.admits(def, t) || t.magicImmune) return; // …an immune one is not even lifted (A 55)
       const worn = fx(def);
       const carrier = api.buffCarrierOf(worn.buffId);
       const air = Math.max(0, d(lvl, 3, 1));
@@ -2892,15 +2892,17 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     }
   },
 
-  // War Stomp (Tauren) — slam: dataA damage + a stun (dur/herodur) to ground
-  // enemies within `area`.
+  // War Stomp (Tauren) — slam: dataA damage + a stun (dur/herodur) to the enemies within `area` its
+  // row admits. `ground` spares a flyer by itself, and that is all that may: Test of Balance writes
+  // `UNIT_IF_TARGETED_AS` = ground onto every creep, and there the 1.30.4 client's stomp hurts and
+  // stuns a Dragonhawk Rider in the air (the developer's recording).
   AOws: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
     // The cracked ground: `[AOws] Casterart` (WarStompCaster.mdx) parks `UBRxTHND` — UberSplatData
     // `THND`, Thunder Clap's own scorch — which the renderer lays only off a missile's Death.
     api.emitSplat("THND", caster.x, caster.y);
-    for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 250).filter((o) => !o.flying).slice(0, MAX_AREA_TARGETS)) {
+    for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 250).slice(0, MAX_AREA_TARGETS)) {
       api.spellDamage(t, d(lvl, 0, 25), caster.id);
       // fx(def) → the shared stun buff BPSE's Targetart (ThunderclapTarget.mdx, `overhead`) —
       // the swirl every stunned unit wears. Without it War Stomp stunned in silence.
@@ -3066,7 +3068,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // derives SimUnit.disarmed from it, which is what sets this net apart from Ensnare and Web.
   AEer: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.flying) return;
+    if (!t || !api.admits(def, t)) return;
     const lvl = def.levelData[rank - 1];
     const d0 = dur(lvl, t) || 9;
     api.applyBuff(t, { kind: "root", group: "roots", timeLeft: d0, sourceId: caster.id, value: 1, ...fx(def) });
