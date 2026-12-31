@@ -3631,6 +3631,11 @@ body.hud-widget-skinned .hud-console.hud-console-skinned .hud-inventory .hud-inv
    the only border it paints is the green one on the CURRENT command (.armed).
    The press feedback is the sink below, on release-to-confirm (see onPress). */
 .hud-cmd.pressed { transform: scale(0.98); }
+/* …but a GREYED button never moves, whatever greyed it. A missing requirement takes no press at
+   all; a shop's wares with no customer at the counter (`noPatron`) and a stopped world's buttons
+   are greyed yet still live, because the click is answered in words, so they do get `.pressed`. */
+.hud-cmd.unavailable.pressed,
+.hud-cmd.dis-art.pressed { transform: none; }
 /* A passive ability is an indicator, not an order: full colour (it IS working)
    but nothing to press, so it doesn't take the hand cursor either. */
 .hud-cmd.passive { cursor: default; }
