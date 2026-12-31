@@ -52,9 +52,14 @@ const ABILITIES = new Map([
   // A0PD — the pillar's Rejuvenation (`Arej`, "Rej1" = DataA), three ranks.
   ["A0PD", ability("A0PD", "Arej", { levels: 3, uberTips: ["r1", "r2", "r3"], levelData: [lvl({ cooldown: 30, data: D(400) }), lvl({ cooldown: 30, data: D(400) }), lvl({ cooldown: 30, data: D(400) })] })],
 ]);
+ABILITIES.set("A0NT", ability("A0NT", "ANcl", { isItem: true, target: "passive" }));
 const abilityReg = { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [], meta };
 const item = (id, abils) => ({ id, name: id, abilities: abils, charges: 0, usable: false, perishable: false, powerup: false, droppable: true, classType: "Permanent" });
-const ITEMS = new Map([["rde1", item("rde1", ["AId1"])]]);
+const ITEMS = new Map([
+  ["rde1", item("rde1", ["AId1"])],
+  // Test of Balance's Mask of Death: `iabi` = a blank Channel that is only its clock ("(cd)").
+  ["modt", { ...item("modt", ["A0NT"]), cooldownGroup: "AIva" }],
+]);
 const unitRow = { priority: 0, buffType: "", abilities: [], upgradesUsed: [], moveHeight: 0, defUp: 2, specialArt: "Objects\\Spawnmodels\\Human\\HumanLargeDeathExplode\\HumanLargeDeathExplode.mdx" };
 const N = 128;
 const world = new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
@@ -153,6 +158,34 @@ console.log("\na UNIT's own ability");
   // Losing the ability loses the changes, as in the game: the copy lives on the entry.
   pillar.abilities = [{ id: "A0PD", code: "Arej", level: 1, cooldownLeft: 0, autocastOn: false }];
   check("a fresh entry of the same ability is the type's again", world.abilityInstanceField(ref("unit", pillar.id, "A0PD"), "Rej1", 2), 400);
+}
+
+// Test of Balance's items keep their OWN cooldown on an ability the ITEM carries, and drive it through
+// the hero: `BlzGetUnitAbilityCooldownRemaining(hero, 'A0NT') == 0.00`, then `BlzStartUnitAbility
+// Cooldown(hero, 'A0NT', 35.00)`. Found on nobody's card, the start did nothing and the read said 0.
+console.log("\na CARRIED ability's clock, driven by a script");
+{
+  const hero = unit({ x: 3000, y: 3000 });
+  const left = () => world.unitAbilityCooldownLeft(hero.id, "A0NT");
+  world.startAbilityCooldown(hero.id, "A0NT", 35);
+  check("nothing starts on a hero who does not carry it", [left(), hero.itemCooldowns.size], [0, 0]);
+  give(hero, "modt", 601);
+  give(hero, "rde1", 602);
+  const mask = hero.inventory[0];
+  check("the mask is ready", left(), 0);
+  world.startAbilityCooldown(hero.id, "A0NT", 35);
+  check("BlzStartUnitAbilityCooldown puts the ITEM down, for the script's 35", [left(), mask.cooldownLeft, mask.cooldownTotal], [35, 35, 35]);
+  check("…and no other item", hero.inventory[1].cooldownLeft, 0);
+  mask.cooldownLeft = 20;
+  world.startAbilityCooldown(hero.id, "A0NT", 10);
+  check("moving a running clock keeps what its sweep is measured against", [mask.cooldownLeft, mask.cooldownTotal], [10, 35]);
+  check("a mask arriving meanwhile is down too", world.itemCooldownOn(hero, { id: 0, itemId: "modt" }), { cooldownLeft: 10, cooldownTotal: 10 });
+  check("…and on another hero is ready", world.itemCooldownOn(unit(), { id: 0, itemId: "modt" }), { cooldownLeft: 0 });
+  mask.cooldownLeft = -0.02; // the step it ran out in
+  check("run out, it reads exactly 0: the map asks `== 0.00`", left(), 0);
+  world.startAbilityCooldown(hero.id, "A0NT", 35);
+  world.endUnitAbilityCooldown(hero.id, "A0NT");
+  check("BlzEndUnitAbilityCooldown ends it, on the hero too", [left(), mask.cooldownTotal, hero.itemCooldowns.size], [0, undefined, 0]);
 }
 
 console.log("\nSetUnitExploded");

@@ -1329,6 +1329,9 @@ export interface HeldItem {
   itemId: string; // item rawcode (ItemRegistry key)
   charges: number; // remaining uses (0 = a passive/permanent item, no active use)
   cooldownLeft: number; // seconds until this item can be used again
+  /** How long the running clock was STARTED for, when a script started it (startCarriedCooldown):
+   *  the whole the sweep is measured against, which no row of the item's says. Absent on a press. */
+  cooldownTotal?: number;
   /** Where the item last LAY — `GetItemX/Y` of a carried item. A carried item does not follow
    *  its carrier: it reports the spot it was picked up from (Hive "Game & Editor — Facts
    *  Megathread" fact 27, measured on Reforged 3.0.x), and a hand-over keeps that spot. One
@@ -3640,6 +3643,9 @@ export interface SimUnit {
    * `HeldItem.cooldownLeft` stays what the console draws and what `useItem` gates on: it is
    * this map's value, stamped onto each item of the group as it is spent and onto any item
    * of that group that arrives later (itemCooldownOn).
+   *
+   * A clock a SCRIPT started on a carried ability (startCarriedCooldown) is kept here too, under
+   * that ability's id: the same clock, for the same three reasons.
    *
    * OPTIONAL because it is made on demand (`itemClocks`): `add()` gives every unit one, but
    * the headless tests hand the world units they built themselves, and a unit that has never
@@ -7414,7 +7420,7 @@ export class SimWorld {
     }
     // A fresh potion off the shelf is still bound by the clock the last one started
     // (itemCooldownOn) — buying another is not a way round a cooldown group.
-    const bought: HeldItem = { id: this.nextItemId++, itemId, charges: def.charges, cooldownLeft: this.itemCooldownOn(buyer, itemId), lastX: buyer.x, lastY: buyer.y };
+    const bought: HeldItem = { id: this.nextItemId++, itemId, charges: def.charges, ...this.itemCooldownOn(buyer, { id: 0, itemId }), lastX: buyer.x, lastY: buyer.y };
     const sold = { ...bought }; // what was SOLD, before any of it is poured into a stack
     // A STACKABLE ware goes onto the pile the patron already carries (stackOnto); only what
     // will not fit takes a slot — and `itemFits` above has promised there is one for it.
@@ -19558,8 +19564,12 @@ export class SimWorld {
   /** `BlzStartUnitAbilityCooldown` — this unit's ability goes down for `seconds`, whatever its row
    *  says (a map's own cooldown rules — Test of Balance's on-hit items start theirs by hand). */
   startAbilityCooldown(unitId: number, abilId: string, seconds: number): void {
-    const ab = this.units.get(unitId)?.abilities.find((a) => a.id === abilId);
-    if (!ab) return;
+    const u = this.units.get(unitId);
+    const ab = u?.abilities.find((a) => a.id === abilId);
+    if (!ab) {
+      if (u) this.startCarriedCooldown(u, abilId, seconds);
+      return;
+    }
     // Straight after a cast this IS the ability's cooldown, and so is a start from ready on a row
     // with none of its own; any other call only moves a clock already running (a reward taking a
     // third off what is left, a swap putting a spell's remainder back). See `cooldownOf`.
@@ -19571,6 +19581,44 @@ export class SimWorld {
       ab.scriptCooldownRow = own;
     }
     ab.cooldownLeft = Math.max(0, seconds);
+  }
+
+  /**
+   * The same on an ability the unit CARRIES. An item's abilities are ON its carrier, so a script
+   * starts, reads and ends their clocks through the hero, and the item's button wears the sweep.
+   * Test of Balance's items are all built this way: a blank Channel named "(cd)" on the item is
+   * the whole of the item's own cooldown (Mask of Death's `A0NT`, 35 s, asked for `== 0` before
+   * each proc), so with nothing behind it the mask went off on every hit it took.
+   *
+   * It runs on the item's one clock, which a press also waits for, and is remembered on the hero
+   * (SimUnit.itemCooldowns), so putting the item down and taking it back does not clear it.
+   */
+  private startCarriedCooldown(u: SimUnit, abilId: string, seconds: number): void {
+    const items = this.itemsCarrying(u, abilId);
+    if (!items.length) return;
+    if (seconds <= 0) return this.endCarriedCooldown(u, abilId);
+    for (const held of items) {
+      // A clock already running is only MOVED: it goes on being measured against its whole.
+      held.cooldownTotal = held.cooldownLeft > 0 ? Math.max(seconds, held.cooldownTotal ?? 0) : seconds;
+      held.cooldownLeft = seconds;
+    }
+    this.itemClocks(u).set(abilId, seconds);
+  }
+
+  private endCarriedCooldown(u: SimUnit, abilId: string): void {
+    for (const held of this.itemsCarrying(u, abilId)) {
+      held.cooldownLeft = 0;
+      delete held.cooldownTotal;
+      // …and the group a PRESS of it put down, or the item would come back up on cooldown.
+      const group = this.itemReg?.get(held.itemId)?.cooldownGroup;
+      if (group) u.itemCooldowns?.delete(group);
+    }
+    u.itemCooldowns?.delete(abilId);
+  }
+
+  /** Every item in `u`'s pack that carries `abilId`. */
+  private itemsCarrying(u: SimUnit, abilId: string): HeldItem[] {
+    return u.inventory.filter((h): h is HeldItem => !!h && this.itemAbilitiesOf(h).includes(abilId));
   }
 
   /** `Owk5` (DataE, a 1.31 column): Wind Walk's cooldown begins when the invisibility ENDS, struck
@@ -25721,15 +25769,22 @@ export class SimWorld {
     return (ab.hideCount ?? 0) > 0;
   }
 
-  /** `BlzGetUnitAbilityCooldownRemaining` — the entry's own clock. 0 when the unit lacks it. */
+  /** `BlzGetUnitAbilityCooldownRemaining` — the entry's own clock, or the clock of the item that
+   *  brings the ability. 0 when the unit has it neither way, and never less: a clock overruns its
+   *  end by part of a step, and a map asks `== 0.00`. */
   unitAbilityCooldownLeft(unitId: number, abilityId: string): number {
-    return this.units.get(unitId)?.abilities.find((a) => a.id === abilityId)?.cooldownLeft ?? 0;
+    const u = this.units.get(unitId);
+    if (!u) return 0;
+    const own = u.abilities.find((a) => a.id === abilityId) ?? this.carriedAbilityItem(u, abilityId);
+    return Math.max(0, own?.cooldownLeft ?? 0);
   }
 
   /** `BlzEndUnitAbilityCooldown` — ready now. Just the one ability, unlike `UnitResetCooldown`. */
   endUnitAbilityCooldown(unitId: number, abilityId: string): void {
-    const ab = this.units.get(unitId)?.abilities.find((a) => a.id === abilityId);
+    const u = this.units.get(unitId);
+    const ab = u?.abilities.find((a) => a.id === abilityId);
     if (ab) ab.cooldownLeft = 0;
+    else if (u) this.endCarriedCooldown(u, abilityId);
   }
 
   /** One rank of an ability TYPE's data (`BlzGetAbilityManaCost`, `…Cooldown`), `rank` 0-based.
@@ -37811,7 +37866,7 @@ export class SimWorld {
     // Inventory full (or that slot taken) — leave it on the ground, with whatever charges a
     // stack did NOT take still on it.
     if (slot < 0) { this.raiseStacks(stacks); return false; }
-    u.inventory[slot] = { id: it.id, itemId: it.itemId, charges: it.charges, cooldownLeft: this.itemCooldownOn(u, it.itemId), lastX: it.x, lastY: it.y };
+    u.inventory[slot] = { id: it.id, itemId: it.itemId, charges: it.charges, ...this.itemCooldownOn(u, it), lastX: it.x, lastY: it.y };
     this.removeGroundItem(it.id);
     this.noteItem(u, it, "pickup");
     this.raiseStacks(stacks);
@@ -37845,7 +37900,7 @@ export class SimWorld {
     const dest = to.inventory.indexOf(null);
     if (absorbed) this.forgetItemAbilities(held.id);
     else if (dest < 0) { this.spawnGroundItem(held.itemId, to.x, to.y, held.charges, held.id); }
-    else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, cooldownLeft: this.itemCooldownOn(to, held.itemId), lastX: held.lastX, lastY: held.lastY }; }
+    else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, ...this.itemCooldownOn(to, held), lastX: held.lastX, lastY: held.lastY }; }
     from.inventory[slot] = null;
     from.pendingGive = null;
     from.pendingSell = null;
@@ -38746,6 +38801,7 @@ export class SimWorld {
     if (def.ignoreCooldown) return;
     if (cooldown <= 0) return;
     held.cooldownLeft = Math.max(held.cooldownLeft, cooldown);
+    delete held.cooldownTotal; // the row's own cooldown now, not a script's
     const group = def.cooldownGroup;
     if (!group) return; // a map's own item with no group: its cooldown is its alone
     const clocks = this.itemClocks(u);
@@ -38754,7 +38810,9 @@ export class SimWorld {
     for (const other of u.inventory) {
       if (!other || other === held) continue;
       const od = this.itemReg.get(other.itemId);
-      if (od && !od.ignoreCooldown && od.cooldownGroup === group) other.cooldownLeft = Math.max(other.cooldownLeft, cooldown);
+      if (!od || od.ignoreCooldown || od.cooldownGroup !== group) continue;
+      other.cooldownLeft = Math.max(other.cooldownLeft, cooldown);
+      delete other.cooldownTotal;
     }
   }
 
@@ -38768,11 +38826,18 @@ export class SimWorld {
 
   /** The cooldown an item ARRIVING in `u`'s inventory starts on: whatever is left of its
    *  group's clock. Zero for a hero who has not pressed anything in that group — including
-   *  the hero somebody just handed it to, whose clocks are his own (SimUnit.itemCooldowns). */
-  private itemCooldownOn(u: SimUnit, itemId: string): number {
-    const def = this.itemReg?.get(itemId);
-    if (!def || def.ignoreCooldown || !def.cooldownGroup) return 0;
-    return u.itemCooldowns?.get(def.cooldownGroup) ?? 0;
+   *  the hero somebody just handed it to, whose clocks are his own (SimUnit.itemCooldowns). Or
+   *  what is left of a clock a script started on an ability it carries, if that is longer. */
+  private itemCooldownOn(u: SimUnit, item: { id: number; itemId: string }): Pick<HeldItem, "cooldownLeft" | "cooldownTotal"> {
+    const clocks = u.itemCooldowns;
+    if (!clocks?.size) return { cooldownLeft: 0 };
+    const def = this.itemReg?.get(item.itemId);
+    const abils = this.itemAbilitiesOf(item);
+    const group = def && !def.ignoreCooldown && def.cooldownGroup ? clocks.get(def.cooldownGroup) ?? 0 : 0;
+    const cooldownLeft = Math.max(group, ...abils.map((id) => clocks.get(id) ?? 0));
+    // Longer than any press of it takes, so a script's: its sweep starts whole again here.
+    const own = Math.max(0, ...abils.map((id) => this.itemAbilityDefOf(item.id, id)?.levelData[0]?.cooldown ?? 0));
+    return cooldownLeft > own ? { cooldownLeft, cooldownTotal: cooldownLeft } : { cooldownLeft };
   }
 
   /** `u`'s cooldown-group clocks, made the first time it needs one (SimUnit.itemCooldowns). */
@@ -39781,7 +39846,7 @@ export class SimWorld {
     const slot = u.inventory.findIndex((h) => h?.id === itemId);
     if (slot >= 0) {
       this.removeItemById(itemId);
-      u.inventory[slot] = { id: this.nextItemId++, itemId: next.id, charges: next.charges, cooldownLeft: this.itemCooldownOn(u, next.id), lastX: u.x, lastY: u.y };
+      u.inventory[slot] = { id: this.nextItemId++, itemId: next.id, charges: next.charges, ...this.itemCooldownOn(u, { id: 0, itemId: next.id }), lastX: u.x, lastY: u.y };
       this.recomputeStats(u);
     } else {
       this.removeItemById(itemId);

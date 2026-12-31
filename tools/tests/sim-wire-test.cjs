@@ -126,7 +126,7 @@ const hero = () => ({
   inventory: [
     { id: 5001, itemId: "pinv", charges: 1, cooldownLeft: 0 },
     null,
-    { id: 5002, itemId: "stwp", charges: 3, cooldownLeft: 42.5 },
+    { id: 5002, itemId: "stwp", charges: 3, cooldownLeft: 42.5, cooldownTotal: 60 },
   ],
   // A carried item a script edited (UnitSnapshot.heldAbilities): its own list, a level it was
   // moved to, and its own row's numbers.

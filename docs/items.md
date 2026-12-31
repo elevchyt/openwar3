@@ -439,6 +439,12 @@ never says how LONG: the duration is the `Cool1` of the ability that was actuall
 (hiveworkshop 201233, *"the cooldown is getting from the spell's cooldown"*). Press the Potion of
 Healing and its Greater twin takes **20** seconds, not its own 40.
 
+**A script may start the clock itself.** An item's abilities are ON its carrier, so
+`BlzStartUnitAbilityCooldown(hero, <the item's ability>, 35)` puts the ITEM down, and the matching
+read and end reach it too (`startCarriedCooldown`). Test of Balance's items keep their own cooldown
+on a blank Channel this way. It runs on the item's one clock, is remembered on the hero under the
+ability's id, and carries the whole it was started for (`HeldItem.cooldownTotal`), since no row says.
+
 Every usable item in the game names a group. The 39 that leave the field blank are campaign
 props and the four faction flags, none of which can be pressed.
 

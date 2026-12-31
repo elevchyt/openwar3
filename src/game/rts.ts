@@ -9738,7 +9738,7 @@ export class RtsController {
     return u.inventory.map((held) => {
       if (!held) return null;
       const def = this.items.get(held.itemId);
-      const total = def ? this.itemActiveCooldown(held) : 0;
+      const total = held.cooldownTotal ?? (def ? this.itemActiveCooldown(held) : 0);
       const sweep = {
         cooldownLeft: held.cooldownLeft,
         cooldownFrac: total > 0 ? Math.max(0, Math.min(1, held.cooldownLeft / total)) : 0,
