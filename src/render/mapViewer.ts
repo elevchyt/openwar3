@@ -15435,6 +15435,7 @@ export class MapViewerScene {
       resourceHover: (kind) => this.hud?.showResourceTip(kind),
       clockHover: (on) => this.hud?.showClockTip(on),
       questGlow: () => this.hud?.questGlow() ?? null,
+      portrait: () => this.hud?.portraitCanvas() ?? null,
       // The fourth button reads Log, not Chat — the game's own other caption for the same frame.
       // The game does that in a campaign alone; here every match's F12 panel holds the log
       // (ui/chatDialog.ts), so every match's button says so (the developer's call).
@@ -15447,6 +15448,7 @@ export class MapViewerScene {
     this.hud = new GameHud(ui, driver);
     this.hud.onSystemButton = (panel) => { if (!this.deadPanels().has(panel)) this.togglePanel(panel); };
     this.consoleUi.mountQuestGlow(); // the strip may have built before there was a HUD to ask
+    this.consoleUi.mountPortrait(); // …and so may the arch the bust stands under
     this.installGamepad();
     this.installVoiceControl(ui, driver);
     this.mountScriptUi(ui);
@@ -16836,15 +16838,12 @@ export class MapViewerScene {
     // The `portrait` flag makes the viewer loop the model's "Portrait" idle clip
     // instead of walk/stand (portrait models have no walk — a stray one on some
     // heroes was being picked, so the bust just froze).
-    // The Paladin's authored portrait camera crops the right of his face — pan
-    // the bust camera a bit left so the whole face shows.
-    const panLeft = /paladin/i.test(sel.model) ? 0.14 : 0;
     // The half of a two-form bust this unit is in right now (ModelViewerScene.load).
     const alt = sel.altModel;
     const model = sel.model;
     const props = animPropsFor(this.registry.get(sel.typeId), alt) ?? [];
     this.portraitViewer
-      .load(path, color, true, panLeft, props)
+      .load(path, color, true, props)
       .then(() => {
         this.portraitFor = id;
         this.portraitColor = color;
@@ -16934,7 +16933,7 @@ export class MapViewerScene {
     this.portraitLoading = true;
     const key = talk.key;
     viewer
-      .load(path, talk.color, true, /paladin/i.test(def.model) ? 0.14 : 0, animPropsFor(def, false) ?? [])
+      .load(path, talk.color, true, animPropsFor(def, false) ?? [])
       .then(() => {
         this.portraitTalkKey = key;
         viewer.start();
@@ -17499,7 +17498,7 @@ export class MapViewerScene {
         const portraitPath = def.model.replace(/\.mdx$/i, "_Portrait.mdx");
         const path = this.assetFiles().exists(portraitPath) ? portraitPath : def.model;
         try {
-          await this.cinePortraitViewer.load(path, Number(wantColor), true, 0);
+          await this.cinePortraitViewer.load(path, Number(wantColor), true);
           this.cinePortraitFor = want;
           this.cinePortraitViewer.start();
         } catch {

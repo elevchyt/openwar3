@@ -58,6 +58,9 @@ const CONSOLE_FDF = "UI\\FrameDef\\UI\\ConsoleUI.fdf";
 const UPPER_BAR_FDF = "UI\\FrameDef\\UI\\UpperButtonBar.fdf";
 const RESOURCE_BAR_FDF = "UI\\FrameDef\\UI\\ResourceBar.fdf";
 
+/** The portrait's own frame, in the FDF's 0.8 × 0.6 space (`mountPortrait` says where from). */
+const PORTRAIT_FRAME = { x: 0.2101, y: 0.0308, w: 0.0844, h: 0.09 } as const;
+
 /** The bottom band's height, from `ConsoleUI.fdf`'s own `Height 0.176` — the tallest of its
  *  four bottom slices, which is the one that sets the band. Exported because the HUD sizes the
  *  box it hangs the minimap/portrait/command card in off exactly this (ui/hud.ts). */
@@ -174,6 +177,8 @@ export interface ConsoleUiActions {
   /** The "quest log has news" sparks (ui/questButtonFx.ts), to hang on the Quests button.
    *  Asked on every build, because a resize rebuilds the button it hangs on. */
   questGlow?(): HTMLElement | null;
+  /** The selected unit's bust, which hangs UNDER the console's art (`mountPortrait`). */
+  portrait?(): HTMLElement | null;
   /** The mouse is over one of the resource bar's four readouts (null: it has left the bar) —
    *  the HUD raises that readout's slab (GameHud.showResourceTip). */
   resourceHover?(kind: ResourceKind | null): void;
@@ -273,7 +278,7 @@ export class ConsoleUi {
     if (box.height > 0) {
       const mid = box.top + box.height / 2;
       for (const el of new Set<Element>([...root.children, ...screen.element.children])) {
-        if (el === root || !(el instanceof HTMLElement)) continue;
+        if (el === root || !(el instanceof HTMLElement) || el === this.actions.portrait?.()) continue; // the HUD says when the bust shows
         const r = el.getBoundingClientRect();
         if (!r.width && !r.height) continue;
         el.style.visibility = ((r.top + r.bottom) / 2 < mid ? this.artTop : this.artBottom) ? "" : "hidden";
@@ -584,6 +589,7 @@ export class ConsoleUi {
         // that runs on EVERY build instead of only the first.
         onBuild: (built) => {
           this.backing(built);
+          this.mountPortrait(built);
           this.caps(built);
           this.placeBottom(built);
           this.paint(built);
@@ -773,6 +779,36 @@ export class ConsoleUi {
       el.style.height = `${(h / UI_HEIGHT) * 100}%`;
       root.prepend(el);
     }
+  }
+
+  /**
+   * Stand the selected unit's bust between the black backing and the stone, so that each race's
+   * own arch cuts it: the engine draws the portrait first and the console over it. In front of the
+   * art it needed a rounded rectangle to stand in for the arch, which is straight-sided on the
+   * orc's console and leafy on the night elf's. Its clicks stay with the HUD (`.hud-portrait`).
+   *
+   * The FRAME is wider and taller than the hole on every side. Its centre and size are measured:
+   * a bust rendered from its model's own camera and fitted over a screenshot of the 1.30.4 client
+   * (Troll Headhunter) gives the middle of the picture, and the scale gives the height once the
+   * field of view is known (modelViewer.ts `verticalFov`).
+   *
+   * Public for the reason `mountQuestGlow` is: the strip may have built before there was a HUD.
+   */
+  mountPortrait(screen: FdfScreen | null = this.screen): void {
+    const root = screen?.frame("ConsoleUI");
+    const bust = this.actions.portrait?.();
+    if (!root || !bust) return;
+    const pct = (v: number, of: number): string => `${(v / of) * 100}%`;
+    bust.classList.add("console-portrait");
+    bust.style.left = pct(PORTRAIT_FRAME.x, UI_WIDTH);
+    bust.style.top = pct(UI_HEIGHT - PORTRAIT_FRAME.y - PORTRAIT_FRAME.h, UI_HEIGHT);
+    bust.style.width = pct(PORTRAIT_FRAME.w, UI_WIDTH);
+    bust.style.height = pct(PORTRAIT_FRAME.h, UI_HEIGHT);
+    this.bandRects.delete(bust); // a rebuild is another size of console
+    const backing = root.querySelector(".console-backing");
+    if (backing) backing.after(bust);
+    else root.prepend(bust);
+    if (screen === this.screen) this.placeBottom(screen); // a build places the band itself, next
   }
 
   /**

@@ -29,6 +29,19 @@ bottom edge.
 - A smaller band leaves more to fill either side, so `rootFrame` lays as many copies of the side
   panel as the smallest console needs on this stage.
 
+## The portrait and the info panel
+
+- **The bust hangs UNDER the console's art** (`ConsoleUi.mountPortrait`), between the black backing and
+  the stone, so each race's own arch cuts it. `.hud-portrait` in the HUD is only the place to click.
+- **Its camera is the model's own**, from where the artist put it. The MDX field is the angle across the
+  frame's DIAGONAL (`verticalFov`, `src/render/modelViewer.ts`), as on the glue screens. Never dolly or
+  pan it for one model: a bust that looks wrong has something else wrong.
+- **The info panel is `SimpleInfoPanel.fdf`'s own numbers**, in `--fdf` (one FDF unit, set on
+  `.hud-info-text`): every string but the name is 0.0085, an icon 0.032, a row 0.03125. The one thing the
+  file does not say is where the rows start, which was measured off a 1.30.4 screenshot at 1080p. To check
+  a change, shoot the console at 1920 × 1080 and lay the two pictures over each other: they register at a
+  scale of exactly 1.
+
 ## The end caps
 
 With the panels away the 1.30.4 console stops dead at a straight line through the minimap's frame:

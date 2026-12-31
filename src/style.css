@@ -1471,8 +1471,9 @@ body.observer-hud { --console-drop: 0px; }
 .hud-inv-grid.hud-stock-free { display: block; position: static; height: 100%; }
 .hud-stock-free .hud-slot.hud-stock-placed { pointer-events: auto; }
 .hud-info-text.hud-stock-free { visibility: hidden; pointer-events: none; background: none; border: none; box-shadow: none; }
-.hud-info-text.hud-stock-free .hud-stat-cols { transform: none; }
-.hud-info-text.hud-stock-free .hud-stock-placed { visibility: visible; pointer-events: auto; margin: 0; white-space: nowrap; }
+.hud-info-text.hud-stock-free .hud-stat-cols { position: static; }
+.hud-info-text.hud-stock-free .hud-stock-placed { visibility: visible; pointer-events: auto; margin: 0; padding: 0; white-space: nowrap; }
+/* A script anchors the ICON and the first label, so a placed piece starts at them. */
 
 /* The minimap frame. The map picture inside it (.hud-minimap-view) is contain-fitted
    to the map's aspect and centred on both axes, so a square map fills the frame while
@@ -2342,8 +2343,10 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   height: auto;
   min-height: 0;
   border: none;
-  /* tuck under the golden arch */
-  border-radius: 45% 45% 0 0 / 28% 28% 0 0;
+  border-radius: 0;
+  /* The place to CLICK, and nothing to look at: the bust itself hangs under the console's art,
+     whose own arch cuts it (consoleUi.ts mountPortrait). */
+  background: none;
 }
 /* With nobody in it the socket draws NOTHING: the black behind the arch is the console's own
    backing, and a map's panel may stand there. Survival Chaos Reborn's race panel does, and had
@@ -2365,12 +2368,12 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(var(--console-h) * 0.062);
+  font-size: calc(var(--console-h) * 0.0625); /* MiscUI.txt [FontHeights] PortraitStats 0.011, of 0.176 */
   line-height: 1;
-  /* The face's digits sit a little under the middle of their own line box; measured against the
-     black the art leaves between two gold dividers, this is what centres the INK in it. */
+  /* Sat down to where the numbers stand in a screenshot of the 1.30.4 client, 2.5 px of its 1080
+     under the middle of the strip. */
   box-sizing: border-box;
-  padding-bottom: 0.06em;
+  padding-top: 0.2em;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -2792,7 +2795,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
   cursor: pointer;
 }
 .hud-portrait.empty { cursor: default; }
-.hud-portrait.empty .hud-portrait-canvas { visibility: hidden; }
+.hud-portrait-canvas.empty { visibility: hidden; }
 .hud-portrait-canvas { width: 100%; height: 100%; display: block; }
 
 /* HP/mana as coloured numbers below the portrait (no bars — like the original),
@@ -2835,12 +2838,19 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
      `cqw` against this box, so it keeps its proportions as the console scales with the frame —
      the same relationship the FDF gets for free by writing the panel in screen-height units. */
   container-type: inline-size;
+  /* One FDF unit (the screen is 0.6 of them tall, the console band 0.176), so that everything
+     below is the number SimpleInfoPanel.fdf writes. The fallback is the console with no install. */
+  --fdf: calc(var(--console-h, 316.8px) / 0.176);
 }
 /* WHITE, like every info-panel string the FDF does not paint gold. SimpleInfoPanel.fdf gives
    the title, the values and the attributes one colour — `FontColor 1.0 1.0 1.0 1.0` — and only
    SimpleInfoPanelLabelTextTemplate ("Damage:", "Armor:") is the gold 0.99 0.827 0.0705. */
-.hud-sel-name { font-size: calc(17 * var(--hud-px)); color: #fff; text-align: center; letter-spacing: 0.3px; }
-.hud-sel-sub { font-size: calc(12 * var(--hud-px)); color: #c9a24a; text-align: center; margin: -2px 0 4px; }
+/* The file's 0.013 title line, 0.0008 lower and with its type set at 0.01225: that is where the
+   name stands in the screenshot the rest of this panel was laid over, and how wide it is there (the
+   smaller strings match at the file's own size; the game's face runs tighter at this one). */
+.hud-sel-name { font-size: calc(var(--fdf) * 0.01225); line-height: calc(var(--fdf) * 0.013); padding-top: calc(var(--fdf) * 0.0008); margin-bottom: calc(var(--fdf) * -0.0008); color: #fff; text-align: center; white-space: nowrap; text-shadow: calc(var(--fdf) * 0.002) calc(var(--fdf) * 0.002) 0 rgba(0, 0, 0, 0.9); }
+.hud-sel-sub { font-size: calc(var(--fdf) * 0.0085); line-height: 1; color: #c9a24a; text-align: center; }
+.hud-sel-sub:not(:empty) { margin: calc(var(--fdf) * 0.0055) 0; }
 /* Hero XP / summon-timer bar — the label (level + experience, or "Summoned Unit
    (Ns)") sits INSIDE the bar, centred over the purple (XP) / green (summon) fill. */
 .hud-xpbar {
@@ -2879,7 +2889,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
   /* Panel-relative and at the stats' own size (`--hud-stat-font`): the line is the FDF's
      `SimpleClassValue`, which INHERITS `SimpleInfoPanelValueTextTemplate`, the very template the
      stat values use. At a flat 12px it was the smallest string in the panel. */
-  font-size: clamp(calc(13 * var(--hud-px)), 4.5cqw, 28px);
+  font-size: calc(var(--fdf) * 0.0085);
   /* Regular weight: the game's face has no bold, so 600 was the browser smearing it. */
   font-weight: 400;
   letter-spacing: 0.3px;
@@ -2899,9 +2909,8 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
    draws the fill quad and then the border quad over it, so the border goes on a ::after here
    rather than on the bar's background. The label's `z-index: 1` still puts it over both. */
 body.hud-widget-skinned .hud-xpbar {
-  height: 13.6%;
-  min-height: 12px;
-  margin: 2px 0 4px;
+  height: calc(var(--fdf) * 0.015625);
+  margin: calc(var(--fdf) * 0.0015) 0 0;
   background: none;
   border: none;
   border-radius: 0;
@@ -2922,74 +2931,53 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill {
 }
 body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: var(--hud-bigbar-timer); }
 
-/* ONE size for every string in this panel — the labels, the values and the attributes alike.
-   That is the game's own arrangement: `SimpleInfoPanel.fdf` gives every one of these strings
-   the same FrameFont at the same 0.009, and only the COLOUR tells a label from a value (gold
-   0.99 0.827 0.0705 vs white). Sizes here differed only because they were hand-picked. Kept
-   as one custom property so they cannot drift apart again; the `cqw` inside it resolves
-   against .hud-info-text, the container, wherever it is used. */
+/* ONE size for every string in this panel, the labels, the values and the attributes alike:
+   `SimpleInfoPanel.fdf` gives all of them one Font at 0.0085, and only the COLOUR tells a label
+   from a value (gold 0.99 0.827 0.0705 against white). It was a size matched by eye, four tenths
+   of a pixel up on the game's and in a panel laid out by eye too; the whole readout is now the
+   file's own anchors, and a screenshot of the 1.30.4 client at 1080p lies over ours. */
 .hud-sel-stats {
-  --hud-stat-font: clamp(calc(12 * var(--hud-px)), 4.5cqw, 28px);
-  font-size: var(--hud-stat-font); color: #cfc7ab; line-height: 1.5;
+  --hud-stat-font: calc(var(--fdf) * 0.0085);
+  font-size: var(--hud-stat-font); color: #cfc7ab; line-height: 1;
+  text-shadow: calc(var(--fdf) * 0.001) calc(var(--fdf) * 0.001) 0 rgba(0, 0, 0, 0.9);
 }
-.hud-sel-carry { font-size: calc(12 * var(--hud-px)); color: #d8c88a; margin-top: 2px; }
+/* Under the name, on the line a unit's CLASS takes (SimpleClassValue: 0.0055 below it). */
+.hud-sel-carry { font-size: calc(var(--fdf) * 0.0085); line-height: 1; color: #d8c88a; text-align: center; margin-top: calc(var(--fdf) * 0.0055); }
 /* Item description shown when a ground item is selected (in place of the stat block).
    SimpleInfoPanel.fdf `SimpleItemDescriptionValue`: SimpleInfoPanelDescriptionTextTemplate is
-   GOLD (0.99 0.827 0.0705) at font 0.01 — a notch above the stats' 0.009, so 10/9 of their
-   4.5cqw — in a 0.188-wide box hung centred under the name (TOP to its BOTTOM, 0.008 down). */
+   GOLD (0.99 0.827 0.0705) at font 0.01, in a 0.188-wide box hung centred under the name (TOP
+   to its BOTTOM, 0.008 down). */
 .hud-sel-desc {
-  font-size: clamp(calc(13 * var(--hud-px)), 5cqw, 31px); color: #fcd312; line-height: 1.35;
+  font-size: calc(var(--fdf) * 0.01); color: #fcd312; line-height: 1.2;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
-  width: 94cqw; max-width: 100%; margin: 4cqw auto 0; text-align: center;
+  width: calc(var(--fdf) * 0.188); max-width: 100%; margin: calc(var(--fdf) * 0.008) auto 0; text-align: center;
 }
-/* Two columns (WC3 info panel): damage/armor blocks (left), hero attributes (right).
-   Every size below is a PERCENTAGE OF THE PANEL, not a pixel count — `cqw` against the
-   container established on .hud-info-text. The FDF writes this panel in screen-height units
-   (a 0.032-tall icon, a 0.009 font), so in the real game the whole readout grows and shrinks
-   with the console; fixed pixels against a console that is itself a percentage of the frame
-   is the one thing here that cannot be right at two resolutions at once. 17cqw lands the icon
-   on 52px at 1080p — twice what it used to be, which is the size this was tuned against.
-   The clamps are the guard rails: they hold the readout legible on a small window and stop it
-   ballooning in the placeholder console, which is NOT the 0.2017-wide socket the console art
-   carves out. Below ~1600px wide the panel gets tight, but it did before this too — the name
-   and the XP bar above the stats are still fixed px, so they eat a growing share as the
-   console shrinks; making THOSE proportional is the rest of this job. */
-/* The two columns START TOGETHER: "Damage:" and "Strength:" are both the first line of their
-   column, and the panel reads as one row of stats only when they sit on the same line.
-   This was CENTRED while the attributes were three lines against the stat column's two icon
-   rows — centring was then what pushed the short column down into the middle. Once the values
-   moved under their labels the attributes became six lines and the TALLER of the two, so
-   centring inverted: it stopped moving the attributes down and started pushing the damage
-   column down instead. Top alignment says the thing that was actually wanted either way.
-   The whole row is then lifted a hair off where the flow puts it — on the row rather than on
-   one column, so the nudge cannot pull the two out of line with each other. */
-/* A GRID with a fixed first track, not two boxes packed side by side: the attribute column
-   has to sit at the same place whatever the damage line happens to say. Packed, it did not —
-   a "+15" from an item widened the damage column and shoved the attributes 15px right, so
-   picking up Claws of Attack moved a hero's Strength across the panel.
-   Placed rather than packed is also how the game writes it: nothing in
-   `InfoPanelUnitDetail.fdf` is content-sized, and the right-hand column is pinned at a FIXED
-   offset from the left one (`SpeedTitle` = `SetPoint TOPLEFT, "DefenseLabel", TOPLEFT, 0.1,
-   0.0`) rather than after it. The first track is the knob: raise it to push the attributes
-   right, lower it to pull them left. A damage line longer than the track spills into the
-   gutter, as the game's own placed frames do, instead of moving anything. */
+/* Two columns (WC3 info panel): damage/armor blocks (left), hero attributes (right), hung from a
+   fixed place in the panel whatever is above them: each block is a SimpleInfoPanelIcon* frame,
+   0.03125 tall, and the engine lays them down from one corner. That corner is not in the FDF; it
+   is where the icons stand in a 1080p screenshot of the 1.30.4 client (their art at x 0.3134,
+   y 0.0814, less the template's own 0.004 and 0.001), as an offset into the info zone. The second
+   column is 0.1 along, the spacing the older `InfoPanelUnitDetail.fdf` gave the same pair
+   (`SpeedTitle` = TOPLEFT of "DefenseLabel" + 0.1).
+   PLACED rather than packed: a "+15" from an item must not shove the attributes along, and a
+   damage line longer than its column runs into the gutter as the game's own frames do. */
 .hud-stat-cols {
-  display: grid; grid-template-columns: 44cqw auto;
-  gap: clamp(calc(8 * var(--hud-px)), 7cqw, 22px); align-items: start;
-  transform: translateY(clamp(-5px, 0cqw, -2px));
+  position: absolute; left: calc(var(--fdf) * 0.0072); top: calc(var(--fdf) * 0.0326);
+  display: grid; grid-template-columns: calc(var(--fdf) * 0.1) auto;
+  align-items: start;
 }
-.hud-stat-col { display: flex; flex-direction: column; gap: clamp(calc(2 * var(--hud-px)), 1cqw, 8px); }
+.hud-stat-col { display: flex; flex-direction: column; }
+/* InfoPanelIconTemplate: 0.032 square, 0.004 in and 0.001 down in its frame. */
 .hud-stat-icon {
   position: relative; flex: none;
-  width: clamp(calc(34 * var(--hud-px)), 17cqw, 80px); height: clamp(calc(34 * var(--hud-px)), 17cqw, 80px);
+  width: calc(var(--fdf) * 0.032); height: calc(var(--fdf) * 0.032);
   background-size: 100% 100%; background-repeat: no-repeat;
 }
 /* The attack / armour UPGRADE LEVEL, printed in the recess the icon art carries in its
    bottom-right corner (issue #113) — 0 until the first research, then 1/2/3. WC3 anchors this
-   text's CENTRE at the icon's BOTTOMRIGHT less (0.007625, -0.006875) of a 0.032-tall icon
-   (`InfoPanelUnitDetail.fdf` IconValue1), i.e. 24% in from the right edge and 21% up from the
-   bottom, and draws it white, centred, with a black shadow one screen-unit right and down
-   (InfoPanelAttributeTextTemplate). Percentages rather than pixels so it tracks the icon. */
+   text's CENTRE at the icon's BOTTOMRIGHT less (0.007625, -0.006875) of a 0.032-tall icon,
+   i.e. 24% in from the right edge and 21% up from the bottom, and draws it white, centred, in
+   the attribute font's 0.009 (SimpleInfoPanelAttributeTextTemplate). */
 .hud-stat-level {
   /* Centred on the RECESS, measured off the art rather than off the FDF's anchor offsets: in
      the 64px icon the box's interior runs x 36..58, y 36..59, so its centre is 26.6% in from
@@ -2999,20 +2987,15 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
      where the digit's INK reads as centred: a line box carries descender space the glyph does
      not use, so a box centred on the recess prints a digit about a pixel high of it. */
   position: absolute; right: 25%; bottom: 24%; transform: translate(50%, 50%);
-  /* 0.009 font in a 0.032 icon is the FDF's ratio — 28.1% of the icon, so 0.281 x 17cqw. */
-  font-size: clamp(calc(10 * var(--hud-px)), 4.8cqw, 23px); line-height: 1; color: #fff;
-  text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.9);
+  font-size: calc(var(--fdf) * 0.009); line-height: 1; color: #fff;
   pointer-events: none;
 }
-/* A stat block: [icon] then "Damage:" over "67 - 76 +36". The text sits at the icon's TOP
-   rather than beside its middle — with an icon this size a centred label floats in the
-   middle of the art with nothing under it, and the panel reads as two lines that begin at
-   different heights. */
-.hud-stat-block { display: flex; align-items: flex-start; gap: clamp(calc(4 * var(--hud-px)), 2.4cqw, 14px); }
-/* nowrap because the column is now a fixed track (see .hud-stat-cols): without it a damage
-   line too long for the track would break onto a second line inside the track rather than
-   run on into the gutter, which is a worse answer than the pushing this replaced. */
-.hud-stat-text { display: flex; flex-direction: column; line-height: 1.15; white-space: nowrap; }
+/* A stat block: [icon], then "Damage:" 0.003 below the icon's top and hard against its side, then
+   the value 0.003 under that and 0.005 further in. */
+.hud-stat-block { display: flex; align-items: flex-start; height: calc(var(--fdf) * 0.03125); padding: calc(var(--fdf) * 0.001) 0 0 calc(var(--fdf) * 0.004); box-sizing: border-box; }
+/* nowrap because the column is a fixed track (see .hud-stat-cols): without it a damage line too
+   long for the track would break onto a second line inside it. */
+.hud-stat-text { display: flex; flex-direction: column; gap: calc(var(--fdf) * 0.003); padding-top: calc(var(--fdf) * 0.003); white-space: nowrap; }
 /* "Damage:" / "Armor:" and the attribute names are the SAME string in the game — both are
    SimpleInfoPanelLabelTextTemplate — so they are drawn alike here: one gold, one weight. */
 /* The gold is the FDF's own number, not a chosen one: SimpleInfoPanelLabelTextTemplate is
@@ -3020,10 +3003,10 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    see --fdf-menu-highlight) the menus use for MenuTextHighlightColor. It was #e0b93a here,
    which is a duller, browner gold than anything the game draws. */
 .hud-stat-label { font-size: var(--hud-stat-font); color: #fcd312; }
-.hud-stat-value { font-size: var(--hud-stat-font); color: #fff; } /* SimpleInfoPanelValueTextTemplate: white */
+.hud-stat-value { font-size: var(--hud-stat-font); color: #fff; margin-left: calc(var(--fdf) * 0.005); } /* SimpleInfoPanelValueTextTemplate: white */
 /* An occupied Entangled Gold Mine's "Gold:12450" under its name — the info panel's label gold
    (SimpleInfoPanelLabelTextTemplate), the reference shot of the real client. */
-.hud-sel-mine-gold { font-size: var(--hud-stat-font); color: #fcd312; }
+.hud-sel-mine-gold { font-size: calc(var(--fdf) * 0.0085); color: #fcd312; }
 /* The "+4" is the VALUE it is attached to, in another colour — same font, same size, same
    weight, so it reads as part of "2 +4" rather than as a badge stuck on the end. It already
    inherited the size; it was the bold that made it look like a different typeface. Nothing in
@@ -3042,25 +3025,24 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    its own. All three are info-card art of the same kind (`infocard-heroattributes-*.blp` next
    to `infocard-attack-*`/`infocard-armor-*`), drawn at one size in one row of the real
    panel's icon strip; there is nothing that makes this one the junior of the three. */
-/* The icon is centred against the three blocks BESIDE it — that is within the column, and is
-   not the same question as where the column itself sits (.hud-stat-cols, which top-aligns it
-   with the damage column and carries the upward nudge for both). */
-.hud-attr-col { display: flex; align-items: center; gap: clamp(4px, 2.4cqw, 14px); }
-.hud-attr-primary-icon { width: clamp(34px, 17cqw, 80px); height: clamp(34px, 17cqw, 80px); }
-/* Three stacked blocks, spaced by the same gap that separates the Damage and Armor rows
-   opposite them (.hud-stat-col) and set on the same tight leading (.hud-stat-text). */
-.hud-attr-lines { display: flex; flex-direction: column; gap: clamp(2px, 1cqw, 8px); line-height: 1.15; }
+/* SimpleInfoPanelIconHero: a frame two rows tall (0.0625) with its icon at the middle of the left
+   side, 0.004 in, and the three attributes down from its top. */
+.hud-attr-col { display: flex; align-items: center; }
+.hud-attr-primary-icon { margin-left: calc(var(--fdf) * 0.004); }
+/* Label, value, label…: 0.003 down to the first, the value right under its label and 0.005 in,
+   0.004 from there to the next. */
+.hud-attr-lines { display: flex; flex-direction: column; gap: calc(var(--fdf) * 0.004); height: calc(var(--fdf) * 0.0625); padding-top: calc(var(--fdf) * 0.003); box-sizing: border-box; white-space: nowrap; }
+.hud-attr-line .attr-value { margin-left: calc(var(--fdf) * 0.005); }
 /* A team-mate's building: the owner's resources where a hero's attributes go
-   (`SimpleInfoPanel.fdf` SimpleInfoPanelIconAlly). Sized off the same scale as everything else
-   here, in the FDF's own proportions against the 0.032 stat icon at 17cqw: the title 0.009
+   (`SimpleInfoPanel.fdf` SimpleInfoPanelIconAlly), in the FDF's own numbers: the title 0.009
    down to the first icon, each ResourceIconTemplate 0.014 square and stacked with no gap, the
-   value 0.005 to its right in ResourceTextTemplate's 0.0085 (a hair under the panel's 0.009),
-   and the upkeep line 0.005 under the food row, left-aligned with the VALUES, not the icons. */
-.hud-ally-res { display: flex; flex-direction: column; line-height: 1.15; --ally-icon: clamp(15px, 7.4cqw, 35px); --ally-gap: clamp(5px, 2.7cqw, 13px); }
-.hud-ally-res .hud-stat-label { white-space: nowrap; }
-.hud-ally-row { display: flex; align-items: center; gap: var(--ally-gap); color: #fff; font-size: calc(var(--hud-stat-font) * 0.944); white-space: nowrap; }
+   value 0.005 to its right, and the upkeep line 0.005 under the food VALUE, left-aligned with
+   the values, not the icons. */
+.hud-ally-res { display: flex; flex-direction: column; --ally-icon: calc(var(--fdf) * 0.014); --ally-gap: calc(var(--fdf) * 0.005); }
+.hud-ally-res .hud-stat-label { white-space: nowrap; height: calc(var(--fdf) * 0.009); }
+.hud-ally-row { display: flex; align-items: center; gap: var(--ally-gap); color: #fff; font-size: var(--hud-stat-font); white-space: nowrap; }
 .hud-ally-icon { flex: none; width: var(--ally-icon); height: var(--ally-icon); background-size: 100% 100%; background-repeat: no-repeat; }
-.hud-ally-upkeep { margin-top: clamp(1px, 0.6cqw, 4px); margin-left: calc(var(--ally-icon) + var(--ally-gap)); font-size: var(--hud-stat-font); white-space: nowrap; }
+.hud-ally-upkeep { margin-top: calc(var(--fdf) * 0.00225); margin-left: calc(var(--ally-icon) + var(--ally-gap)); font-size: var(--hud-stat-font); white-space: nowrap; }
 /* All three attributes are drawn ALIKE — one gold name, one white value, one weight. Which is
    the hero's primary is already said by the icon beside them (the panel shows the primary
    attribute's icon and no other), so the lines themselves would be saying it a second time.
@@ -3082,28 +3064,28 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    lines or a Peasant with two stat rows. `left` clears the panel's own text padding. */
 .hud-sel-status {
   position: absolute;
-  /* The three knobs for this row: `left` slides it right, `bottom` lifts it off the panel's
-     floor, and `.hud-buff-icon`'s width/height below size the icons. Plain pixels rather than
-     the panel-relative `cqw` the stats use, so they are easy to nudge by hand. */
-  left: 44px;
+  /* Measured off the same screenshot of the 1.30.4 client: the label starts 0.0350 into the info
+     zone, on a line whose middle is 0.0128 off its floor. */
+  left: calc(var(--fdf) * 0.035);
   right: 14px;
-  bottom: 10px;
+  bottom: calc(var(--fdf) * 0.0128);
+  transform: translateY(50%);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(var(--fdf) * 0.0033);
 }
 /* White, not the gold the other info-panel labels wear: the engine draws this one with
    SimpleInfoPanelValueTextTemplate, which is the label template with `FontColor 1 1 1 1`
    (SimpleInfoPanel.fdf) — same font, same size, only the colour differs. */
-.hud-buff-label { font-size: 12px; color: #fff; flex: none; }
+.hud-buff-label { font-size: calc(var(--fdf) * 0.0085); color: #fff; flex: none; }
 .hud-buff-icons { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
 /* Two thirds of a stat icon, and no chrome of our own: a BTN icon already carries the gold
    button frame the console reads by, so a border around it just makes the row noisy. Nothing
    but art ever lands in one — a buff the panel has no icon for is not put on the line at all
    (rts.ts statusBuffsFor), so there is no text case to style. */
 .hud-buff-icon {
-  width: 22px;
-  height: 22px;
+  width: calc(var(--fdf) * 0.0125);
+  height: calc(var(--fdf) * 0.0125);
   flex: none;
   background-size: 100% 100%;
   background-repeat: no-repeat;
@@ -3475,7 +3457,7 @@ body.hud-widget-skinned .hud-status-label {
   line-height: 1;
   white-space: nowrap;
   text-align: center;
-  font-size: calc(16 * var(--hud-px));
+  font-size: calc(var(--fdf) * 0.01);
   color: #fcd312;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
 }
@@ -4388,6 +4370,7 @@ body.in-game .fdf-screen.fdf-ingame {
   pointer-events: none;
 }
 .console-backing { bottom: 0; }
+.console-portrait { position: absolute; pointer-events: none; }
 /* The bottom console's two end caps, up while "HUD Sidepanels" is off (ui/consoleCaps.ts). */
 .console-cap { position: absolute; background: center / 100% 100% no-repeat; pointer-events: none; }
 .console-backing-top { top: 0; }

@@ -68,12 +68,23 @@ interface MdxModel {
 
 const ViewerClass = ModelViewerCtor as unknown as { new (canvas: HTMLCanvasElement): Viewer };
 
-// How far a portrait dollies the bust's own camera toward its target (<1 = closer). Matched
-// by eye against the real client's console (issue #180: Rexxar's bust, eyes about a third of
-// the way down the frame and the helmet's crown just inside it). There used to be a pedestal
-// DOWN beside this as well, meant to seat the face lower — but lowering the camera raises
-// what it looks at, so it pushed every face UP and cropped the eyes off the top of the arch.
-const PORTRAIT_ZOOM = 0.8;
+/**
+ * The VERTICAL field of view the engine draws a model's own camera with: the MDX field is the
+ * angle across the frame's DIAGONAL, so the vertical is `field / √(1 + aspect²)`.
+ *
+ * On a 4:3 glue screen that is × 0.6, which is what a Direct3D trace of three of them showed
+ * (menuScene.ts `GLUE_FOV_SCALE`: 60→36°, 90→54°, 70→42°). On the console's portrait frame
+ * (aspect 0.94) it is × 0.73, and that is what a screenshot of the 1.30.4 client measures:
+ * a Troll Headhunter's bust, rendered from the model's own camera and fitted over the picture,
+ * lands on the original's with the camera exactly where the artist put it (correlation 0.89,
+ * against 0.86 with the camera moved in).
+ *
+ * This replaced a dolly of 0.8 toward the face, matched by eye, which made up for the field
+ * being taken as the vertical one: near enough in size, but from the wrong distance.
+ */
+function verticalFov(field: number, aspect: number): number {
+  return field / Math.hypot(1, aspect);
+}
 
 // Scratch for the camera's animated offset, sampled once per frame (see applyCamera).
 const CAM_TR = new Float32Array(3);
@@ -98,8 +109,7 @@ export class ModelViewerScene {
   private modelCache = new Map<string, MdxModel>(); // parsed portrait models by path
   private raf = 0;
   private last = 0;
-  private camZoom = 1; // <1 dollies the model camera closer (portraits zoom in)
-  private camPanLeft = 0; // >0 pans the portrait camera left (fraction of eye→target distance)
+  private portrait = false; // a bust, framed as the engine frames one (verticalFov)
   private idleSeq = -1; // the portrait's resting sequence (reverted to after talking)
   private talkSeq = -1; // the "Portrait Talk" sequence, or -1 if the model has none
   private talkRemaining = 0; // ms left playing the talk clip before reverting to idle
@@ -161,11 +171,8 @@ export class ModelViewerScene {
    *  bear beside "Portrait - 1" for the elf, and taking the first `/^portrait/` clip showed
    *  the bear whichever form was selected. `applyAnimProps` blanks the other half and renames
    *  ours to its plain action, so the same two patterns then find the right clip. */
-  async load(path: string, teamColor = 0, portrait = false, panLeft = 0, animProps: string[] = []): Promise<SequenceInfo[]> {
-    // Portraits dolly the bust camera in a bit for a tighter close-up; panLeft
-    // nudges it sideways for models whose authored camera crops the face.
-    this.camZoom = portrait ? PORTRAIT_ZOOM : 1;
-    this.camPanLeft = panLeft;
+  async load(path: string, teamColor = 0, portrait = false, animProps: string[] = []): Promise<SequenceInfo[]> {
+    this.portrait = portrait;
 
     if (this.instance) {
       this.scene.removeInstance(this.instance);
@@ -311,7 +318,8 @@ export class ModelViewerScene {
     // using it gives the authentic close-up instead of a distant bounds view.
     const cam = this.model.cameras?.[0];
     if (cam) {
-      this.scene.camera.perspective(cam.fieldOfView, this.aspect(), cam.nearClippingPlane || 1, cam.farClippingPlane || 10000);
+      const aspect = this.aspect();
+      this.scene.camera.perspective(this.portrait ? verticalFov(cam.fieldOfView, aspect) : cam.fieldOfView, aspect, cam.nearClippingPlane || 1, cam.farClippingPlane || 10000);
       // The camera's animated offset at the frame the bust is on. `sequence` is -1 before a
       // clip is set (and on a model with none), which the tracks read as "rest pose".
       const seq = this.instance?.sequence ?? -1;
@@ -319,38 +327,16 @@ export class ModelViewerScene {
       const counter = this.instance?.counter ?? 0;
       cam.getTranslation(CAM_TR, seq, frame, counter);
       cam.getTargetTranslation(CAM_TTR, seq, frame, counter);
-      // Dolly the eye toward the target by camZoom (<1 = closer) for the portrait
-      // close-up, keeping the model's authored framing/angle.
       const tgt = new Float32Array([
         cam.targetPosition[0] + CAM_TTR[0],
         cam.targetPosition[1] + CAM_TTR[1],
         cam.targetPosition[2] + CAM_TTR[2],
       ]);
-      const pos = [cam.position[0] + CAM_TR[0], cam.position[1] + CAM_TR[1], cam.position[2] + CAM_TR[2]];
       const eye = new Float32Array([
-        tgt[0] + (pos[0] - tgt[0]) * this.camZoom,
-        tgt[1] + (pos[1] - tgt[1]) * this.camZoom,
-        tgt[2] + (pos[2] - tgt[2]) * this.camZoom,
+        cam.position[0] + CAM_TR[0],
+        cam.position[1] + CAM_TR[1],
+        cam.position[2] + CAM_TR[2],
       ]);
-      // Pan the camera sideways (eye + target together) by a fraction of the
-      // eye→target distance. "Left" is the horizontal axis perpendicular to the
-      // view: for view dir (fx,fy) with Z up, left = (-fy, fx)·? → the +Z cross
-      // of forward. Used to recentre a face the authored camera crops.
-      if (this.camPanLeft) {
-        const fx = tgt[0] - eye[0];
-        const fy = tgt[1] - eye[1];
-        const fz = tgt[2] - eye[2];
-        const dist = Math.hypot(fx, fy, fz) || 1;
-        // camera "left" = up × forward (up = +Z): (0,0,1)×(fx,fy,fz) = (-fy, fx, 0)
-        const lx = -fy;
-        const ly = fx;
-        const ln = Math.hypot(lx, ly) || 1;
-        const shift = this.camPanLeft * dist;
-        const sx = (lx / ln) * shift;
-        const sy = (ly / ln) * shift;
-        eye[0] += sx; eye[1] += sy;
-        tgt[0] += sx; tgt[1] += sy;
-      }
       this.scene.camera.moveToAndFace(eye, tgt, new Float32Array([0, 0, 1]));
       return;
     }

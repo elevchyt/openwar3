@@ -309,8 +309,8 @@ const PORTRAIT_DROP = 0.25;
 
 /**
  * A camera (its position at `at`) that looks where a classic one does. An HD model's target is only a
- * DIRECTION, ten units from the eye whatever the size of the body, while a classic one's is the face:
- * the portrait goes a fifth of the way to it (`PORTRAIT_ZOOM`), which was two units of fifty.
+ * DIRECTION, ten units from the eye whatever the size of the body, while a classic one's is the face,
+ * and it stands its bust lower in the frame (`PORTRAIT_DROP`), which takes the real distance to undo.
  */
 function aimCamera(v: DataView, at: number, bodies: Uint8Array[]): void {
   const get = (o: number): number => v.getFloat32(at + o, true);

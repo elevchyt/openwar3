@@ -2570,11 +2570,18 @@ export class GameHud {
     return this.portraitCanvasEl;
   }
 
+  /** Nobody in the arch: no hand over it, and no bust. The canvas is told by itself because it is
+   *  not in there: it hangs under the console's art (ConsoleUi.mountPortrait). */
+  private setPortraitEmpty(empty: boolean): void {
+    this.portrait.classList.toggle("empty", empty);
+    this.portraitCanvasEl.classList.toggle("empty", empty);
+  }
+
   /** Keep the portrait on screen for a speaker who is not the selection — a transmission during
    *  ordinary play puts its bust here (mapViewer `consoleTransmission`). */
   setPortraitForced(on: boolean): void {
     this.portraitForced = on;
-    this.portrait.classList.toggle("empty", !on && !this.driver.selection());
+    this.setPortraitEmpty(!on && !this.driver.selection());
     // The numbers under the portrait are the SELECTION's life and mana, and the bust above them
     // is somebody else's for as long as the line lasts — so they go with it (the developer's
     // rule, 2026-09-15), and come back when the portrait does.
@@ -2683,7 +2690,7 @@ export class GameHud {
     for (const [btn] of this.minimapButtonZones) gone(btn, !!L && !L.of("minimapButtons").shown);
 
     const portrait = L?.of("portrait");
-    gone(parts.portraitWrap, !!portrait && (!portrait.shown || portrait.moved));
+    for (const el of [parts.portraitWrap, this.portraitCanvasEl]) gone(el, !!portrait && (!portrait.shown || portrait.moved));
     for (const [el, widget, zone] of [[this.selHpText, "hpText", CONSOLE_ZONES.portraitHp], [this.selMpText, "manaText", CONSOLE_ZONES.portraitMana]] as const) {
       const p = L?.of(widget);
       gone(el, !!p && (!p.shown || (!p.moved && !!portrait?.moved)));
@@ -4993,7 +5000,7 @@ export class GameHud {
 
     const sel = this.driver.selection();
     // …and so is a unit with no MODEL: there is no bust to draw (an invisible dummy).
-    this.portrait.classList.toggle("empty", (!sel || sel.model === "") && !this.portraitForced);
+    this.setPortraitEmpty((!sel || sel.model === "") && !this.portraitForced);
     if (!sel || this.driver.selectionIcons().length > 0) this.xpBar.hidden = true; // no single hero shown
     if (sel) {
       // A hero is titled by its GIVEN name ("Painkiller"); its class ("Demon Hunter")

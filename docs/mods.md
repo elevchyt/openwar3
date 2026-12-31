@@ -69,8 +69,7 @@ can be drawn, and of the 661 that replace one of 1.30.4's, 119. A tree takes the
 (`<tree>_diffuse`), and only a mod with the HD trees has its leaves used.
 
 A portrait's camera is re-aimed (`aimCamera`): Reforged's target is ten units from the eye whatever the
-size of the body, a direction and no more, so our step toward the face went nowhere and the bust stood
-small at the foot of its frame. A camera its own tracks fly (most buildings') is left as it is.
+size of the body, a direction and no more, and its bust stands lower in the frame than a classic one. A camera its own tracks fly (most buildings') is left as it is.
 
 Kenshin Classic+ needs none of this. Its models are classic ones, and the grain on its buildings is in
 its pictures, sharpened in every mipmap.
