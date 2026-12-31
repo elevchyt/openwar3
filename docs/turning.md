@@ -35,6 +35,10 @@ map's own `war3mapMisc.txt` may restate.
   the same moment as one on the fastest, with its body still turned away.
 - **A turn rate of 0** on something that walks is about 2.5° a second, so it never gets there. A
   structure's `-` is different: it never turns.
+- **A ward turns**, for all that its row says `-` too: a Serpent Ward and the Forgotten One's tentacle
+  come round to what they attack ("Serpent Wards are 0 Movement Speed Units that can turn",
+  [hiveworkshop 311744](https://www.hiveworkshop.com/threads/311744/)). How fast is not measured: ours
+  aims within a step and the body follows on its curve (`WARD_TURN_RATE`).
 
 ## The curves
 

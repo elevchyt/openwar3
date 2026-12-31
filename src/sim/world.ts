@@ -3791,6 +3791,13 @@ const MOVE_MIN_DIST = 40;
  *  129619): measured off the real client at about 2.5° a second (docs/turning.md), so one told to
  *  go behind it never sets off. A structure's "-" is a different thing: it never turns. */
 const TURN_RATE_ZERO = 0.0013;
+/** What a WARD turns at: half a turn in one 0.03 s frame, so its aim is on the target by the next
+ *  step and its body comes round behind it on the row's own curve (`orientInterp` 0: half a second
+ *  for a half turn, sim/orient.ts). Its `turnRate` is "-" as a tower's is, but a ward is a UNIT: "Serpent
+ *  Wards are 0 Movement Speed Units that can turn" (hiveworkshop 311744), and the developer has
+ *  seen it in the original. No source states the rate; this one keeps the ward's first shot
+ *  where it was, a step at most behind the moment something walks into range. */
+const WARD_TURN_RATE = Math.PI;
 /** The propulsion window of a type that states none — UnitData `propWin`, 60° on 730 of 836 rows. */
 const PROP_WINDOW_DEFAULT = 60;
 /** "half angle in radians that a unit must meet to be facing his target" (Units\MiscData.txt
@@ -31346,6 +31353,9 @@ export class SimWorld {
    * its own attack clip (the Cannon Tower's head, HumanTower.mdx "Attack Stand  Ready
    * Upgrade Second"), which is the model's business, not the sim's. Without this a tower
    * would be gated forever on a heading it can never reach, and never fire at all.
+   *
+   * A WARD states the same "-" and is not a structure: a Serpent Ward comes round to what it
+   * shoots at (WARD_TURN_RATE).
    */
   private facesTarget(u: SimUnit, swing = true): boolean {
     // The propulsion window is no part of this: at 0 a unit is ROOTED, and "keeps its order, turns,
@@ -33442,6 +33452,9 @@ export class SimWorld {
   /** A knife of the fan arrives (SpellApi.throwBlade). An area's hit and not a spell cast AT the body,
    *  so an Amulet of Spell Shield lets it through (Reforged, tools/items-lab E 505). */
   private landBlade(p: SimProjectile, t: SimUnit): void {
+    // Heard where it lands, like an arrow: FanOfKnivesMissile.mdx keys `MFKH` on the first
+    // frame of its Death (AnimLookups → "FanOfKnivesHit", three WAVs).
+    this.hits.push({ attackerId: p.sourceId, targetId: t.id, weaponSound: "", x: t.x, y: t.y, missileArt: p.art });
     if (t.ethereal) return; // banished under it: Enhanced damage does not touch it
     const def = this.abilities?.get(p.spell!.abilityId);
     const outer = this.casting;
@@ -43448,10 +43461,11 @@ function targetKeyOf(t: SimUnit): string {
   return t.targClass || (t.building ? "structure" : t.flying ? "air" : "ground");
 }
 
-/** The turn rate a unit turns BY: its own, or `TURN_RATE_ZERO` for a walker that states 0. Still 0
- *  for a thing that neither walks nor turns — a structure, a ward: UnitData's "-". */
+/** The turn rate a unit turns BY: its own, or `TURN_RATE_ZERO` for a walker that states 0 and
+ *  `WARD_TURN_RATE` for a ward. Still 0 for a structure, which never turns: UnitData's "-". */
 function turnRateOf(u: SimUnit): number {
   if (u.turnRate > 0) return u.turnRate;
+  if (u.ward && !u.building) return WARD_TURN_RATE;
   return u.baseSpeed > 0 && !u.building ? TURN_RATE_ZERO : 0;
 }
 /** How fast it is turning now (a trigger's own turn has its own speed), radians a second. */

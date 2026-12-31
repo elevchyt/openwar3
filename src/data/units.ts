@@ -386,7 +386,8 @@ export interface UnitDef {
    *  Ziggurat and a Phoenix Egg all read `turnRate="-", orientInterp=0`. A tower shoots
    *  whatever comes into range from the facing it was PLACED at (its head may swivel inside
    *  its own attack clip, but the model never rotates). The uprootable Ancients are the
-   *  structures that DO turn, and the data says so: `etol`/`etoa` carry turnRate 0.4. */
+   *  structures that DO turn, and the data says so: `etol`/`etoa` carry turnRate 0.4. A WARD
+   *  says "-" as well and does turn, being no structure (sim WARD_TURN_RATE). */
   turnRate: number;
   /** UnitData `orientInterp` — which of nine curves the BODY comes round to a new facing along
    *  (sim/orient.ts). How it looks turning, never how soon it walks or swings. */

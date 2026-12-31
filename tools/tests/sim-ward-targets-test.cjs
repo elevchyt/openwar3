@@ -9,7 +9,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
-const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+const { SimWorld, weaponsFromDef } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { loadAbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
@@ -113,6 +113,34 @@ console.log("\nan aimed spell is refused at one, by its own line");
 {
   const s = scene("AOcl");
   for (const id of ["osp1", "uplg"]) check(id, s.w.castError(s.u.id, "AOcl", s.spawn(id, 2300, 2000, 1).id, 2300, 2000), "Noward");
+}
+
+console.log("\na ward turns to what it attacks, and a tower does not (docs/turning.md)");
+{
+  // Each is put down facing east with a Footman due WEST of it, its row's own weapon and turn rate.
+  const shoots = (typeId, side = -1) => {
+    nextId = 1; // the scan for an enemy is phased by the id
+    const s = scene("AOcl");
+    const d = UNITS.get(typeId);
+    const it = s.w.add({
+      id: nextId++, owner: 0, team: 0, race: d.race, typeId, x: 1000, y: 1000, facing: 0,
+      speed: d.speed, turnRate: d.turnRate, radius: 16, flying: false, flyHeight: 0, sightDay: 1200, sightNight: 1200,
+      hp: 500, maxHp: 500, mana: 0, maxMana: 0, armor: 0, armorType: d.armorType, weapons: weaponsFromDef(d), castPoint: 0, castBackswing: 0,
+      targetedAs: "ground", moveType: d.moveType, worker: null, depotGold: false, depotLumber: false,
+    }, d.isBuilding ? { constructionLeft: 0, buildTimeTotal: 0, queue: [], rallyKind: "none", rallyX: 0, rallyY: 0, rallyTargetId: 0 } : null, { abilities: [], level: d.level, ward: d.classification.includes("ward") });
+    const foe = s.spawn("hfoo", 1000 + side * (typeId === "nfgt" ? 120 : 400), 1000, 1);
+    let first = -1;
+    for (let t = DT; t < 3; t += DT) { s.w.tick(DT); if (first < 0 && it.swingLeft >= 0) first = t; }
+    const west = (f) => Math.abs(Math.abs(Math.atan2(Math.sin(f), Math.cos(f))) - Math.PI) < 0.01;
+    return { hurt: foe.hp < 2990, faces: west(it.bodyFacing), still: it.bodyFacing === 0, stayed: it.x === 1000 && it.y === 1000, first };
+  };
+  for (const id of ["osp1", "osp2", "osp3", "osp4", "nfgt"]) {
+    const r = shoots(id);
+    check(`${id}: its body comes round, it hits, it stays where it was planted`, [r.faces, r.hurt, r.stayed], [true, true, true]);
+    if (id === "osp1") check("…and its first shot is a step behind one straight ahead at most", r.first > 0 && r.first - shoots(id, 1).first <= DT + 1e-6, true);
+  }
+  const t = shoots("hgtw");
+  check("hgtw, a Guard Tower: shoots from the angle it was built at", [t.still, t.hurt], [true, true]);
 }
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall checks passed");

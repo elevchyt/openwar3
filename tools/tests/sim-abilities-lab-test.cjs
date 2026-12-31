@@ -512,16 +512,19 @@ console.log("Fan of Knives (AEfk): one ring, hull to hull, and knives that fly (
     big(...Object.values(f));
     step(w, 0.25);
     setup?.(w, f, ewar);
+    w.drainHits();
     const when = Object.fromEntries(Object.keys(f).map((k) => [k, 0]));
     w.issueCast(ewar.id, "AEfk");
     step(w, 2, (t) => { for (const k in f) if (!when[k] && f[k].hp < 9000) when[k] = t; });
-    return { when, struck: Object.keys(f).filter((k) => when[k]), lost: Object.fromEntries(Object.keys(f).map((k) => [k, Math.round(9000 - f[k].hp)])) };
+    return { when, struck: Object.keys(f).filter((k) => when[k]), lost: Object.fromEntries(Object.keys(f).map((k) => [k, Math.round(9000 - f[k].hp)])),
+      heard: w.drainHits().map((h) => { const k = Object.keys(f).find((x) => f[x].id === h.targetId); return [k, /FanOfKnivesMissile/i.test(h.missileArt), !!k && h.x === f[k].x && h.y === f[k].y]; }) };
   };
   const one = fan(1), three = fan(3);
   check("level 1 (400): the Footman at 461, not the hero at 474", one.struck, ["foot", "close"]);
   check("level 3 (475): the hero and the Ogre at 520 too, not the Gryphon at 517", three.struck, ["foot", "hero", "ogre", "close"]);
   check("a House is never cut", three.when.house, 0);
   check("the knife lands when it gets there: at once beside her, 0.55-0.8 s out at the edge", [one.when.close < 0.3, one.when.foot > 0.55 && one.when.foot < 0.8], [true, true]);
+  check("each knife is heard landing, on the body it hits", one.heard, [["close", true, true], ["foot", true, true]]);
   check("75 each", [one.lost.foot, one.lost.close], [75, 75]);
   check("six of them share the 300 it may do in all", fan(1, (w, f, by) => { for (let i = 0; i < 4; i++) { const u = Object.assign(spawn(w, "hfoo", C, C, 1, 1), { x: by.x + 150, y: by.y + 70 * i - 100 }); tame(u); big(u); } }).lost.close, 50);
   const hide = (u) => (u.invisible = true);
