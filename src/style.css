@@ -2370,10 +2370,10 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   justify-content: center;
   font-size: calc(var(--console-h) * 0.0625); /* MiscUI.txt [FontHeights] PortraitStats 0.011, of 0.176 */
   line-height: 1;
-  /* Sat down to where the numbers stand in a screenshot of the 1.30.4 client, 2.5 px of its 1080
-     under the middle of the strip. */
+  /* The DIGITS in the middle of the strip (the developer's rule; the 1.30.4 client has them 2.5 px of
+     its 1080 lower). Measured at 768, 993, 1080 and 1440 lines: the most even of 0 to 0.2em. */
   box-sizing: border-box;
-  padding-top: 0.2em;
+  padding-top: 0.05em;
   white-space: nowrap;
   pointer-events: none;
 }
