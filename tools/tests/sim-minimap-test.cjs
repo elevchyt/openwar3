@@ -86,19 +86,22 @@ console.log("\nyour own team survives the fog; the enemy does not");
 }
 
 // "Reduces a target enemy unit's armor by 4 and gives vision of that unit" ([Afae] Ubertip): the
-// burning unit's sight is the caster's too, wherever it walks, until the buff is gone.
+// caster sees the ground round the burning unit, out to the BUFF's radius (SimBuff.sight), until
+// the buff is gone.
 console.log("\nan enemy under your Faerie Fire is seen out in the fog, by you and nobody else");
 {
-  const lit = { group: "faeriefire", kind: "armor", reveals: { owner: 0, team: 0 } };
+  const lit = { group: "faeriefire", kind: "armor", reveals: { owner: 0, team: 0 }, sight: 300 };
   const world = worldOf([
     unit({ id: 1, owner: 0, team: 0, x: 100, y: 100, sightDay: 200 }),
-    unit({ id: 2, owner: 1, team: 1, x: 900, y: 900, sightDay: 200, buffs: [lit] }),
+    unit({ id: 2, owner: 1, team: 1, x: 900, y: 900, sightDay: 600, buffs: [lit] }),
     unit({ id: 3, owner: 2, team: 2, x: 100, y: 900, sightDay: 200 }),
+    unit({ id: 4, owner: 1, team: 1, x: 700, y: 900, sightDay: 200 }),
+    unit({ id: 5, owner: 1, team: 1, x: 500, y: 900, sightDay: 200 }),
   ]);
   const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
   set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }, { player: 2, team: 2 }]);
   set.rebuildAll();
-  check("the caster's owner sees it", minimapDots(world, set.viewpointFor(0)).map((d) => d.owner), [0, 1]);
+  check("the caster's owner sees it, and who stands within its radius — not all the unit itself sees", minimapDots(world, set.viewpointFor(0)).map((d) => d.x), [100, 900, 700]);
   check("a third player does not", minimapDots(world, set.viewpointFor(2)).map((d) => d.owner), [2]);
   world.units.get(2).buffs = [];
   set.rebuildAll();

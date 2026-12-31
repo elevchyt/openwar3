@@ -454,6 +454,8 @@ export interface SimBuffInit {
   sourceId: number;
   value?: number;
   value2?: number;
+  /** How far round its holder this lets the side that laid it see (SimBuff.sight). */
+  sight?: number;
   art?: string;
   /** The buff's persistent models + attachment points (def.buffFx). Pass this via
    *  `...fx(def)` — see below — rather than setting `art` by hand. */
@@ -1141,10 +1143,10 @@ export function invisTransition(seconds: number): number {
  * Only the SELF casts are here. The Sorceress's `[Aivs]` and the Potions hide somebody the
  * caster chose, so "you are already hidden" is not a fact about the presser at all.
  */
+/** Faerie Fire's mark, which also lights the ground round its wearer for who cast it (SimBuff.sight). */
+export const FAERIE_FIRE_GROUP = "faeriefire";
 /** The buff group Bladestorm puts on the Blademaster for its whole run — its spell immunity,
  *  and the flag that switches his Critical Strike off (world.ts rollCriticalStrike). */
-/** Faerie Fire's mark, which also lends its wearer's sight to who cast it (Viewpoint.revealsFor). */
-export const FAERIE_FIRE_GROUP = "faeriefire";
 export const BLADESTORM_GROUP = "bladestorm";
 /** How many times a second the storm cuts. No column says: read off footage of the real client at 30
  *  frames a second, where the bars of two Grunts in a storm each step down every 6th frame, 0.2 s
@@ -2506,11 +2508,18 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Faerie Fire — dataA "Defense Reduction" (4), as a negative armour buff. (Its other
   // column, dataB, is "Always Autocast" — a flag about the button, not an effect.)
+  //
+  // "…and gives vision of that unit" ([Afae] Ubertip): the caster's side sees the ground round the
+  // burning unit, out to 700. Measured on footage of the original (2026-12-31, a Headhunter burning
+  // in an orc base on Lost Temple, by day): each frame laid over the same ground in ours and divided
+  // by it, the light is full to 600, HALF at 700 and gone at 850, alike on every side. That is not
+  // its wearer's own sight (`[ohun]` 1400 by day). 700 is the row's own `Rng1`, and no other column
+  // or constant names a radius; the Wand of Shadowsight is read the same way (`Ashs`).
   Afae: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t || !api.hostile(caster, t)) return;
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(t, { kind: "armor", group: FAERIE_FIRE_GROUP, timeLeft: dur(lvl, t) || 90, sourceId: caster.id, value: -d(lvl, 0, 4), ...fx(def) });
+    api.applyBuff(t, { kind: "armor", group: FAERIE_FIRE_GROUP, timeLeft: dur(lvl, t) || 90, sourceId: caster.id, value: -d(lvl, 0, 4), sight: lvl.castRange || 700, ...fx(def) });
   },
 
   // Unholy Frenzy — dataA "Attack Speed Bonus (%)" and dataB "Damage per Second", the

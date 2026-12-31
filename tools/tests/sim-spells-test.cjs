@@ -16,11 +16,11 @@ const { targsAdmit } = require(join(REPO, ".sim-build", "src", "sim", "targeting
 
 /** An AbilityDef with just the fields a handler reads. `data` is dataA..dataI. */
 function def(over = {}) {
-  const { data = [], duration = 0, area = 0, ...rest } = over;
+  const { data = [], duration = 0, area = 0, castRange = 0, ...rest } = over;
   return {
     id: "TEST", code: "TEST", missileArt: "", missileSpeed: 0, targetArt: "", casterArt: "", specialArt: "",
     effectArt: "", areaArt: "", buffArt: "", buffFx: [], buffEffectArt: "", buffSpecialArt: "", lightning: [],
-    levelData: [{ cost: 0, cooldown: 0, duration, heroDuration: duration, castRange: 0, area, castTime: 0, data, buffs: [], summon: "" }],
+    levelData: [{ cost: 0, cooldown: 0, duration, heroDuration: duration, castRange, area, castTime: 0, data, buffs: [], summon: "" }],
     ...rest,
   };
 }
@@ -58,7 +58,7 @@ function harness(units) {
     chainLink: (caster, u, delay, l) => void (l.damage && log.damage.push({ id: u.id, amount: l.damage })),
     eventHit: () => {}, // the 0-damage event hits (#414) — no damage, so nothing to log here
     spellHeal: (t, amount) => log.heals.push({ id: t.id, amount }),
-    applyBuff: (t, b) => log.buffs.push({ id: t.id, kind: b.kind, group: b.group, value: b.value, value2: b.value2, timeLeft: b.timeLeft, art: b.art, ...(b.fx?.some((f) => f.carry) ? { carrier: b.fx.find((f) => f.carry).path } : {}) }),
+    applyBuff: (t, b) => log.buffs.push({ id: t.id, kind: b.kind, group: b.group, value: b.value, value2: b.value2, timeLeft: b.timeLeft, art: b.art, ...(b.sight ? { sight: b.sight } : {}), ...(b.fx?.some((f) => f.carry) ? { carrier: b.fx.find((f) => f.carry).path } : {}) }),
     emitEffect: (art) => log.effects.push(art),
     emitLightning: (id, from, to, life = 0, delay = 0, tag) => log.bolts.push({ id, from: from.id, to: to.id, life: round(life), delay: round(delay), ...(tag ? { tag } : {}) }),
     stopLightning: (tag) => log.boltStops.push(tag),
@@ -297,6 +297,9 @@ const round = (n) => Math.round(n * 1000) / 1000;
   const { api, log } = harness([caster, foe]);
   SPELL_HANDLERS.Afae(api, caster, def({ data: [4], duration: 90 }), 1, { targetId: 2, x: 0, y: 0 });
   check("Faerie Fire is negative armour of dataA", [log.buffs[0].kind, log.buffs[0].value], ["armor", -4]);
+  // Its light round the target is the row's Rng1, 700, not the target's own sight (footage, 2026-12-31).
+  SPELL_HANDLERS.Afae(api, caster, def({ data: [4], duration: 90, castRange: 650 }), 1, { targetId: 2, x: 0, y: 0 });
+  check("…and lights the ground round it out to the row's cast range", log.buffs[1].sight, 650);
 }
 
 // Unholy Frenzy — dataA attack speed, dataB damage per second paid by the target.

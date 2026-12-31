@@ -1,6 +1,5 @@
 import { VisionMap, FogState, fogStateOf, SightStamps, sightNow } from "../sim/vision";
 import type { AllianceTable } from "../sim/alliances";
-import { FAERIE_FIRE_GROUP } from "../sim/spells";
 import type { SimUnit } from "../sim/world";
 import type { HeightSampler } from "./heightmap";
 import type { FogArea, FogModifier } from "./fog";
@@ -172,10 +171,6 @@ export class Viewpoint {
     // campaign's way of letting you watch an ally's scout without opening their whole map.
     if (this.player >= 0 && u.visionSharedWith?.includes(this.player)) return true;
     if (this.slotLendsSight(u)) return true;
-    // FAERIE FIRE "gives vision of that unit" (`[Afae]` Ubertip): the burning unit's own sight is
-    // lent to whoever cast it, for as long as the buff is worn. Its mark (REVEAL_GROUPS) only takes
-    // its invisibility back, so one that walked off into the fog was lost from sight.
-    if (u.buffs?.some((b) => b.group === FAERIE_FIRE_GROUP && b.reveals && this.revealsForOwner(b.reveals.owner, b.reveals.team))) return true;
     return this.revealsForOwner(u.owner, u.team);
   }
 
@@ -392,6 +387,7 @@ export class Viewpoint {
     // own sight, which then lights whatever it reaches through it (FogModifier.afterUnits).
     this.stampModifiers(modifiers, false);
     for (const u of this.world.units.values()) {
+      this.revealMarked(u);
       // Shops/critters don't scout for you — unless a script lent that one unit's sight to us.
       // …or the whole slot's: a Neutral Victim/Extra unit is that player's to the script, and the
       // script can make it share its sight (SimUnit.neutralSlot, `slotLendsSight`).
@@ -431,6 +427,17 @@ export class Viewpoint {
     // rebuild, since the `visible` layer is cleared and recomputed each time.
     this.stampModifiers(modifiers, true);
     this.noteSeenBuildings();
+  }
+
+  /** FAERIE FIRE "gives vision of that unit" (`[Afae]` Ubertip): whoever cast it sees the ground
+   *  round the burning unit, wherever it walks, for as long as the buff is worn — out to the BUFF's
+   *  radius and not the unit's own (SimBuff.sight, spells.ts `Afae`), and a neutral's as well as an
+   *  enemy's. No unit id: the footprint cache keeps one sight per unit, and that is its owner's. */
+  private revealMarked(u: SimUnit): void {
+    if (!u.buffs) return; // a hand-built test unit may carry no list
+    for (const b of u.buffs) {
+      if (b.sight && b.reveals && this.revealsForOwner(b.reveals.owner, b.reveals.team)) this.vision.reveal(u.x, u.y, b.sight, u.flying);
+    }
   }
 
   private stampModifiers(modifiers: readonly FogModifier[], afterUnits: boolean): void {

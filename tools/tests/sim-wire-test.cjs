@@ -118,6 +118,10 @@ const hero = () => ({
     { kind: "root", group: "ensnare", buffId: "Beng", timeLeft: 9, total: 9, sourceId: 44, value: 1, value2: 0,
       art: "Abilities\\Spells\\Orc\\Ensnare\\ensnareTarget.mdx",
       fx: [{ path: "Abilities\\Spells\\Orc\\Ensnare\\ensnareTarget.mdx", attach: [], anim: "Large" }], delay: 0 },
+    // …and Faerie Fire's: whose mark it is and how far they see round it (SimBuff.reveals/sight),
+    // which is what opens the CLIENT's fog; from a creep it is nobody's (-1).
+    { kind: "armor", group: "faeriefire", buffId: "Bfae", timeLeft: 70, total: 70, sourceId: 45, value: -4, value2: 0,
+      art: "", fx: [], delay: 0, reveals: { owner: 3, team: -1 }, sight: 700 },
   ],
   inventory: [
     { id: 5001, itemId: "pinv", charges: 1, cooldownLeft: 0 },

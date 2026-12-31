@@ -762,6 +762,9 @@ export interface SimBuff {
   /** Who this gives the holder away to (REVEAL_GROUPS, `dusted`): its caster's player and team, kept
    *  because the mark outlives him. */
   reveals?: { owner: number; team: number };
+  /** …and how far round the holder that side SEES while the buff is worn (Faerie Fire), in world
+   *  units. Only for a buff that gives vision: a net or a web uncovers its holder and lights nothing. */
+  sight?: number;
 }
 
 /** The ORB EFFECT one blow carries, once the priority ladder has picked it (see
@@ -20888,6 +20891,9 @@ export class SimWorld {
           // when the caster changes, since this is the aura pass's innermost call.
           if (this.buffHostile(u, init.sourceId, init.kind)) existing.hostile = true;
           else delete existing.hostile;
+          // …and it is the new caster it gives its holder away to.
+          const by = existing.reveals && this.units.get(init.sourceId);
+          if (by) existing.reveals = { owner: by.owner, team: by.team };
         }
         existing.delay = init.delay ?? 0; // a re-cast restarts the transition
         if (init.regain) {
@@ -20895,6 +20901,7 @@ export class SimWorld {
           existing.regainAttack = init.regainAttack;
           existing.hold = init.hold;
         }
+        if (init.sight) existing.sight = init.sight;
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
         if (init.grow) existing.grow = init.grow;
@@ -20922,6 +20929,7 @@ export class SimWorld {
       const by = this.units.get(init.sourceId);
       if (by) made.reveals = { owner: by.owner, team: by.team };
     }
+    if (init.sight) made.sight = init.sight;
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
     if (init.beat) made.beat = init.beat;
     if (init.beatIn) made.beatIn = init.beatIn;
@@ -31777,7 +31785,7 @@ export class SimWorld {
   private markedFor(u: SimUnit, admits: (d: { owner: number; team: number }) => boolean): boolean {
     for (const b of u.buffs) {
       if (b.kind !== "dusted" && !REVEAL_GROUPS.has(b.group)) continue;
-      const by = b.reveals ?? this.units.get(b.sourceId); // a LAN client's copy carries no `reveals`
+      const by = b.reveals ?? this.units.get(b.sourceId);
       if (by && admits(by)) return true;
     }
     if (u.devouring > 0) {
