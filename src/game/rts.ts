@@ -7258,6 +7258,19 @@ export class RtsController {
     return !!this.byId.get(simId)?.spin;
   }
 
+  /**
+   * Take off a body what only the LIVING wear: the frost (FROST_TINT), which is the slow BUFF's,
+   * and the green of an armed spell's target (AOE_TARGET_TINT), which a corpse is not. The instant
+   * it dies, and here: its entry is retired with it, so nothing will ever re-emit its colour, and
+   * a unit killed under the circle lay there green until it rotted.
+   */
+  private dropWashes(e: Entry): void {
+    if (!e.frost && !e.aoeHi) return;
+    e.frost = false;
+    e.aoeHi = false;
+    this.writeTint(e);
+  }
+
   /** The sim removed this unit: play its death animation, then decay the corpse
    *  (flesh → bone) in place until it's fully removed (see tickCorpses). */
   private onDeath(simId: number, exploded = false, bySpell = false): void {
@@ -7285,6 +7298,7 @@ export class RtsController {
     // nothing else: adopting the gate's placed doodad as a corpse is what drew the intact door
     // back over its own rubble on Rise of the Naga.
     if (e.borrowedBody) {
+      this.dropWashes(e);
       this.dropEntry(e);
       return;
     }
@@ -7342,13 +7356,7 @@ export class RtsController {
     // Drop any attack/walk re-rating: the model outlives its Entry as a corpse, and a unit
     // cut down mid-stride would otherwise play its Death and decay clips at its walk rate.
     e.unit.instance.timeScale = 1;
-    // …and drop the frost wash (FROST_TINT): the cold is the slow BUFF's, and a body wears no
-    // buff — the unit stops looking chilled the instant it dies, not when the buff would have
-    // run out. The entry is retired above, so nothing else will ever re-emit its colour.
-    if (e.frost) {
-      e.frost = false;
-      this.writeTint(e);
-    }
+    this.dropWashes(e);
     if (anims.death >= 0) {
       e.unit.instance.setSequence(anims.death);
       e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
