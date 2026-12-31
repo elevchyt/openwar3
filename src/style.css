@@ -473,9 +473,7 @@ html body.loading-screen * { cursor: none !important; }
   background: #2a2622;
 }
 .unit-hpbar-level[hidden] { display: none; } /* an author `display` outranks the UA's [hidden] */
-/* `relative` so the ally-hero spell row (.unit-hpbar-abils) can hang above the bars from
-   their own left edge without being in their flow — see that rule. */
-.unit-hpbar-bars { position: relative; display: flex; flex-direction: column; gap: 1px; }
+.unit-hpbar-bars { display: flex; flex-direction: column; gap: 1px; }
 /* The frame. WC3 draws it solid black, 1px above and below the fill and 2px at each end
    (measured off the real client) — the empty stretch of a bar IS this frame showing. */
 .unit-hpbar-track {
@@ -562,7 +560,7 @@ body.hud-statbar-skinned .unit-hpbar-slot .unit-hpbar-fill {
    Not a WC3 frame — the original shows an ally's spellbook nowhere — so this is ours, and it is
    built to be read out of the corner of the eye: small icons, no chrome, no button frame, and
    nothing that competes with the bar underneath it. Out of the flow (absolute, anchored to the
-   bars' top edge) so a hero learning a skill never shifts the bar itself.
+   bar's top edge) so a hero learning a skill never shifts the bar itself.
 
    Why a spell can't be cast is drawn exactly as the command card draws it, because it is the
    same pair of facts and the player already reads them there: the clockwise blue cooldown
@@ -570,13 +568,17 @@ body.hud-statbar-skinned .unit-hpbar-slot .unit-hpbar-fill {
    .no-mana). Both rules are restated at this size rather than shared, because a 14px icon
    wants its own type size and its own sweep opacity, not the console's. */
 .unit-hpbar-abils {
-  /* Against the BARS, so the row begins where the health bar does — clear of the level badge
-     to its left — and runs right from there, rather than being centred on the bar. Absolute,
-     so a hero learning a skill never shifts the bar underneath it. */
+  /* CENTRED over the whole hero bar, level badge included — which is over the hero itself, since
+     the bar is centred on it — so a row longer than the bar runs past both its ends alike. It is
+     centred by the flex box and not by a `translateX(-50%)`, which would land an odd-width row
+     on half a pixel and blur the icons. Absolute, so a hero learning a skill never shifts the
+     bar underneath it. The frame's own thickness comes off the lift: the root's box has it. */
   position: absolute;
   left: 0;
-  bottom: calc(100% + 3px);
+  right: 0;
+  bottom: calc(100% + 3px - var(--hero-frame, 2px));
   display: flex;
+  justify-content: center;
   align-items: flex-end;
   gap: 2px;
   opacity: 0.9; /* discreet: an ally's spells are context, not your own command card */
@@ -585,6 +587,7 @@ body.hud-statbar-skinned .unit-hpbar-slot .unit-hpbar-fill {
 /* One spell: its art, with the rank in its own row UNDERNEATH — never over the art, which at
    this size has no corner to spare and would read as part of the icon. */
 .unit-hpbar-abil {
+  flex: none; /* a row longer than the bar overflows it, and never squeezes its icons */
   display: flex;
   flex-direction: column;
   align-items: center;

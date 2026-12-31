@@ -337,9 +337,9 @@ interface HpBar {
   /** The occupancy bar's row: one child track per cargo slot, rebuilt only when the number
    *  of slots changes (a pool slot may be handed to a burrow one frame and a mine the next). */
   garrisonRow: HTMLDivElement;
-  /** The ally-hero spell row, floated over the bar. Absolutely positioned against the BARS —
-   *  so it starts at the health bar's own left edge, clear of the level badge to its left —
-   *  and out of their flow, so growing the row never moves the bar it belongs to (a bar that
+  /** The ally-hero spell row, floated over the bar. Absolutely positioned against the ROOT —
+   *  so it is centred over the whole bar, level badge included, and so over the hero —
+   *  and out of its flow, so growing the row never moves the bar it belongs to (a bar that
    *  jumped as its hero learned a skill would be the one thing on screen you cannot read at
    *  a glance). */
   abilRow: HTMLDivElement;
@@ -401,11 +401,10 @@ function makeHpBar(layer: HTMLElement): HpBar {
   const abilRow = document.createElement("div");
   abilRow.className = "unit-hpbar-abils";
   abilRow.hidden = true;
-  // The spell row hangs off the BARS' left edge, so the first spell sits over the start of the
-  // health bar rather than over the level badge beside it. Out of the flow (see HpBar.abilRow),
-  // so it displaces nothing.
-  bars.append(hpTrack, manaTrack, garrisonRow, abilRow);
-  root.append(level, bars);
+  bars.append(hpTrack, manaTrack, garrisonRow);
+  // The spell row hangs off the ROOT, so it is centred over the bar as a whole. Out of the flow
+  // (see HpBar.abilRow), so it displaces nothing.
+  root.append(level, bars, abilRow);
   // Into the world layer, whose box IS the canvas's — the bar's position is computed in
   // canvas CSS pixels, so parenting it to the window instead offsets every bar by the
   // letterbox (see ui/stage.ts).
