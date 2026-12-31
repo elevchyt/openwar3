@@ -261,16 +261,11 @@ export function videoSettings(): VideoSettings {
 const MIP_DROP: Record<Quality, number> = { high: 0, medium: 1, low: 2 };
 
 /**
- * Particle emission multiplier, on top of the rate the MDX author wrote.
+ * Particle emission multiplier, on top of the rate the emitter runs at.
  *
- * THIS ONE IS THE GAME'S, at the top rung. mdx-m3-viewer's `geometryemitterfuncs.js` records the
- * observation in its own source — *"The game scales the emission rate of particle emitters
- * depending on the particles setting. High seems to double the emission"* — and ships
- * `SETTING_PARTICLES_HIGH = 2`, which every emitter object multiplies its authored rate by. So
- * the authored rate IS Warcraft III's Medium, and High is twice it. We keep that hard-wired 2
- * and scale it here, which makes `high` = 2× authored (what OpenWar3 has always drawn) and
- * `medium` = 1× authored (the game's own middle rung). `low` at a quarter is OURS: the game has
- * a third rung and nothing we have says what it is worth.
+ * `high` is 1 because the viewer patch already emits what the real client does at its highest rung:
+ * nine tenths of the rate in the MDX (`OW3_PARTICLE2_RATE`, traced on Direct3D; docs/lighting.md).
+ * The two rungs under it are OURS: nothing we have says what the game's are worth. Never none.
  */
 const PARTICLE_SCALE: Record<Quality, number> = { high: 1, medium: 0.5, low: 0.25 };
 

@@ -212,8 +212,7 @@ console.log("\nthe video applier turns the panel's words into the renderer's num
 
   applyVideoOptions(defaultOptions());
   check("defaults are the top rung", [videoSettings().particles, videoSettings().textureQuality], ["high", "high"]);
-  // High is what OpenWar3 has always drawn: the emitter object's own SETTING_PARTICLES_HIGH = 2,
-  // unscaled. Medium is therefore the rate the MDX author actually wrote.
+  // High is what the real client emits, which the viewer patch already holds (OW3_PARTICLE2_RATE).
   check("high leaves the viewer's rate alone", bridge().particleScale, 1);
   check("high uploads the full mip chain", bridge().textureMipDrop, 0);
 

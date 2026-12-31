@@ -130,6 +130,17 @@ if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
   for (const [old, now] of [["Clouds8x8", "Weather\\Clouds8x8"], ["Water07-0", "Water\\Water07"], ["TeamColor01", "TeamColor\\TeamColor01"], ["Cliff1", "Cliff\\Cliff1"]]) {
     check(`Textures\\${old}.blp is ReplaceableTextures\\${now}.blp`, Buffer.compare(Buffer.from(vfs.rawBytes(`Textures\\${old}.blp`) ?? []), Buffer.from(base.rawBytes(`ReplaceableTextures\\${now}.blp`))), 0);
   }
+  // A model 1.31 added, made from the install's Bloodlust glow (sunderingBlades). The numbers are 3.0.1's file.
+  {
+    const Model = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "mdlx", "model.js")).default;
+    const m = new Model();
+    m.load(vfs.rawBytes("Abilities\\Spells\\Human\\SunderingBlades\\SunderingBlades.mdx"));
+    check("SunderingBlades.mdx has Bloodlust's clips", m.sequences.map((s) => s.name), ["Birth", "stand", "Death"]);
+    check("…in yellow textures the install has", m.textures.map((t) => [t.path, base.exists(t.path)]), ["Shockwave1White", "Yellow_Glow_Dim2", "Yellow_Star_Dim"].map((t) => [`Textures\\${t}.blp`, true]));
+    const [burst, sparks] = m.particleEmitters2;
+    check("…its emitters retuned", [burst.lifeSpan, sparks.speed, sparks.lifeSpan, sparks.emissionRate].map((n) => +n.toFixed(3)), [0.4, 36, 0.9, 5]);
+    check("…and recoloured", [burst, sparks].map((e) => e.segmentColors.map((c) => Array.from(c, (n) => +n.toFixed(2)).slice(0, 2))), [[[1, 0.7], [1, 0.25], [1, 0.8]], [[0.86, 0.33], [0.87, 0.66], [0.85, 0.76]]]);
+  }
   check("a PASBTN with no BTN to come from is not invented", vfs.exists(`${PB}PASBTNNoSuchThing.blp`), false);
 
   if (failed) {

@@ -43,7 +43,7 @@ that row.
 | **Model Detail** | Our own levels of detail, simplified out of each model as it loads: High draws the authored mesh, Medium level 1 past the camera's focus, Low level 1 everywhere and level 2 past the focus — see below. |
 | **Animation Quality** | Samples the shared poses at 240 / 60 / 30 Hz (every rung takes the shared pose path — see below), and strides the map's widget stand-scan (1 / 2 / 4 frames). **Low** also refreshes units away from the camera's focus at 15 Hz (the distance LOD, below). |
 | **Texture Quality** | Drops 0 / 1 / 2 mip levels off the top of every BLP as it uploads. |
-| **Particles** | Scales emission ×1 / ×0.5 / ×0.25 on top of the viewer's `SETTING_PARTICLES_HIGH`. |
+| **Particles** | Scales emission ×1 / ×0.5 / ×0.25; ×1 is what the real client emits at its highest rung. |
 | **Lights** | Caps the glue scene's uploaded omni lights at 8 / 4 / 0. |
 | **Unit Shadows** | Skips the unit and building shadow passes (and the batch rebuild that feeds them). |
 | **Occlusion** | Fades a tree or prop that stands between the camera and a visible unit to `UI\MiscData.txt` [Occlusion]'s half alpha over 300 ms — see below. On by default. |
@@ -112,14 +112,12 @@ the same three rungs give 21.5, 19.9 and 19.0 ms. Barely anything. Both numbers 
 pair of them is the point: this setting divides the pixels and nothing else, so it is worth half
 the frame to a machine whose GPU is the bottleneck and nearly nothing to one whose CPU is.
 
-**Only ONE of these numbers is the game's**, and it is worth knowing which. mdx-m3-viewer's
-`geometryemitterfuncs.js` records the observation in its own source — *"The game scales the
-emission rate of particle emitters depending on the particles setting. High seems to double the
-emission"* — and ships `SETTING_PARTICLES_HIGH = 2`, which every emitter object multiplies its
-authored rate by. So **the rate written into an MDX is Warcraft III's Medium**, and High is twice
-it. (The real client's main menu at its highest rung holds 0.45 × what that rate gives, traced, so this
-may simply be wrong: see lighting.md. Only that scene has moved so far.) We leave that 2 where it is and scale it, which makes our High exactly what OpenWar3 has
-always drawn and our Medium the game's own middle rung. Every other rung in the file is OURS and
+**Only ONE of these numbers is the game's**, and it is worth knowing which: Particles at High. The
+real client at its highest rung emits **0.9 ×** the rate an MDX author wrote (Direct3D trace, see
+lighting.md), so the viewer patch runs a type 2 emitter at that (`OW3_PARTICLE2_RATE`) and our High
+scales it by 1. mdx-m3-viewer had it at twice the authored rate (`SETTING_PARTICLES_HIGH = 2`, *"High
+seems to double the emission"*), and we drew that until a Dark Ranger's smoke was put beside the
+original's. Every other rung in the file is OURS and
 says so at its definition. Nothing in the install describes what a quality setting does — these
 were engine settings, not data — so there is nothing to check them against.
 

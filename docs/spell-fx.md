@@ -54,7 +54,8 @@ A buff row carries **three** different arts and they are not interchangeable:
 
 `Targetattachcount` larger than the list of models hangs the FIRST model on the points that are
 left: Test of Balance's Sundering Blade gives a buff based on `[Bbsk]` one model and keeps its two
-hands, and both glow on the 1.30.4 client.
+hands, and both glow on the real client. (The model is 1.31's; `vfs/derivedArt.ts` makes it
+for an older install out of its own Bloodlust glow.)
 
 ### The same row is what the info panel's Status line reads
 

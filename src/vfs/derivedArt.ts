@@ -1,6 +1,7 @@
 import type { DataSource } from "./types";
 import { onEditionChange } from "../data/edition";
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
+import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { encodeBlp } from "../assets/blpEncode";
 import { decodeGameText } from "./gameText";
 
@@ -50,6 +51,10 @@ import { decodeGameText } from "./gameText";
 // and an imported model still names. Every one of them is a file the install has under another path,
 // byte for byte, so nothing is computed — sixteen of Test of Balance's models and DotA's
 // `SmokeOfDeceit.mdx` ask for `Textures\Clouds8x8.blp`, and drew solid grey squares without it.
+//
+// And one is a MODEL 1.31 added, `SunderingBlades.mdx`, the glow in a Knight's hands: a map saved by a
+// later editor hangs it on a buff of its own (Test of Balance's Sundering Blade). It is the install's
+// `BloodlustTarget.mdx` with other textures and colours, so it is made from that (`sunderingBlades`).
 //
 // What this layer does NOT do is the last resort. An icon that can be neither found nor derived
 // is drawn as a flat fuchsia square (`MISSING_ICON_URL`) — but that is a fact about DRAWING
@@ -122,7 +127,9 @@ const ICON_ALIAS: Readonly<Record<string, string>> = {
  */
 const RENAMED_MODEL = /^(Units\\(?:Orc\\Catapult\\Catapult|NightElf\\Ballista\\Ballista|Human\\WarWagon\\WarWagon))old(_portrait)?\.mdx$/i;
 
-type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall"; from: string; n?: number };
+const SUNDERING_BLADES = /^Abilities\\Spells\\Human\\SunderingBlades\\SunderingBlades\.mdx$/i;
+
+type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall" | "sundering"; from: string; n?: number };
 
 /**
  * A texture 1.29.2 has at `Textures\…` and 1.30.4 does not, as the path 1.30.4 keeps the SAME
@@ -167,6 +174,7 @@ function sourceOf(path: string): Source | null {
   if (moved) return { kind: "same", from: moved };
   const renamed = RENAMED_MODEL.exec(whole);
   if (renamed) return { kind: "same", from: `${renamed[1]}${renamed[2] ?? ""}.mdx` };
+  if (SUNDERING_BLADES.test(whole)) return { kind: "sundering", from: "Abilities\\Spells\\Orc\\Bloodlust\\BloodlustTarget.mdx" };
   // The skin table names these with no extension (`UI\Console\Human\HumanUITile05`).
   const wall = /^(.*UITile0)([56])(\.blp)?$/i.exec(whole);
   if (wall) return { kind: "wall", from: `${wall[1]}1.blp`, n: Number(wall[2]) };
@@ -179,6 +187,34 @@ function sourceOf(path: string): Source | null {
   m = /^PASBTN(.+)\.blp$/i.exec(name);
   if (m) return { kind: "passive", from: `${COMMAND}BTN${m[1]}.blp` };
   return null;
+}
+
+/**
+ * Bloodlust's glow as Sundering Blades': every field the two files differ in, compared value by value
+ * (3.0.1's SunderingBlades.mdx against 1.30.4's BloodlustTarget.mdx). The clips, the geoset and both
+ * emitters' shapes are the same, and all three textures are in 1.30.4. Null if the install's Bloodlust
+ * is not the model this was measured on.
+ */
+export function sunderingBlades(bloodlust: Uint8Array): Uint8Array | null {
+  try {
+    const model = new MdlxModel();
+    model.load(bloodlust);
+    const [burst, sparks] = model.particleEmitters2;
+    if (model.textures.length !== 3 || model.particleEmitters2.length !== 2) return null;
+    model.name = "SunderingBlades";
+    ["Shockwave1White", "Yellow_Glow_Dim2", "Yellow_Star_Dim"].forEach((t, i) => (model.textures[i].path = `Textures\\${t}.blp`));
+    const green = [0.7, 0.253, 0.8];
+    burst.lifeSpan = 0.4;
+    burst.segmentColors.forEach((c, i) => (c[1] = green[i]));
+    const redGreen = [[0.8647, 0.3314], [0.8726, 0.6627], [0.8471, 0.7627]];
+    sparks.speed = 36;
+    sparks.lifeSpan = 0.9;
+    sparks.emissionRate = 5;
+    sparks.segmentColors.forEach((c, i) => ([c[0], c[1]] = redGreen[i]));
+    return model.saveMdx();
+  } catch {
+    return null;
+  }
 }
 
 /** A BTN's picture as its passive twin: the bevel off, the edge shaded (see PASSIVE_RING). */
@@ -400,6 +436,7 @@ export class DerivedArtDataSource implements DataSource {
         : src.kind === "teamcolor" ? teamColorSwatch(bytes, TEAM_COLORS[src.n!])
         : src.kind === "teamglow" ? teamGlowFrom(bytes, TEAM_COLORS[src.n!])
         : src.kind === "wall" ? wallFromConsole(bytes)
+        : src.kind === "sundering" ? sunderingBlades(bytes)
         : passiveFromCommand(bytes);
     }
     this.derived.set(key, out);

@@ -227,6 +227,17 @@ A MATCH is the same pipeline with other inputs, and is NOT on this path yet: `0x
 shader, so units are lit per vertex, by DIRECTIONAL lights (diffuse 1.29, `D3DLIGHT9.Ambient` 0.17…0.29,
 no `D3DRS_AMBIENT` there either), with linear fog from the map. Ours lights a unit per pixel.
 
+**Emission, and what a glow draws over**, hold in a match too (the viewer patch, for every model):
+
+* The 0.45 is `OW3_PARTICLE2_RATE`: a type 2 emitter runs at **0.9 ×** the rate in its file, where the
+  viewer doubled it. An ANIMATED rate (`KP2E`) was never doubled, and agrees with the client as it is
+  (Prologue's rain, 658 against 594). A match has not been counted in a trace; it was compared on a
+  Dark Ranger, whose black smoke hid the ground at the doubled rate and matches the real client at this one.
+* Within one priority plane the order is blended layers, emitters, **additive layers** (`setupgroups.js`):
+  a team glow shines OVER its model's own smoke. Read off that same Dark Ranger, whose bow tips are clean
+  blue through the black. It applies only to a model with a Blend emitter or ribbon (some 65 of the
+  530 unit models: the Dreadlord, the Crypt Lord, the Ancients, the Town Halls...); adding light to light has no order.
+
 Not settled:
 
 * **Material.** `SetMaterial` passes a stack pointer the trace does not dereference, and reading it with
@@ -234,10 +245,7 @@ Not settled:
   that also holds on the three other screens compared, not an observation.
 * **Which lights.** Sentinels' `Omni01` and `Omni04` (intensity 6 and 7, no tracks) are never set by the
   real client, and nothing found explains it. We leave them on; the screen matches regardless.
-* **Whether 0.45 is global.** It held on Icecrown's snow, fog sheets and clouds, and Prologue's rain is
-  658 against 594, but Prologue's second-largest draw is 246 particles against our 33, and a match has not
-  been compared at all. It contradicts `SETTING_PARTICLES_HIGH` (docs/video-options.md), so it is applied
-  to glue emitters rather than to `PARTICLE_SCALE`.
+* **Prologue's second-largest draw** is 246 particles against our 33, and nothing found explains it.
 * **The projection on another window.** All of it was read at 1920×1080.
 * **Splashes.** The real client draws MORE splash particles at once (90 in one draw against our 48)
   and they read much dimmer, so the gap is not a count; our bursts can still saturate to white.

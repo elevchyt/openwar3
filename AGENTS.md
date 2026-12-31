@@ -339,8 +339,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   cheaper on a weak machine. The panel is the game's own, so its shape is not ours: the labels are
   named PER ROW (there is no generic `LOW`/`HIGH` in GlobalStrings), `COLON_SHADOWS` is **"Unit
   Shadows"** and so leaves the baked `war3map.shd` layer alone, and the shipped FDF has the Spell
-  Detail row commented out. Exactly ONE number in the file is the game's — the viewer's own
-  `SETTING_PARTICLES_HIGH = 2` makes the rate an MDX author wrote the game's *Medium* — and every
+  Detail row commented out. Exactly ONE number in the file is the game's — particles at High run at
+  0.9 × the rate an MDX author wrote, traced off the real client (`OW3_PARTICLE2_RATE`) — and every
   other rung is OURS and says so. **Model Detail** is OUR OWN levels of detail: an MDX has no LOD
   twin, so `render/modelLod.ts` simplifies each model as it loads (meshoptimizer, extra INDEX lists
   into the same vertices) and the patch picks one by instance depth. It is worth a few % of triangles,

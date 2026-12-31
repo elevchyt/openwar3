@@ -640,6 +640,11 @@ export const NO_AOE_CURSOR: ReadonlySet<string> = new Set<string>([
  */
 export const REVEAL_CODES: ReadonlySet<string> = new Set(["AOfs", "AIta", "Andt", "AIfa", "Afla"]);
 
+/** Point abilities whose Targets Allowed is not about whoever stands under the pointer: the reveals,
+ *  a Stasis Trap (the row is what sets the TRAP off later) and a Town Portal (the hall it lands at).
+ *  Their reticle is never tinted by an enemy (RtsController.reticleAim). */
+export const AIMS_AT_A_PLACE: ReadonlySet<string> = new Set([...REVEAL_CODES, "Asta", "AItp"]);
+
 /**
  * The CODES whose effect fells every tree it covers though its `targs1` lists no `tree` — the
  * flag list has no way to say it, so the code does. Asked by the sim (what comes down) and by
@@ -2237,7 +2242,8 @@ function buffFxOfRow(row: Row | undefined): BuffFx[] {
     .filter(Boolean);
   // ONE model on several points is `Targetattachcount` larger than the list: Test of Balance dresses
   // `[Bbsk]`'s two hands (`Targetattachcount=2`) in a single SunderingBlades.mdl, and both wear it on
-  // the 1.30.4 client. No stock buff counts past its models.
+  // the real client (a 1.31 model: vfs/derivedArt.ts makes it for an older install). No stock buff
+  // counts past its models.
   const points = paths.length ? parseInt(str(row, "Targetattachcount"), 10) || 0 : 0;
   for (let i = paths.length; i < points; i++) if (str(row, `Targetattach${i}`)) paths[i] = paths[0];
   return paths.map((path, i) => ({

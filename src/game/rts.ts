@@ -4,7 +4,7 @@ import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { jassOwnerOf, SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
-import { FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
+import { AIMS_AT_A_PLACE, DIRECTIONAL_WAVES, FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
 import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
 import { flyHeight } from "../sim/missile";
@@ -8364,7 +8364,10 @@ export class RtsController {
    *  aimed by and on a Gold Mine, green on another of ours and on our buildings, red on an
    *  enemy. Move is teal on an enemy BUILDING and yellow on a mine, Patrol teal on any building
    *  or mine but green on a unit, Unsummon teal on everything it refuses. Attack Ground, Unload
-   *  and the Signal name a point and nothing else, so they stay teal (inferred: no unit tested). */
+   *  and the Signal name a point and nothing else, so they stay teal (inferred: no unit tested).
+   *
+   *  A SPELL aimed at a point is red over an enemy it would strike — Shockwave, Breath of Fire and
+   *  Carrion Swarm over a creep (the developer, off the original) — by its row, never by its name. */
   reticleAim(): "friendly" | "neutral" | "enemy" | null {
     const hover = this.hoverInfo();
     if (!hover.has) return null;
@@ -8381,8 +8384,11 @@ export class RtsController {
         case "patrol":
           return !!target && !target.building;
         case "cast":
-          return !!target && this.armedCast?.target === "unit" && this.castRefusal(this.armedCast.code, target.id) === null;
+          if (!target || !this.armedCast) return false;
+          if (this.armedCast.target === "point") return this.pointAimStrikes(target);
+          return this.castRefusal(this.armedCast.code, target.id) === null;
         case "item":
+          if (target && this.armedItem?.mode === "usepoint") return this.pointAimStrikes(target);
           return !!target && this.armedItem?.mode === "useunit" && this.primary !== null && this.sim.itemUseError(this.primary, this.armedItem.slot, target.id, true) === null;
         case "attackground":
         case "unload":
@@ -8393,6 +8399,24 @@ export class RtsController {
       }
     };
     return aimable() ? hover.category : null;
+  }
+
+  /** Would the spell or the item armed at a POINT strike this enemy (SimWorld.pointCastStrikes)?
+   *  A row that names nobody (`_`) strikes everybody or nobody: a Blizzard has an area and a wave
+   *  a line, while a Blink, a Tornado and a Sentry Ward are only put down somewhere. */
+  private pointAimStrikes(target: SimUnit): boolean {
+    const cast = this.orderMode === "cast" ? this.armedCast : null;
+    const armed = cast ?? this.armedItem;
+    for (const id of cast ? this.orderees : [this.primary]) {
+      const u = id !== null && this.controls(id) ? this.sim.units.get(id) : undefined;
+      // The caster's OWN row: a map's copy of a Shockwave may be aimed at other things than the stock one.
+      const rowId = cast ? u?.abilities.find((a) => a.id === cast.code || a.code === cast.code)?.id : this.armedItem?.abilityId;
+      const def = rowId ? this.abilities.get(rowId) : undefined;
+      if (!u || !def || AIMS_AT_A_PLACE.has(def.code)) continue;
+      if (!def.targetFlags.length && !armed?.area && !DIRECTIONAL_WAVES.has(def.code)) continue;
+      if (this.sim.pointCastStrikes(u, target, def)) return true;
+    }
+    return false;
   }
 
   /** Live units, for the metrics overlay. */

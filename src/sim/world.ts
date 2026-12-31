@@ -21476,6 +21476,19 @@ export class SimWorld {
     return !named || F.has("self") || F.has("friend") || F.has("player");
   }
 
+  /** Would a spell aimed at the GROUND do anything to this enemy if it were caught in it? The
+   *  row's Targets Allowed (`targs1`, kind and allegiance), and the two refusals no list states.
+   *  The aiming reticle asks it (RtsController.reticleAim); the cast itself never does, since a
+   *  Shockwave may be thrown at anything. */
+  pointCastStrikes(caster: SimUnit, target: SimUnit, def: AbilityDef): boolean {
+    if (target.hp <= 0 || target.hidden || target.locust || isOffField(target) || !this.hostile(caster, target)) return false;
+    const F = targetFlagSet(def.targetFlags);
+    if (F.has("tree") && !F.has("ground") && !F.has("air") && !F.has("structure") && !F.has("ward")) return false; // Force of Nature: trees alone
+    if (target.invulnerable && !F.has("invu")) return false;
+    if (target.magicImmune && !aimsPastImmunity(def.code)) return false;
+    return this.targsAdmit(target, def.targetFlags) && this.allegianceAdmits(caster, target, def.targetFlags);
+  }
+
   /** A refusal the game has no words for: the click is rejected and the error beeps, but no
    *  gold line appears. Not every "no" in WC3 comes with a sentence. */
   static readonly SILENT_REFUSAL = SILENT_REFUSAL;

@@ -242,7 +242,6 @@ interface MdxInstance {
   /** The instance's own nodes, laid out bones-then-lights-then-helpers (mdx/modelinstance.js),
    *  so light i is at `model.bones.length + i` and carries that light's animated world position. */
   nodes: Array<{ worldLocation: Float32Array }>;
-  particleEmitters2: Array<{ emitterObject: { emissionRate: number } }>;
   /** Where the instance is in its clip — what the lights' animated tracks are sampled at. */
   sequence: number;
   frame: number;
@@ -341,11 +340,6 @@ const NEUTRAL_BACKDROP = {
  * 70→42°). The FDF 4:3 box then makes the horizontal y-scale 3/4 of the vertical.
  */
 const GLUE_FOV_SCALE = 0.6;
-
-/** Every emitter of a glue scene holds 0.45× the particles the viewer's rate gives at the real
- *  client's highest Particles rung (docs/lighting.md). */
-const REAL_EMISSION_SCALE = 0.45;
-const scaledEmitters = new WeakSet<object>();
 
 /** The light state the patched SD vertex shader reads (scene.ffp). Every value is the real
  *  client's, traced off its Direct3D calls: docs/lighting.md. */
@@ -582,14 +576,14 @@ export class MenuScene {
     this.frameCameras();
     this.updateFog();
     await this.viewer.whenAllLoaded();
-    this.matchRealClient(bg, this.menuInstance);
+    this.matchRealClient(bg);
   }
 
   /**
-   * The two things about a glue scene that live on the model's own objects rather than in a
-   * uniform. Both traced off the real client at its highest Particles setting (docs/lighting.md).
+   * The one thing about a glue scene that lives on the model's own textures rather than in a
+   * uniform, traced off the real client (docs/lighting.md).
    */
-  private matchRealClient(model: MdxModel, instance: MdxInstance | null): void {
+  private matchRealClient(model: MdxModel): void {
     // Mip FILTER: D3DSAMP_MIPFILTER is POINT, so a surface takes one mip level rather than a blend
     // of two. Its D3DSAMP_MIPMAPLODBIAS of -0.5 is scene.ffp.lodBias.
     const gl = this.viewer.gl;
@@ -597,14 +591,6 @@ export class MenuScene {
       if (!texture?.webglResource) continue;
       gl.bindTexture(gl.TEXTURE_2D, texture.webglResource);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
-    }
-    // Emission: 809 snowflakes against 1800, 61 fog sheets against 135, 27 clouds against 60 on
-    // Icecrown. A model stays in the viewer's cache across a re-entry, hence the guard.
-    for (const emitter of instance?.particleEmitters2 ?? []) {
-      const object = emitter.emitterObject;
-      if (scaledEmitters.has(object)) continue;
-      scaledEmitters.add(object);
-      object.emissionRate *= REAL_EMISSION_SCALE;
     }
   }
 
@@ -687,7 +673,7 @@ export class MenuScene {
     this.updateFog();
     this.frameCameras();
     await this.viewer.whenAllLoaded();
-    this.matchRealClient(model, instance);
+    this.matchRealClient(model);
     this.onBackdropChange?.();
   }
 
