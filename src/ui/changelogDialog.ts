@@ -17,7 +17,7 @@ import { REPO_URL, loadedReleases, loadMoreReleases, noteLines, olderReleases } 
 
 declare const __OW3_VERSION__: string;
 
-const STONE_FDF = "UI\\FrameDef\\UI\\EscMenuMainPanel.fdf"; // `EscMenuBackdrop`
+const DIALOG_FDF = "UI\\FrameDef\\Glue\\DialogWar3.fdf";
 
 export async function showChangelog(opts: { container: HTMLElement; vfs: DataSource }): Promise<void> {
   const scrim = document.createElement("div");
@@ -47,7 +47,7 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
     const mine = r?.version === __OW3_VERSION__;
     s.setText("ChangelogTitle", r ? `OpenWar3 ${r.version}` : "OpenWar3");
     const date = r?.date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-    s.setText("ChangelogDate", r ? mine ? `Your version - ${date}` : date! : "");
+    s.setText("ChangelogDate", r ? `${date}${mine ? " (installed)" : ""}` : "");
 
     const lines = r && !status ? noteLines(r.notes) : [];
     s.textArea("ChangelogNotes")?.setLines(lines.length ? lines.map((l) => (l.kind === "item" ? `• ${l.text}` : l.text)) : [status || "No notes were written for this version."]);
@@ -106,7 +106,7 @@ export async function showChangelog(opts: { container: HTMLElement; vfs: DataSou
     screen = await mountFdfScreen({
       container: scrim,
       vfs: opts.vfs,
-      fdfPath: STONE_FDF,
+      fdfPath: DIALOG_FDF,
       includeFdf: [BLURB_SCROLLBAR_FDF],
       rootFrame: "ChangelogDialog",
       overrides: [CHANGELOG_OVERRIDE],

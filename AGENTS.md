@@ -529,7 +529,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Changelog:** the main menu's version line opens [`src/ui/changelogDialog.ts`](src/ui/changelogDialog.ts), which draws
   GitHub's own release notes (`src/data/releaseNotes.ts`), so what a release says there is what a player reads: keep to
   headings, bullets, bold and links, the markdown it knows. "Star on GitHub" is there whatever else failed. Its
-  frames are ours (`src/overrides/ui/Changelog.fdf`), on the in-game menu's stone panel.
+  frames are ours (`src/overrides/ui/Changelog.fdf`), on the Battle.net dialogue box.
 - **Flyers over trees:** a flyer rises by the tree's own `flyH` as it comes up to it
   ([`src/render/flyOver.ts`](src/render/flyOver.ts)). It is the PICTURE's height alone, so whatever is drawn at a flyer
   (bar, ring, missile, bolt) asks for the same rise.
