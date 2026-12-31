@@ -1066,9 +1066,10 @@ function bakeRows(rows: readonly (readonly number[])[], w = 64): string {
  *  the icon or a 12-column icon would be more bar than art. The largest tier's 5 is STATBAR_ROWS
  *  — the number of fill rows the client shows in a bar floating over a unit — so a big group
  *  icon's bar is the same art at the same size as the one over that unit's head. `big` and `small` are the
- *  focused icon and the others, in percent of a column: the first tier's are the original's. */
+ *  focused icon and the others, in percent of a column. All ours: the original's first tier is 95 and
+ *  75, and its icons stood too small and too far apart (the developer's call). */
 const SEL_GRID_TIERS = [
-  { max: 12, cols: 6, bar: 5, gap: 4, big: 95, small: 75 },
+  { max: 12, cols: 6, bar: 5, gap: 4, big: 102, small: 90 },
   { max: 24, cols: 8, bar: 4, gap: 3, big: 100, small: 86 },
   { max: 36, cols: 10, bar: 3, gap: 2, big: 104, small: 92 },
   { max: 48, cols: 12, bar: 2, gap: 2, big: 104, small: 92 },
