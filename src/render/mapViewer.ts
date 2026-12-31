@@ -68,7 +68,7 @@ import { WeatherOverlay } from "./weather";
 import { loadWeatherRegistry, type WeatherRegistry } from "../data/weather";
 import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type ColliderBatch } from "./debugColliders";
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
-import { RtsController, ILLUSION_TINT, RAISED_TINT, MIRRORED_CHEATS, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
+import { RtsController, ILLUSION_TINT, RAISED_TINT, RAISED_ICON_TINT, MIRRORED_CHEATS, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
 import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
@@ -15248,7 +15248,7 @@ export class MapViewerScene {
       blpUrl: (path) => this.blpIcon(path),
       dimmedArt: (url) => this.disabledArt(url) ?? url,
       worldPaused: () => this.paused,
-      illusionIconUrl: (path) => this.illusionIcon(path),
+      washedIconUrl: (path, wash) => this.washedIcon(path, wash),
       // The running map's archive before the install, as for every other asset: the game
       // mounts the map above its own archives, so a file a map ships at an interface path IS
       // that interface art for the match (DotA's `UI\Minimap\minimap-hero.blp`).
@@ -17606,7 +17606,7 @@ export class MapViewerScene {
     // the click that earns "Not enough gold.", and it keeps its frame to say so. And only
     // when it is actually greyed, because the twins of live buttons would double every
     // card's decode for art nobody sees.
-    if (b.icon && b.disabled) b.disabledIcon = this.disabledArt(b.icon);
+    if (b.icon && (b.disabled || b.noPatron)) b.disabledIcon = this.disabledArt(b.icon);
     return b;
   }
 
@@ -17677,8 +17677,14 @@ export class MapViewerScene {
         // not the other, a map that sets `uawt`, a localization that split them — which is
         // exactly when reading the right field is the whole point of reading a field at all.
         // Each falls back through the other, then to a name, for data that ships neither.
-        tip: (tavern ? d.awakenTip || d.reviveTip : d.reviveTip) || `Revive ${d.name}`,
-        desc: `Revives ${name}, restoring the Hero's level, experience and items.`,
+        //
+        // The slab is that title with WHICH one it is after it, the price, and the level it comes
+        // back at in grey, which its corner wears too: "Revive Demon Hunter - Darksorrow", 170,
+        // 5, "Level 1" (the 1.30.4 client, the developer's screenshot, 2026-12-31). It describes
+        // nothing.
+        tip: `${(tavern ? d.awakenTip || d.reviveTip : d.reviveTip) || `Revive ${d.name}`}${f.properName ? ` - ${f.properName}` : ""}`,
+        desc: `|cff999999${(this.globalStrings?.strings.get("INFOPANEL_LEVEL") ?? "Level %u").replace("%u", String(f.level))}|r`,
+        count: f.level,
         gold: cost.gold, lumber: cost.lumber, food: d.foodUsed,
         col: index % 4, row: Math.floor(index / 4),
         // Inert, but still THERE — so the card names the hero either way. Two reasons it can
@@ -17981,7 +17987,9 @@ export class MapViewerScene {
     const wares = world.shopWaresOf(sel.id);
     if (!wares.items.length) return;
     const stash = this.rts!.stashFor(this.localPlayer);
-    const hasPatron = world.shopPatrons(sel.id, this.localPlayer).length > 0;
+    // Somebody at the counter is not enough: the shop has to have taken them for its customer, which
+    // it does at its next look round (SimWorld.pollShops).
+    const hasPatron = !!world.shopBuyer(sel.id, this.localPlayer);
     // Slot assignment, and it is NOT simply "read Buttonpos": of two buttons that want one cell,
     // the one that was there first keeps it — and the shop's OWN ABILITIES (`own`) were there
     // before anything on its shelf (data/shopSlots.ts has the measurements).
@@ -18038,13 +18046,15 @@ export class MapViewerScene {
         cooldownFrac: restocking ? Math.max(0, Math.min(1, st.timer / st.period)) : 0,
         col: slot % 4,
         row: Math.floor(slot / 4),
-        // Only the tech gate makes the ware inert — and unavailable is the only thing the
-        // card draws. Everything else here has an [Errors] line of its own — "Not enough
-        // gold.", "Out of stock", "A valid patron must be nearby." — which buyItem speaks
-        // when the click arrives, so the ware sits there at full brightness looking exactly
-        // as buyable as it is (an empty shelf also carries the restock sweep, below).
+        // Only the tech gate makes the ware inert. Everything else here has an [Errors] line of
+        // its own — "Not enough gold.", "Out of stock", "A valid patron must be nearby." — which
+        // buyItem speaks when the click arrives. A price and an empty shelf leave the art alone
+        // (the shelf carries the restock sweep, below); a shop with NO CUSTOMER greys every ware,
+        // key and stock count still on it, and lights them all the frame it takes one (1.30.4
+        // client, the developer's recording of Test of Balance at 4:24).
         disabled: missing.length > 0,
-        cantAfford: !afford || stock <= 0 || !hasPatron,
+        cantAfford: !afford || stock <= 0,
+        noPatron: !hasPatron,
       }));
     }
   }
@@ -20484,14 +20494,16 @@ export class MapViewerScene {
   private iconInMap = new Map<string, string | null>();
   private iconInMapEpoch = -1;
 
-  /** An illusion's icon in the selection grid: the unit's own art multiplied by
+  /** A raised body's icon in the selection grid, or an illusion's: the unit's own art multiplied by
+   *  `RAISED_ICON_TINT`, or by
    *  `ILLUSION_TINT`, the SAME wash `applyFogTint` puts on its model and the portrait bust
    *  wears, so the grid tells the images from the original exactly as the field does (the
    *  viewpoint gate is `SelIcon.illusion`'s). No file carries this tint — like the model's, it
    *  is an engine look (docs/illusions.md) — so it is baked per icon and cached beside it. */
-  private illusionIcon(path: string): string | null {
+  private washedIcon(path: string, wash: "illusion" | "raised"): string | null {
+    const tint = wash === "illusion" ? ILLUSION_TINT : RAISED_ICON_TINT;
     const file = this.iconFile(path);
-    const key = `illus:${file.key}`;
+    const key = `${wash}:${file.key}`;
     let url = this.iconCache.get(key);
     if (url === undefined) {
       const bytes = file.bytes();
@@ -20503,9 +20515,9 @@ export class MapViewerScene {
         const d = img.data;
         // Uint8ClampedArray: the blue channel's ×1.9 saturates at 255, as the framebuffer clamps the model's.
         for (let i = 0; i < d.length; i += 4) {
-          d[i] *= ILLUSION_TINT[0];
-          d[i + 1] *= ILLUSION_TINT[1];
-          d[i + 2] *= ILLUSION_TINT[2];
+          d[i] *= tint[0];
+          d[i + 1] *= tint[1];
+          d[i + 2] *= tint[2];
         }
         ctx.putImageData(img, 0, 0);
         url = canvas.toDataURL();

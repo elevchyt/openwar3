@@ -1248,7 +1248,7 @@ const spend = (h, id) => { const i = h.inventory.findIndex((s) => s?.itemId === 
     !!r.move && r.move.order.x === 600 && r.errand === fighting.id, true);
   const far = unit({ owner: 0, typeId: "hvlt", x: 3000, y: 0, building: { constructionLeft: 0, stock: null } });
   check("…but not from across the map", shopped([hero(), far], PLUS_NORMAL, { ...def, inRange: false }).move, null);
-  // The shelf's own clock still rules: `[phea] stockStart` is 440, so before 7:20 there is none.
+  // The shelf still rules: none in stock, nothing to buy.
   check("…and not while the shelf has none",
     shopped([hero(), VAULT()], PLUS_NORMAL, { ...def, soldOut: ["phea"] }).buy?.itemId === "phea", false);
 }

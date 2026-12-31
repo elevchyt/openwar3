@@ -85,8 +85,9 @@ off the unit:**
   reused for every unit and an illusion shares the original's model, so selecting the real
   hero right after one of his images would otherwise inherit the blue.
 - **The selection-grid icon** wears it too: `SelIcon.illusion` (same gate) swaps the slot's
-  art for `illusionIcon`, the unit's own icon multiplied pixel by pixel by `ILLUSION_TINT`
-  and cached per path. A group of a Blademaster and his three images would otherwise be four
+  art for `washedIcon`, the unit's own icon multiplied pixel by pixel by `ILLUSION_TINT`
+  and cached per path. (A body raised by Animate Dead goes the same way in dark red, for every
+  viewer: `SelIcon.raised`, `RAISED_ICON_TINT`, measured off the 1.30.4 client.) A group of a Blademaster and his three images would otherwise be four
   identical faces, and the grid is where you pick one of them out.
 
   A REAL summon's clock follows the same rule (the developer's): an enemy who clicks a Water

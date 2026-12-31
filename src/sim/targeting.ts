@@ -63,6 +63,9 @@ export interface TargetKind {
   /** The type's own `targType` (UnitData "Combat - Targeted As"; SimUnit.targClass) — "" or absent
    *  where no registry gave one, and then `ward` answers. */
   targClass?: string;
+  /** …and what a script wrote over it (`BlzSetUnitIntegerField(u, UNIT_IF_TARGETED_AS, …)`,
+   *  SimUnit.targWritten): it outranks what the body is. Absent on nearly everything. */
+  targWritten?: string;
   /** UnitBalance `type` "Ward" (SimUnit.ward). */
   ward?: boolean;
 }
@@ -164,6 +167,13 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
     // Chain Lightning, Forked Lightning and Healing Wave do not jump to one, and a Shockwave, a Thunder
     // Clap or a Frost Nova goes over it. (Blizzard and Rain of Fire name no kind and hit it.)
     if (isWardTarget(target)) return F.has("ward") ? null : "Noward";
+    // …and what a SCRIPT says it is targeted as (`UNIT_IF_TARGETED_AS`) is what it is: Test of Balance
+    // writes 2, ground, onto every creep it sends, its Flying Machines among them, and its Lightning
+    // Javelin, a burn that says `ground`, kills those on the 1.30.4 client.
+    if (target.targWritten) {
+      const kinds = target.targWritten.split(",");
+      return kinds.some((k) => F.has(k)) ? null : ATTACK_KIND_ERRORS[kinds[0]] ?? "Noground";
+    }
     const kind = target.building ? "structure" : target.flying ? "air" : "ground";
     if (!F.has(kind)) return kind === "air" ? "Noair" : kind === "structure" ? "Nostructure" : "Noground";
   }

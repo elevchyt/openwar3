@@ -313,8 +313,8 @@ const LIST: readonly Want[] = [
   // this, a Normal orc played twelve minutes and never bought one — its gold was almost never
   // 300 + 150 at the moment the shopping pass looked, and by the time `[phea] stockStart` (440 s)
   // had put the potion on the shelf its hero's belt was four creep drops deep, which is
-  // `shopping`'s whole ceiling on Normal. The shelf's own clock is still the only wait: before
-  // 7:20 `shopStock` answers 0 and the row is skipped, exactly as a player's click would be.
+  // `shopping`'s whole ceiling on Normal. The shelf's own clock is still the only wait: until
+  // our own shop has the tier behind the ware (or 7:20, at a neutral one) `shopStock` answers 0 and the row is skipped, exactly as a player's click would be.
   { id: "phea", want: 2, opening: true },
   // The area heal. The Merchant's and the Tomb's; the reason a Computer+ push does not
   // evaporate the moment it is behind on the trade.
@@ -710,7 +710,7 @@ const ESSENTIAL: ReadonlySet<string> = new Set(["stwp", "phea", "shea", "pnvl", 
  * army's burst heal) and the Potion of Lesser Invulnerability (the hero that would have died does
  * not). Both are on the Goblin Merchant's shelf (`[ngme] Sellitems`; the scroll is also the
  * undead's, `[utom] Makeitems`), and both come into stock at 7:20 (`stockStart` 440, the same
- * clock as the Potion of Healing and the Town Portal).
+ * clock as the Potion of Healing and the Town Portal), or at a race shop with the tier behind them.
  *
  * Reported: a Normal computer NEVER bought either, and a 17-minute observed match agreed — two
  * reasons, both in this file. They sat below the Potion of Healing in `LIST`, so a Normal belt had
@@ -2894,8 +2894,8 @@ export class PlusItems {
    *  · One potion carried by any hero is enough; `share` hands a spare across.
    *  · `shopping` > 0, so Easy — which never shops at all — stays out of it.
    *
-   * The shelf's own clock still applies (`[phea] stockStart` = 440, 7:20): before it there is
-   * nothing to buy, exactly as there is not for a player.
+   * The shelf still rules: our own shop has the potion from the second tier on, whatever the
+   * clock says (`SimWorld.unlockedByTech`), and with none in stock there is nothing to buy, exactly as there is not for a player.
    */
   private defenceChance(now: number, own: SimUnit[], ctx: ItemCtx): boolean {
     if (!ctx.defending || (ctx.tier ?? 0) < 2 || this.profile.shopping <= 0) return false;

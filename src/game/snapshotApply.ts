@@ -234,6 +234,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.sapper = s.sapper;
   u.ancient = s.ancient;
   u.classOverrides = s.classOverrides;
+  if ((u.targWritten = s.targWritten)) u.targClass = s.targWritten!;
   u.isIllusion = s.isIllusion;
   u.illusionOf = s.illusionOf;
   u.mercenary = s.mercenary;

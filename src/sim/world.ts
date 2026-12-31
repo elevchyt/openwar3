@@ -2370,6 +2370,12 @@ export interface SimUnit {
    *  every custom type whose map states one (`utar`). "" when the registry has no row.
    *  See UnitDef.targType. */
   targClass: string;
+  /** A shop whose interact ability (`Ane2`, …) a script took off it: it serves nobody, and has no
+   *  customer, until the ability is back (SimWorld.removeAbility). */
+  counterShut?: boolean;
+  /** What a script wrote over it (`UNIT_IF_TARGETED_AS`), which is then what the unit is to every
+   *  Targets Allowed, a weapon's and an ability's alike (sim/targeting.ts). */
+  targWritten?: string;
   /** How many SEATS this unit takes in a cargo hold (`cargoSize`) — 2 for the siege roster,
    *  4 for a Siege Engine or Mountain Giant, 1 for everything else. Derived at spawn from the
    *  registry alongside `waterborne` and `targClass`. See UnitDef.cargoSize / garrisonLoad. */
@@ -5868,8 +5874,8 @@ export class SimWorld {
   // Debug cheat: when true, construction + unit training complete in ~1 second
   // (any build time is compressed to one second), regardless of builders present.
   fastBuild = false;
-  /** `warpten` and `whoisjohngalt`, the original's two halves of it: construction, training and
-   *  building upgrades; and research. */
+  /** `warpten`: construction, training, a building's own upgrade and research, all of it (the
+   *  developer: "the warpten cheat is not affecting upgrades"); and `whoisjohngalt`, research alone. */
   warpTen = false;
   fastResearch = false;
   /** `thereisnospoon` / `thedudeabides`: the players whose units' mana is always full, and whose
@@ -6818,6 +6824,11 @@ export class SimWorld {
     return fallback;
   }
 
+  private isShopCounter(abilityId: string): boolean {
+    const code = this.abilities?.get(abilityId)?.code;
+    return code === "Aneu" || code === "Aall";
+  }
+
   /** The shop's interact ability (Aneu/Ane2/Aall), so the HUD can build its Select User
    *  button — icon, name, hotkey and tooltip — out of the game's own ability data. */
   shopInteractAbility(shopId: number): string {
@@ -6883,9 +6894,9 @@ export class SimWorld {
    *  `IssueNeutralTargetOrderById(owner, shop, 852566, buyer)`, with the player as the first
    *  argument rather than the shop's owner doing the ordering.
    *
-   *  Nothing prunes this map: a nomination is re-validated on every read (shopBuyer), so a
-   *  unit that dies, is removed, or simply walks out of range quietly stops being the buyer
-   *  without every removal path in the sim having to know shops exist. */
+   *  A nomination is re-validated on every read (shopBuyer), so a unit that dies, is removed, or
+   *  simply walks out of range quietly stops being the buyer without every removal path in the
+   *  sim having to know shops exist; the shop's own poll then forgets it (tickShopBuyers). */
   private shopBuyers = new Map<number, Map<number, number>>();
 
   /** The nominations a PLAYER made by hand (`shop:player`), as against the ones a shop adopted
@@ -6903,7 +6914,7 @@ export class SimWorld {
    *  Passing 0 clears the nomination and hands the shop back to the default rule. */
   setShopBuyer(shopId: number, player: number, unitId: number): boolean {
     const shop = this.units.get(shopId);
-    if (!shop || !this.canUseShop(shopId, player) || !this.shopSelectsUser(shopId)) return false; // …and not an enemy's
+    if (!shop || shop.counterShut || !this.canUseShop(shopId, player) || !this.shopSelectsUser(shopId)) return false; // …and not an enemy's
     if (unitId === 0) {
       this.shopBuyers.get(shopId)?.delete(player);
       this.shopBuyerPicked.delete(`${shopId}:${player}`);
@@ -6936,24 +6947,35 @@ export class SimWorld {
     // Re-asked here rather than only at the nomination because an alliance can be REVOKED
     // mid-match (SetPlayerAlliance): the buyer the shop held for a former ally stops being
     // one on the same tick the alliance does, arrow and all.
-    if (!shop || !this.canUseShop(shopId, player)) return null;
+    if (!shop || shop.counterShut || !this.canUseShop(shopId, player)) return null;
     const nominated = this.shopBuyers.get(shopId)?.get(player);
     if (nominated === undefined) return null;
     const u = this.units.get(nominated);
-    if (u && u.owner === player && this.isPatron(u) && this.inShopRange(shop, u)) return u;
-    this.shopBuyers.get(shopId)?.delete(player); // stale — dead, gone, or walked away
-    this.shopBuyerPicked.delete(`${shopId}:${player}`);
-    return null;
+    // (One who is dead, gone or walked away is forgotten at the shop's next look round, not here: a
+    // question the screen asks may change nothing.)
+    return u && u.owner === player && this.isPatron(u) && this.inShopRange(shop, u) ? u : null;
   }
 
-  /** Run the shop-buyer adoption pass by hand. For a FROZEN CLIENT (docs/multiplayer.md
-   *  option 2): its sim never ticks, so nothing would ever adopt a patron — the local
-   *  authority refused every `buyitem` before it could reach the host, and the overhead
-   *  arrow never showed. The applier's caller runs this against the freshly-written records
-   *  instead; it derives only the local nomination map, and the HOST's own adoption is
-   *  still what decides the actual delivery. */
-  adoptShopBuyers(): void {
-    this.tickShopBuyers();
+  /** Every shop that has `player` for a customer now, and which unit of theirs it would hand to. */
+  shopBuyersOf(player: number): Array<[shopId: number, unitId: number]> {
+    const out: Array<[number, number]> = [];
+    for (const shopId of this.shopBuyers.keys()) {
+      const u = this.shopBuyer(shopId, player);
+      if (u) out.push([shopId, u.id]);
+    }
+    return out;
+  }
+
+  /** …and that list written into a FROZEN CLIENT's sim (docs/multiplayer.md option 2), which never
+   *  steps and so adopts nobody itself. It is the rules' word for a reason the player sees: a ware is
+   *  greyed until the shop has its customer, and adopting here on every payload lit it at once. */
+  receiveShopBuyers(player: number, buyers: ReadonlyArray<readonly [number, number]>): void {
+    for (const per of this.shopBuyers.values()) per.delete(player);
+    for (const [shopId, unitId] of buyers) {
+      let per = this.shopBuyers.get(shopId);
+      if (!per) this.shopBuyers.set(shopId, (per = new Map()));
+      per.set(player, unitId);
+    }
   }
 
   /** The adoption pass on the shops' own clock, `NeutralBuildingPollPeriod` (2 s; 0.5 in
@@ -6982,6 +7004,13 @@ export class SimWorld {
    *  carrying `Aneu` — gating adoption on the button left every purchase there refused with
    *  "A valid patron must be nearby." while a hero stood at the counter. */
   private tickShopBuyers(): void {
+    for (const [shopId, per] of this.shopBuyers) {
+      for (const player of per.keys()) {
+        if (this.shopBuyer(shopId, player)) continue;
+        per.delete(player);
+        this.shopBuyerPicked.delete(`${shopId}:${player}`);
+      }
+    }
     // Who could be a patron of ANY shop is not a question about the shop, so it is asked once a
     // step and not once per shop: the walk below was every shop over every unit in the world
     // (35 shops over 950 units on Angel Arena Allstars, 0.45 ms a step) to pass over all but the
@@ -6989,7 +7018,7 @@ export class SimWorld {
     // shop meets is the one it met before; and nothing in this pass changes who is one.
     let patrons: SimUnit[] | null = null;
     for (const shop of this.units.values()) {
-      if (shop.hp <= 0 || !this.isShopUnit(shop.id)) continue;
+      if (shop.hp <= 0 || shop.counterShut || !this.isShopUnit(shop.id)) continue;
       if (!this.shopSelectsUser(shop.id) && !this.shopSellsItems(shop)) continue;
       if (patrons === null) {
         patrons = [];
@@ -7061,6 +7090,7 @@ export class SimWorld {
     if (!shop || shop.owner === player) return undefined;
     const rule = this.shopInteract(shop.typeId);
     if (!rule.abilityId) return undefined;
+    if (shop.counterShut) return null;
     if (rule.needsInventory) {
       const nominated = this.shopBuyer(shopId, player);
       if (nominated) return nominated;
@@ -7336,15 +7366,26 @@ export class SimWorld {
     shelfOf(shop)?.stock?.delete(wareId);
   }
 
+  /** A ware a RACE shop makes, behind a tech requirement its owner now meets. Advancing to the tier
+   *  is the wait for it: its first arrival does not sit out the rest of `stockStart` as well (the
+   *  developer, 2026-12-31). The game's own rows give the Potion of Healing, the Potion of Mana and
+   *  the Scroll of Town Portal 440 s from the start of the match, so a tier 2 reached before 7:20
+   *  used to show a shelf still counting. A ware nothing gates, and a neutral shop's, keep the clock. */
+  private unlockedByTech(shop: SimUnit, id: string): boolean {
+    return !!this.techReg?.get(shop.typeId).makeitems.includes(id)
+      && this.techReg.get(id).requiresTiers.some((tier) => tier.length > 0)
+      && this.techMeets(jassOwnerOf(shop), id);
+  }
+
   /** Replenish every shop's shelves. A full shelf runs no timer; a ware with `stockRegen` 0
    *  never comes back once taken. */
   private tickShops(dt: number): void {
     for (const u of this.units.values()) {
       const stock = shelfOf(u)?.stock;
       if (!stock || u.hp <= 0) continue;
-      for (const s of stock.values()) {
+      for (const [id, s] of stock) {
         if (s.count >= s.max || !Number.isFinite(s.timer)) continue;
-        s.timer -= dt;
+        s.timer = s.pending && this.unlockedByTech(u, id) ? 0 : s.timer - dt;
         if (s.timer <= 0) {
           // The only clock an unlimited ware ever runs is its `stockStart` wait, and when that
           // expires the shelf fills right up rather than gaining one (regen 0 = no wait).
@@ -10832,7 +10873,7 @@ export class SimWorld {
         // both reading "we are over the cap" and neither moving.
         if (!this.payJobFood(u, job)) continue;
         // Debug cheat compresses any train time to ~1 second.
-        job.timeLeft -= this.fastBuild || (job.kind === "research" ? this.fastResearch : this.warpTen) ? Math.max(dt, job.buildTime * dt) : dt;
+        job.timeLeft -= this.fastBuild || this.warpTen || (job.kind === "research" && this.fastResearch) ? Math.max(dt, job.buildTime * dt) : dt;
         if (job.timeLeft <= 0) {
           if ((job.kind === "unit" || job.kind === "revive") && !this.hasRoomFor(u, job.unitId)) {
             // Nowhere to put it: the job stays at the head and tries again, its owner told once.
@@ -11094,6 +11135,7 @@ export class SimWorld {
     u.mechanical = cls.includes("mechanical");
     u.ancient = cls.includes("ancient");
     u.sapper = cls.includes("sapper");
+    this.retarget(u);
   }
 
   private morphUnit(u: SimUnit, toTypeId: string): void {
@@ -11703,6 +11745,7 @@ export class SimWorld {
     }
     // Down: a walker again from this instant, holding ground the way `spawn` gives it.
     u.flying = false;
+    this.retarget(u);
     u.radius = def.collision || u.radius;
     u.footprint = u.baseSpeed > 0 && !u.noBody ? footprintCells(u.radius) : 0;
     u.altitudeShift = { to: 0, rate, wait: false };
@@ -11897,6 +11940,12 @@ export class SimWorld {
     return best;
   }
 
+  /** Targeted as what it has become: an Obsidian Statue is `ground` and the Destroyer it turns into
+   *  `air` (UnitData `targType`). What a script wrote stands. */
+  private retarget(u: SimUnit): void {
+    if (!u.targWritten) u.targClass = this.unitReg?.get(u.typeId)?.targType ?? "";
+  }
+
   /** Fly the altitude change `shiftAltitude` booked, one tick at a time. */
   private tickAltitude(u: SimUnit, dt: number): void {
     const a = u.altitudeShift;
@@ -11909,6 +11958,7 @@ export class SimWorld {
       this.unsettle(u);
       this.releaseClaim(u);
       u.flying = true;
+      this.retarget(u);
       u.footprint = 0;
       u.radius = this.unitReg?.get(u.typeId)?.collision || u.radius;
     }
@@ -25016,6 +25066,7 @@ export class SimWorld {
    *  a hero ability: it is *added*, not made learnable). A duplicate is a no-op. */
   addAbility(unitId: number, abilityId: string): boolean {
     const u = this.units.get(unitId);
+    if (u?.counterShut && this.isShopCounter(abilityId)) delete u.counterShut;
     if (u && abilityId === "Aatk") return this.restoreAttack(u);
     // `Avul` IS invulnerability, a script's as much as a type's (rts.ts reads `abilList` for it): a
     // Footman given it cannot be aimed at (tools/abilities-lab B 354).
@@ -25072,6 +25123,15 @@ export class SimWorld {
   removeAbility(unitId: number, abilityId: string): boolean {
     const u = this.units.get(unitId);
     if (!u) return false;
+    // A shop with no counter loses its customer on the spot, and finds one again at its next look
+    // round once the ability is back (pollShops). Test of Balance shuts its pillar this way for
+    // each wave and each re-roll, and on the 1.30.4 client the new wares lie greyed for the part of
+    // a second in between.
+    if (this.isShopCounter(abilityId) && this.shopInteract(u.typeId).abilityId === abilityId) {
+      u.counterShut = true;
+      this.shopBuyers.delete(unitId);
+      for (const k of [...this.shopBuyerPicked]) if (k.startsWith(`${unitId}:`)) this.shopBuyerPicked.delete(k);
+    }
     if (abilityId === "Aatk") {
       if (u.attackShed !== undefined || !u.weapons.some((w) => w.enabled)) return false;
       u.attackShed = u.weapons.reduce((m, w) => (w.enabled ? m | (1 << w.slot) : m), 0);
@@ -29212,7 +29272,7 @@ export class SimWorld {
         return true;
       }
       case "armorType": return over("armorSound");
-      case "targetedAs": u.targClass = targetedAsFrom(Math.round(value)); return true;
+      case "targetedAs": u.targClass = u.targWritten = targetedAsFrom(Math.round(value)); return true;
       // A HERO's level is SetHeroLevel's — its attributes, skill points and XP all follow it —
       // so this writes only a non-hero's, which is what XP-on-kill and GetUnitLevel read.
       case "level": if (u.isHero) return false; u.level = Math.max(0, Math.round(value)); return true;
@@ -29362,6 +29422,36 @@ export class SimWorld {
   }
   getUnitFlyHeight(id: number): number | undefined {
     return this.units.get(id)?.flyHeight;
+  }
+
+  /**
+   * The ground spells hostile to `u` are about to hurt, as anybody looking at it can tell: a field that is
+   * burning, the smoke of a Flame Strike still to land, a stampeding beast and the lane it is on.
+   * `damage` is one wave's (or one beast's). A read-only look, for a computer that steps aside; what
+   * it may SEE is the asker's own test, at `x, y`.
+   */
+  strikesOn(u: SimUnit): Array<{ x: number; y: number; r: number; damage: number; dirX?: number; dirY?: number; speed?: number }> {
+    const out: ReturnType<SimWorld["strikesOn"]> = [];
+    const foe = (id: number): SimUnit | null => {
+      const c = this.units.get(id);
+      return c && this.hostile(c, u) ? c : null;
+    };
+    for (const f of this.spellFields) {
+      if (f.herd || f.buildingsOnly || !(f.damagePerWave > 0) || !foe(f.casterId)) continue;
+      out.push({ x: f.x, y: f.y, r: f.area, damage: f.damagePerWave });
+    }
+    for (const c of this.units.values()) {
+      const pc = c.pendingCast;
+      if (!pc || !((pc.strikeLeft ?? 0) > 0) || !foe(c.id)) continue;
+      const lvl = this.abilities?.get(pc.abilityId)?.levelData[pc.rank - 1];
+      if (lvl) out.push({ x: pc.x, y: pc.y, r: lvl.area || 200, damage: this.dataOf(lvl, 0, 0) });
+    }
+    for (const p of this.projectiles.values()) {
+      const w = p.wave;
+      if (!w?.beast || !foe(w.beast.hit.casterId)) continue;
+      out.push({ x: p.x, y: p.y, r: Math.max(w.halfWidth, w.beast.hit.area), damage: w.beast.hit.damage, dirX: w.dirX, dirY: w.dirY, speed: p.speed });
+    }
+    return out;
   }
 
   // === drains (renderer pulls these each frame) =============================
@@ -38328,7 +38418,7 @@ export class SimWorld {
         case "AIgo": this.stashOf(u.owner).gold += d(0); this.floatCredit("gold", d(0), u.owner, u, u.id); fired = true; break;
         case "AIlu": this.stashOf(u.owner).lumber += d(0); this.floatCredit("lumber", d(0), u.owner, u, u.id); fired = true; break;
         case "AIhe": case "AIma": case "AIha": case "AImr": case "AIra":
-          fired = this.itemRestore(u, ad, ITEM_RESTORE[ad.code][0], ITEM_RESTORE[ad.code][1]);
+          fired = this.itemRestore(u, ad, ITEM_RESTORE[ad.code][0], ITEM_RESTORE[ad.code][1], held !== null);
           break;
         // Healing Salve / Clarity Potion / Potion & Scroll of Rejuvenation — restore over
         // TIME, not at once. DataA is the total hit points and DataB the total mana the
@@ -38873,7 +38963,7 @@ export class SimWorld {
    *  is spent. WC3 refuses a Potion of Healing at full health rather than wasting it. A SCROLL
    *  it does not look into: Healing, Mana and Restoration read over a company with every bar full
    *  are spent (the 1.30.4 client, tools/items-lab C 372-374). */
-  private itemRestore(u: SimUnit, ad: AbilityDef, hpIdx: number, manaIdx: number): boolean {
+  private itemRestore(u: SimUnit, ad: AbilityDef, hpIdx: number, manaIdx: number, pressed: boolean): boolean {
     const lvl = ad.levelData[0];
     const val = (i: number) => (i < 0 || lvl?.data[i] === undefined || Number.isNaN(lvl.data[i]) ? 0 : lvl.data[i]);
     const hp = val(hpIdx);
@@ -38884,6 +38974,14 @@ export class SimWorld {
     for (const t of this.itemAreaTargets(u, ad)) {
       if (hp > 0 && t.hp < t.maxHp) { this.healLife(t, hp); did = true; }
       if (mana > 0 && t.mana < t.maxMana) { t.mana = Math.min(t.maxMana, t.mana + mana); did = true; }
+    }
+    // The flash over everybody it reached, off whichever slot the row fills: `[AIhe] Targetart` but
+    // `[AIm1] Casterart`, both at `origin`. Its sound is the press's own (castFires). A rune's look is
+    // the pickup's (applyPowerup).
+    const art = pressed && did && (hp > 0 || mana > 0) ? ad.targetArt || ad.casterArt : "";
+    if (art) {
+      const attach = ad.targetArt ? ad.targetAttach : ad.casterAttach;
+      for (const t of this.itemAreaTargets(u, ad)) this.spellEffects.push({ art, x: t.x, y: t.y, targetId: t.id, z: 0, life: 0, attach });
     }
     return did;
   }

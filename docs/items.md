@@ -445,6 +445,16 @@ read and end reach it too (`startCarriedCooldown`). Test of Balance's items keep
 on a blank Channel this way. It runs on the item's one clock, is remembered on the hero under the
 ability's id, and carries the whole it was started for (`HeldItem.cooldownTotal`), since no row says.
 
+**A pressed restore shows itself.** A Potion of Healing's flash is its row's `Targetart`
+(`[AIhe]`, `[AIh1]`), a Potion of Mana's is its `Casterart` on `[AIm1]` and its `Targetart` on
+`[AIma]`: `itemRestore` plays whichever is filled over everybody it reached, as a rune does. The
+sound is the press's own.
+
+**One Berserk at a time.** `Absk` pressed while another buff's Berserk is running spends its
+cooldown and changes nothing: the running one keeps its buff, its numbers and its clock (Test of
+Balance's Helm of Battlethirst under its Sundering Blade, 1.30.4). A row with an emptied buff list
+wears the engine's `Bbsk`.
+
 Every usable item in the game names a group. The 39 that leave the field blank are campaign
 props and the four faction flags, none of which can be pressed.
 
@@ -510,6 +520,12 @@ because `canPawnAt` deliberately reads the `Apit` ability rather than the ware l
 Marketplace with empty shelves still buys). Allegiance comes from the alliance matrix, so a
 script's `SetPlayerAlliance` opens and closes the shelf on the same tick it opens and closes a
 fight, and a revoked alliance takes the patron arrow with it.
+
+**A customer is taken only when the shop looks round** (`pollShops`, `NeutralBuildingPollPeriod`),
+and a script can shut the counter: `UnitRemoveAbility(shop, 'Ane2')` sends the customer away on the
+spot (`SimUnit.counterShut`), and after the ability is given back the wares lie greyed until the next
+look. That is the part of a second Test of Balance's new wares are dead for. A screen that runs no
+rules is told who the customer is (`WorldSnapshot.shopBuyers`) and never finds one for itself.
 
 **Refusing the click is only half of it.** The command card is built *only* for a shop you may
 trade at, because selecting an enemy's Arcane Vault otherwise laid their stock counts, their

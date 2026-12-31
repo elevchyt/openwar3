@@ -248,6 +248,9 @@ shop's stock, unspent skill points), so the key and a count read as one family.
   `[CmdCancel] Hotkey=27` is VK_ESCAPE and prints "Esc", in a smaller face (`.long`).
 * **A passive or a greyed-out button prints nothing**, because neither takes a press and the key
   handler skips both. A button you merely cannot afford answers its key, so it keeps it.
+* **A pocket prints its key too, when the item in it can be used**: a potion or a Sundering Blade
+  wears its letter, a passive item wears none, and its tooltip's title names no key either (the
+  1.30.4 client, seen in Grid on Test of Balance). Legacy prints the keypad's digit.
 * **The key is always top-left**, in a box about a third of the button (a count's is half), so it
   never collides with a count. A count (a shop's stock) keeps the bottom-right; the learn-skill
   button's unspent points sit bottom-right too, at the same size as every other count (`style.css`,

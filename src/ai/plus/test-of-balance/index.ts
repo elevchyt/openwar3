@@ -13,7 +13,7 @@ import {
   type ActiveMoment, type Consumable,
 } from "./items";
 import {
-  END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
+  END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, SPELL_FACTOR_GLOBAL, WALL_WARN, WAVE_GLOBAL,
   dist, hazardOf, insideWall, isHeroSeat, plain, type Pt,
 } from "./map";
 import {
@@ -22,6 +22,7 @@ import {
 } from "./chat";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, MAGE_GAP, mageWalks, minionScore, stanceOf, standsBack, type Stance } from "./front";
 import { flee, newFlight, type Flight } from "./steer";
+import { intoStrike, sidestep, type Strike } from "./strikes";
 import { liveCaster, nearlyDead, spellWorth, wastedOn } from "./spells";
 import { chooseReward, DISPEL, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
@@ -174,6 +175,8 @@ interface Sense {
   minions: SimUnit[];
   /** What it can see and must not walk into: an untouchable unit that burns (map.ts `hazardOf`). */
   hazards: Array<Pt & { r: number }>;
+  /** What the monsters' spells are about to land on (strikes.ts). */
+  strikes: Strike[];
 }
 
 // --- talk (chat.ts) — every number OURS
@@ -295,6 +298,14 @@ const BOSS_SEARCH = 1400;
 const BOSS_FAR = 900;
 /** A trap on the way to a target is walked round at its burn + the margin + this. Ours. */
 const DETOUR_CLEAR = 70;
+/** A strike worth stepping out of takes this much of the hero's life at a blow; it is looked for this
+ *  far off, and a stampeding beast is stepped out of the way of this many seconds before it is there. */
+const STRIKE_WORTH = 0.05;
+/** What a monster holding a channel is worth over the others, as a target and to a spell. */
+const CHANNEL_FIRST = 5;
+const CHANNEL_WORTH = 3;
+const STRIKE_SIGHT = 1400;
+const STRIKE_AHEAD = 1.1;
 
 const pct = (u: SimUnit): number => (u.maxHp > 0 ? u.hp / u.maxHp : 1);
 
@@ -356,7 +367,7 @@ export class BalanceAi {
       world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order,
       // WHO A SPELL IS FOR (spells.ts): this map's own answer in place of a melee game's.
       refuses: (u: SimUnit, code: string, t: SimUnit): boolean => this.refuses(player, u, code, t),
-      worth: (u: SimUnit, _code: string, t: SimUnit): number => spellWorth(t, this.spellFoes(player, u, t)),
+      worth: (u: SimUnit, _code: string, t: SimUnit): number => spellWorth(t, this.spellFoes(player, u, t)) * (this.channelsHarm(t) ? CHANNEL_WORTH : 1),
       uncounted: (u: SimUnit, code: string, t: SimUnit): boolean => nearlyDead(t, this.spellFoes(player, u, t), this.blow(u, code)),
     };
     this.brains.push({
@@ -598,6 +609,7 @@ export class BalanceAi {
     this.minionPass(b, hero, home, pillar, s);
     // Getting out comes before everything, a cast in the hand included: out of a trap, back inside
     // the wall, and away from what is killing it.
+    if (this.strikePass(b, hero, s)) return;
     if (this.hazardPass(b, hero, home, pillar, s)) return;
     if (pillar && this.wallPass(b, hero, pillar)) return;
     if (this.survivePass(b, hero, home, pillar, s)) return;
@@ -678,7 +690,7 @@ export class BalanceAi {
   }
 
   private sense(b: Brain): Sense {
-    const s: Sense = { foes: [], waveOn: false, heroes: [], minions: [], hazards: [] };
+    const s: Sense = { foes: [], waveOn: false, heroes: [], minions: [], hazards: [], strikes: this.incoming(b) };
     const ability = (id: string) => this.host.abilities.get(id);
     for (const u of this.units()) {
       if (u.hidden) continue;
@@ -699,6 +711,24 @@ export class BalanceAi {
       else if (isMinion(u, b.player)) s.minions.push(u);
     }
     return s;
+  }
+
+  /** Is it holding a channel that hurts? Killing or stunning it is what ends the spell. */
+  private channelsHarm(f: SimUnit): boolean {
+    return (this.port?.num(SPELL_FACTOR_GLOBAL) ?? 1) > 0 && this.host.world.holdsChannel(f.id);
+  }
+
+  /** The spells coming down round this seat's hero, as far as it can see: none where the script takes
+   *  their damage off again (`SPELL_FACTOR_GLOBAL`), and none too small to walk away from. */
+  private incoming(b: Brain): Strike[] {
+    const hero = this.host.world.units.get(b.heroId);
+    if (!hero || (this.port?.num(SPELL_FACTOR_GLOBAL) ?? 1) <= 0) return [];
+    const out: Strike[] = [];
+    for (const s of this.host.world.strikesOn(hero)) {
+      if (s.damage < hero.maxHp * STRIKE_WORTH || dist(s, hero) > STRIKE_SIGHT || !this.host.visible(b.player, s.x, s.y)) continue;
+      out.push({ x: s.x, y: s.y, r: s.r, ...(s.speed ? { dirX: s.dirX, dirY: s.dirY, len: s.speed * STRIKE_AHEAD } : {}) });
+    }
+    return out;
   }
 
   // --- the pick ------------------------------------------------------------------------------
@@ -1216,6 +1246,19 @@ export class BalanceAi {
     return this.runFrom(b, hero, near, home, pillar, s.hazards);
   }
 
+  /** OUT FROM UNDER A SPELL (strikes.ts): one step to the nearest spot it will miss. */
+  private strikePass(b: Brain, hero: SimUnit, s: Sense): boolean {
+    if (!s.strikes.length) return false;
+    const grid = this.host.world.grid;
+    const p = sidestep(hero, s.strikes, (x, y) => {
+      const [cx, cy] = grid.worldToCell(x, y);
+      return grid.walkable(cx, cy) && !(b.wall && dist({ x, y }, b.wall) > WALL_KEEP) && !s.hazards.some((h) => dist(h, { x, y }) < h.r + HAZARD_MARGIN);
+    });
+    if (!p) return false;
+    this.move(b, hero, p.x, p.y);
+    return true;
+  }
+
   /**
    * BACK INSIDE THE WALL. Past 2500 from the pillar the script takes 5 % of a person's unit's life
    * every half second (map.ts `WALL_WARN`), so a hero that a chase or a knock-back has carried up to
@@ -1273,6 +1316,12 @@ export class BalanceAi {
     const dx = t.x - hero.x, dy = t.y - hero.y;
     const len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len;
+    // …and it does not walk back under a spell it has just stepped out of (`strikePass`): it waits
+    // at the edge for the second or so until it has landed.
+    if (reach > 0 && intoStrike(s.strikes, hero, { x: hero.x + ux * reach, y: hero.y + uy * reach })) {
+      this.holdStill(b, hero);
+      return;
+    }
     for (const h of s.hazards) {
       const along = (h.x - hero.x) * ux + (h.y - hero.y) * uy;
       if (along <= 0 || along > reach + h.r) continue;
@@ -1355,7 +1404,7 @@ export class BalanceAi {
       return true;
     }
     const cur = b.target ? cands.find((c) => c.id === b.target) : undefined;
-    let t = cur && b.clock - b.targetAt < TARGET_HOLD ? cur : undefined;
+    let t = cur && b.clock - b.targetAt < TARGET_HOLD && (this.channelsHarm(cur) || !cands.some((f) => this.channelsHarm(f))) ? cur : undefined;
     if (!t) {
       const frontline = b.build === "bruiser";
       const score = (f: SimUnit): number => {
@@ -1365,6 +1414,8 @@ export class BalanceAi {
         if (dist(f, pillar) <= 700) v += 1.5;
         // A mage takes what it can hit from where it stands before what it would have to walk to.
         if (b.back && dist(f, hero) <= (hero.weapon?.range ?? 100) + hero.radius + f.radius) v += 3;
+        // One holding a spell over the field (a Stampede runs twenty seconds) is stopped before anything.
+        if (this.channelsHarm(f)) v += CHANNEL_FIRST;
         if (f.id === b.target) v += 0.5; // a little stickiness: no swapping between two equal targets
         return v;
       };
@@ -1374,9 +1425,7 @@ export class BalanceAi {
     }
     const urgent = cands.some((f) => f.targetId === pillar.id || party.has(f.targetId ?? 0));
     if (this.lead(b, hero, t, s, urgent)) return true;
-    if (!(hero.order === "attack" && hero.targetId === t.id)) {
-      this.order(b, hero, `a${t.id}`, { c: "order", unitId: hero.id, order: { kind: "attack", targetId: t.id }, queued: false });
-    }
+    this.attack(b, hero, t, s);
     return true;
   }
 

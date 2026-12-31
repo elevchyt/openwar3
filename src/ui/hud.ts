@@ -39,7 +39,7 @@ import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } fr
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
-import { isStockChord, rekeyed } from "../data/generalBinds";
+import { chordLabel, generalBindings, isStockChord, rekeyed } from "../data/generalBinds";
 import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { runningSweep, SweepClock } from "./cooldownSweep";
 import { hudScale, onHudLayoutChange } from "./hudLayout";
@@ -121,6 +121,9 @@ export interface CommandButton {
    *  So this draws nothing, and it must never eat the press. Grey art means UNAVAILABLE
    *  (`disabled`), and saying that about a Barracks you're 40 gold from is just wrong. */
   cantAfford?: boolean;
+  /** A shop's ware with no customer at the counter: drawn in the greyed art like an unavailable one,
+   *  yet live, key and count and all, because its click is answered ("A valid patron must be nearby."). */
+  noPatron?: boolean;
   /** The one price WC3 DOES draw: a spell whose mana cost is above the caster's current
    *  mana. The engine multiplies the icon by a deep blue (Warsmash reads the same tint off
    *  the original: `CommandCardIcon.setColor(0.3, 0.5, 1, 1)` when `mana < manaCost`), so
@@ -445,7 +448,7 @@ export interface HudDriver {
   setOrderMode(mode: OrderMode): void;
   stopSelected(): void;
   /** Icons for a multi-unit selection grid (empty for a single unit / mine). */
-  selectionIcons(): Array<{ simId: number; icon: string; hpFrac: number; manaFrac: number; focused: boolean; owner: number; illusion: boolean }>;
+  selectionIcons(): Array<{ simId: number; icon: string; hpFrac: number; manaFrac: number; focused: boolean; owner: number; illusion: boolean; raised: boolean }>;
   /** Grid icon click: focus the unit's sub-group (like Tab), or (if that group is
    *  already focused) drill down to just this one unit. */
   selectGridUnit(simId: number): void;
@@ -554,8 +557,8 @@ export interface HudDriver {
   /** The world is STOPPED, for any reason (a player's pause, the map's `PauseGame`, a panel in
    *  single player, a dropped player) — every button on the console wears its DIS* art. */
   worldPaused(): boolean;
-  /** The same icon washed blue, for an illusion's grid slot. */
-  illusionIconUrl(path: string): string | null;
+  /** The same icon washed blue for an illusion's grid slot, or dark red for a raised body's. */
+  washedIconUrl(path: string, wash: "illusion" | "raised"): string | null;
   /** An arbitrary BLP decoded to a canvas, for chrome that needs pixel work — the
    *  tooltip border ships as an 8-tile strip that has to be re-sliced. Null if the
    *  file isn't in the mounted archives. */
@@ -1739,6 +1742,7 @@ export class GameHud {
   // Hero inventory: 6 slot buttons (2×3) with icon, charge badge, cooldown sweep.
   private invSlots: HTMLButtonElement[] = [];
   private invCount: HTMLSpanElement[] = []; // per-slot charge count badge
+  private invHotkey: HTMLSpanElement[] = []; // …and the key that uses it
   private invCdOverlay: HTMLDivElement[] = []; // per-slot radial cooldown sweep
   private invCdText: HTMLSpanElement[] = []; // per-slot cooldown seconds count
   private invSweeps = Array.from({ length: 6 }, () => new SweepClock());
@@ -4316,6 +4320,7 @@ export class GameHud {
     // per-frame refresh never wipes them). Left-click uses/arms; right-click drops.
     this.invSlots = [];
     this.invCount = [];
+    this.invHotkey = [];
     this.invCdOverlay = [];
     this.invCdText = [];
     for (let i = 0; i < 6; i++) {
@@ -4330,7 +4335,10 @@ export class GameHud {
       cdText.className = "hud-cmd-cd-text";
       cd.appendChild(cdText);
       const count = countBadge();
-      btn.append(cd, count);
+      // The key that uses it, in the command card's own box (refreshInventory).
+      const hotkey = countBadge();
+      hotkey.classList.add("hud-hotkey-badge");
+      btn.append(cd, hotkey, count);
       // Both meanings through `onPress`, so the pocket sinks under EITHER button and the
       // item leaves on the release — the same reason the hero bar's portraits and the
       // autocast buttons do it, and the same bug when they did not: a right-click hung off
@@ -4365,6 +4373,7 @@ export class GameHud {
       grid.appendChild(btn);
       this.invSlots.push(btn);
       this.invCount.push(count);
+      this.invHotkey.push(hotkey);
       this.invCdOverlay.push(cd);
       this.invCdText.push(cdText);
     }
@@ -4410,7 +4419,8 @@ export class GameHud {
     // is next to — so the hint names it instead. The shape is the file's own (name, then the
     // key in parentheses, gilded in its gold); the string is ours, because 1.30.4 shipped no
     // grid and so has no format for one.
-    const nameFmt = gridHotkeys()
+    // An item nothing can be done with has no key to name, here or on its slot.
+    const nameFmt = !s.usable ? "%s" : gridHotkeys()
       ? `%s (|cfffed312${gridInventoryKey(i)}|r)`
       : this.driver.uiString("ITEM_NAME_HOTKEY", "%s (|cfffed312NumPad %u|r)");
     // The key first: the player's own where they gave the pocket one (data/generalBinds.ts).
@@ -4483,7 +4493,9 @@ export class GameHud {
         cd.hidden = true;
       }
     }
-    const key = inv.map((s) => (s ? `${s.icon ? 1 : 0}:${s.name}:${s.charges}:${s.disabled ? 1 : 0}:${s.patronView ? 1 : 0}` : "-")).join("|");
+    const printKeys = hotkeysOnButtons();
+    const keys = this.invSlots.map((_, i) => (printKeys ? pocketKey(i) : ""));
+    const key = `${keys.join()}|` + inv.map((s) => (s ? `${s.icon ? 1 : 0}:${s.name}:${s.charges}:${s.disabled ? 1 : 0}:${s.patronView ? 1 : 0}:${s.usable ? 1 : 0}` : "-")).join("|");
     if (key === this.invKey) return;
     this.invKey = key;
     for (let i = 0; i < this.invSlots.length; i++) {
@@ -4499,6 +4511,7 @@ export class GameHud {
         btn.style.backgroundImage = "";
         btn.draggable = false; // nothing in the pocket to drag onto a hero's portrait
         setCount(this.invCount[i], "");
+        setCount(this.invHotkey[i], "");
         continue;
       }
       btn.classList.remove("empty");
@@ -4508,6 +4521,11 @@ export class GameHud {
       btn.style.backgroundImage = icon ? `url(${icon})` : "";
       btn.draggable = !s.disabled; // a stunned hero's gear stays in its pockets, as does a patron's
       setCount(this.invCount[i], s.charges > 0 ? String(s.charges) : "");
+      // Only an item that can be USED has a key to print: on the 1.30.4 client a pocket holding a
+      // potion or a Sundering Blade wears its letter and one holding a passive item wears none.
+      const k = s.usable && !s.disabled && !s.patronView ? keys[i] : "";
+      setCount(this.invHotkey[i], k);
+      this.invHotkey[i].classList.toggle("long", k.length > 1);
     }
     // The slot under the cursor just changed (a charge spent, the item swapped or
     // used up) — re-render its tooltip in place rather than leave a stale one.
@@ -4647,10 +4665,10 @@ export class GameHud {
       // them — a DIS* swap already means something else and wins the tile.
       //
       // A STOPPED world greys every button the same way (`art`), live ones included.
-      const paused = !c.disabled && c.icon ? this.art(c.icon) : null;
-      const disArt = c.disabled ? c.disabledIcon ?? null : paused !== c.icon ? paused : null;
+      const paused = !c.disabled && !c.noPatron && c.icon ? this.art(c.icon) : null;
+      const disArt = c.disabled || c.noPatron ? c.disabledIcon ?? null : paused !== c.icon ? paused : null;
       btn.classList.toggle("dis-art", !!disArt);
-      btn.classList.toggle("unavailable", c.disabled);
+      btn.classList.toggle("unavailable", c.disabled || !!c.noPatron);
       btn.classList.toggle("passive", !!c.passive);
       // The tint is a multiply over the ICON, so it needs one there: a button falling back
       // to its 4-letter name has no art to darken and would just turn into a blue tile.
@@ -5337,7 +5355,7 @@ export class GameHud {
       }
       slot.hidden = false;
       // Paused, an illusion is greyed like its original: the DIS* art has no colour to wash blue.
-      const url = !ic.icon ? null : this.pauseArt ? this.art(this.driver.blpUrl(ic.icon)) : ic.illusion ? this.driver.illusionIconUrl(ic.icon) : this.driver.blpUrl(ic.icon);
+      const url = !ic.icon ? null : this.pauseArt ? this.art(this.driver.blpUrl(ic.icon)) : ic.illusion || ic.raised ? this.driver.washedIconUrl(ic.icon, ic.illusion ? "illusion" : "raised") : this.driver.blpUrl(ic.icon);
       bars.art.style.backgroundImage = url ? `url(${url})` : "";
       slot.classList.toggle("focused", ic.focused);
       const frac = Math.max(0, Math.min(1, ic.hpFrac));
@@ -6461,6 +6479,13 @@ function onPress(
  * `hotkey`, which for the engine's Cancel is a NAMED key (`Hotkey=27`, VK_ESCAPE —
  * data/commandStrings.ts) and is shortened to what a keycap says.
  */
+/** The key printed on pocket `i`: the grid's letter, or the keypad's digit, or the player's own. */
+function pocketKey(i: number): string {
+  if (gridHotkeys()) return gridInventoryKey(i);
+  const own = generalBindings()?.get(`pocket${i}`);
+  return own ? chordLabel(own).replace(/^Num (?=\d)/, "") : String(INVENTORY_NUMPAD[i]);
+}
+
 function printedKey(c: CommandButton): string {
   if (gridHotkeys()) return gridCommandKey(c.row, c.col);
   const k = c.hotkey;
@@ -6500,13 +6525,13 @@ function highlightHotkey(name: string, hotkey: string): string {
  *  `desc` is in it because a button keeps every other property while its "Requires:" line
  *  shrinks, and `icon` because a map can re-art an ability under an unchanged id. */
 type CardFace = Pick<CommandButton, "id" | "row" | "col" | "hotkey" | "disabled" | "active" | "name" | "desc" | "icon">
-  & { cantAfford: boolean; noMana: boolean; modal: boolean; count: number; tip: string };
+  & { cantAfford: boolean; noPatron: boolean; noMana: boolean; modal: boolean; count: number; tip: string };
 
 function cardFace(c: CommandButton): CardFace {
   return {
     id: c.id, row: c.row, col: c.col, hotkey: c.hotkey, disabled: c.disabled, active: c.active,
     name: c.name, desc: c.desc, icon: c.icon,
-    cantAfford: !!c.cantAfford, noMana: !!c.noMana, modal: !!c.modal, count: c.count ?? 0, tip: c.tip ?? "",
+    cantAfford: !!c.cantAfford, noPatron: !!c.noPatron, noMana: !!c.noMana, modal: !!c.modal, count: c.count ?? 0, tip: c.tip ?? "",
   };
 }
 
@@ -6517,7 +6542,7 @@ function sameCard(shown: readonly CardFace[], cmds: readonly CommandButton[]): b
     const c = cmds[i];
     if (
       a.id !== c.id || a.row !== c.row || a.col !== c.col || a.hotkey !== c.hotkey || a.disabled !== c.disabled
-      || a.active !== c.active || a.cantAfford !== !!c.cantAfford || a.noMana !== !!c.noMana || a.modal !== !!c.modal
+      || a.active !== c.active || a.cantAfford !== !!c.cantAfford || a.noPatron !== !!c.noPatron || a.noMana !== !!c.noMana || a.modal !== !!c.modal
       || a.count !== (c.count ?? 0) || a.name !== c.name || a.tip !== (c.tip ?? "") || a.desc !== c.desc || a.icon !== c.icon
     ) return false;
   }

@@ -2706,7 +2706,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
 .hud-cmd .hud-count-badge:not(.hud-hotkey-badge) {
   --count-box: 39%;
 }
-.hud-inv-slot .hud-count-badge {
+.hud-inv-slot .hud-count-badge:not(.hud-hotkey-badge) {
   --count-box: 44%;
 }
 .hud-count-badge.hud-hotkey-badge {

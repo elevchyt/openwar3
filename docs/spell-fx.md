@@ -50,6 +50,12 @@ A buff row carries **three** different arts and they are not interchangeable:
   Armor's is the chill on an attacker, Mirror Image's is an illusion popping. Never treat it
   as a generic death slot.
 
+### …and one model may hang on several points
+
+`Targetattachcount` larger than the list of models hangs the FIRST model on the points that are
+left: Test of Balance's Sundering Blade gives a buff based on `[Bbsk]` one model and keeps its two
+hands, and both glow on the 1.30.4 client.
+
 ### The same row is what the info panel's Status line reads
 
 A buff row is not only art. It also carries the three fields the **Status** line of the info

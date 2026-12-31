@@ -87,6 +87,8 @@ export interface SnapshotWorld {
   readonly mines: ReadonlyMap<number, SimMine>;
   /** SimWorld.goneMines. Optional: a hand-built test world has no script. */
   readonly goneMines?: ReadonlySet<number>;
+  /** SimWorld.shopBuyersOf. Optional, likewise. */
+  shopBuyersOf?(player: number): Array<[shopId: number, unitId: number]>;
   /** `SimWorld.mineCrewFor` — the worker count a side reads off a mine. Optional because a
    *  hand-built test world has no workers to count; without it every mine floats nothing. */
   mineCrewFor?(mine: SimMine, side: (owner: number) => boolean): { count: number; cap: number } | null;
@@ -486,6 +488,8 @@ export interface UnitSnapshot {
   ancient: boolean;
   /** …and the ones with no flag of their own (SimUnit.classOverrides). Absent = none changed. */
   classOverrides?: Record<number, boolean>;
+  /** What a script says it is targeted as (SimUnit.targWritten): a client's own refusals ask it. */
+  targWritten?: string;
   isIllusion: boolean;
   illusionOf: number;
   mercenary: boolean; // SimUnit.mercenary — the client's command card asks it (unitMeets)
@@ -829,6 +833,9 @@ export interface WorldSnapshot {
    *  that ran dry and collapses; one of these just goes. The whole list every time: it is empty
    *  or a handful, and a player who reconnects has it with nothing to replay. */
   goneMines?: number[];
+  /** The shops that have taken this recipient for a customer, and which unit of theirs
+   *  (SimWorld.shopBuyersOf). Absent = none. */
+  shopBuyers?: Array<[shopId: number, unitId: number]>;
   /** Trees this recipient has just SEEN come down (SimWorld.fellTree), by tree id — ids agree
    *  on every machine, from the .doo's order. Filled by `MatchLink` like `deaths`, but held back
    *  per recipient until their eyes are on the spot, because a forest thinning under the fog is
@@ -1260,6 +1267,7 @@ export function snapshotFor(
       sapper: u.sapper,
       ancient: u.ancient,
       ...(u.classOverrides ? { classOverrides: { ...u.classOverrides } } : {}),
+      ...(u.targWritten ? { targWritten: u.targWritten } : {}),
       isIllusion: knowsIllusion,
       illusionOf: knowsIllusion ? u.illusionOf : 0,
       mercenary: u.mercenary,
@@ -1349,7 +1357,8 @@ export function snapshotFor(
     if (f.owner !== recipient) continue;
     fallen.push({ id: f.id, typeId: f.typeId, properName: f.properName, level: f.level, revivingAt: f.revivingAt, bodyLeft: f.bodyLeft });
   }
-  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, ...(world.goneMines?.size ? { goneMines: [...world.goneMines] } : {}), items, projectiles, corpses, fx: emptyFx(), deaths: [], commands };
+  const buyers = world.shopBuyersOf?.(recipient) ?? [];
+  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, ...(world.goneMines?.size ? { goneMines: [...world.goneMines] } : {}), ...(buyers.length ? { shopBuyers: buyers } : {}), items, projectiles, corpses, fx: emptyFx(), deaths: [], commands };
 }
 
 /** A shelf as it crosses the wire (see StockSnapshot). */

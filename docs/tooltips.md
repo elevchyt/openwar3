@@ -222,10 +222,26 @@ tells them apart — `period` is the `stockStart` wait in one case and the `stoc
 other, and a map may make them equal — so `ShopStock.pending` carries the bit, set at seeding
 and cleared by the first arrival.
 
+**A tier ends that first wait** (`SimWorld.unlockedByTech`; the developer's request, 2026-12-31). The
+second row of every race shop (`phea`, `pman`, `stwp`, `Requires=TWN2`) carries a `stockStart` of 440,
+counted from the start of the match, so a tier 2 reached before 7:20 used to show three wares still
+counting down. A ware the shop MAKES (`Makeitems`) behind a requirement its owner meets is on the shelf
+at once, and restocks at its own `stockRegen` from there. A ware nothing gates keeps the clock, and so
+does a neutral shop's: a Goblin Merchant asks for no tier and has the same scroll at 7:20.
+
+**Reviving a hero** is the hero's own `Revivetip` (a Tavern's `Awakentip`) with its proper name after
+it, the price, and `INFOPANEL_LEVEL` in grey: "Revive Demon Hunter - Darksorrow", 170, 5, "Level 1",
+with the level in the button's corner too. It has no description (the 1.30.4 client).
+
 Note that these are the **tooltip** keys, distinct from `commandstrings.txt`'s `[Errors]
 Outofstock`, which is what `buyItem` speaks aloud when the click actually arrives. The shelf says
 it quietly and the click says it out loud; both exist in the real game. `Neednearbypatron` is the
 one refusal the card states in **advance**, because it is the one you cannot fix by waiting.
+
+It is also the one the ART says. A shop with no customer (`SimWorld.shopBuyer` null) draws every
+ITEM greyed, in its `DIS` art, with its key and its stock count still on it, and lights them all in
+the frame it takes one (`CommandButton.noPatron`; the 1.30.4 client). The buttons stay live: the
+click is what is answered with the line above.
 
 `ITEM_PAWN_TOOLTIP` is the only place the game ever tells you that dropping an item onto a shop
 sells it. It is grey because it is an affordance and not an instruction, and it is gated on the

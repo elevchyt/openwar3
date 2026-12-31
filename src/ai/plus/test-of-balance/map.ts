@@ -117,6 +117,10 @@ export const WALL_WARN = 2200;
  */
 export const END_BOSS_GLOBAL = "udg_end_boss";
 
+/** What the script multiplies every spell of the monsters' by (`Trig_Stronger_Creep_Abilities`). It
+ *  is 0 in v1.24 — their spells hurt nobody there — and 1.00, 1 % more a day, in v1.29. */
+export const SPELL_FACTOR_GLOBAL = "udg_SpellFactor";
+
 /** How far a hero keeps from the edge of a hazard's burn — the ring it treats as the trap. */
 export const HAZARD_MARGIN = 90;
 

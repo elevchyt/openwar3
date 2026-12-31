@@ -142,7 +142,7 @@ const hero = () => ({
   isSummon: true, summonLeft: 40.5, summonMax: 60, raisedBy: "AUan", timedLifeBuff: "BHwe", isIllusion: true, illusionOf: 1040, mercenary: true, foodFree: true,
   // Every bit of the last flags word, and both halves of a script's `UnitAddType`.
   stunned: true, silenced: true, hexed: true, disarmed: true, webbed: true, magicImmune: true, weaponsOn: 3, locust: true,
-  mechanical: true, isPeon: true, sapper: true, ancient: true, classOverrides: { 9: true, 14: false, 20: true },
+  mechanical: true, isPeon: true, sapper: true, ancient: true, classOverrides: { 9: true, 14: false, 20: true }, targWritten: "ground",
   guardX: -300, guardY: 250,
   buildPending: { defId: "obar", x: -1216, y: 896, paid: false }, // unpaid: a shift-queued site, priced on arrival
   orderQueue: [{ kind: "move", x: 10, y: 20 }, { kind: "attack", targetId: 9, force: true }],

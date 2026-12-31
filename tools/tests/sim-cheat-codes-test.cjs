@@ -96,5 +96,24 @@ console.log("Synergy");
   check("…and nothing for the typist", [t.meets(0, "hkni"), t.missing(0, "hkni"), t.meets(1, "hkni")], [true, [], false]);
 }
 
+console.log("WarpTen");
+{
+  const secs = (kind, set) => {
+    const w = world();
+    const b = unit(w, 1, 0);
+    b.building = { constructionLeft: 0, queue: [], rallyX: 0, rallyY: 0, rallyKind: "none", rallyTargetId: 0 };
+    set(w);
+    if (kind === "research") w.enqueueResearch(1, "Rhme", 1, 60);
+    else w.enqueueUpgrade(1, "hkee", 140);
+    let s = 0;
+    for (; s < 5 && b.building.queue.length; s += DT) w.tick(DT);
+    return s;
+  };
+  const off = () => {}, on = (w) => { w.warpTen = true; }, john = (w) => { w.fastResearch = true; };
+  check("off, an upgrade takes its time", [secs("research", off) >= 5, secs("upgrade", off) >= 5], [true, true]);
+  check("on, research and a building's upgrade are done in about a second", [secs("research", on) < 1.2, secs("upgrade", on) < 1.2], [true, true]);
+  check("WhoIsJohnGalt is research alone", [secs("research", john) < 1.2, secs("upgrade", john) >= 5], [true, true]);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

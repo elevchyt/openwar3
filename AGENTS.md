@@ -233,7 +233,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   match. A new switch joins `MIRRORED_CHEATS`, or the page answers wrongly whether it is on.
   The code has to be the WHOLE line ("warpten now" is chat), and its answer takes the line's place in
   the typist's own chat: nobody is told it, and the map's script never hears it.
-  To test fast: `greedisgood 9999`, `warpten`, `whoisjohngalt`, `synergy`, `pointbreak`.
+  To test fast: `greedisgood 9999`, `warpten` (units, buildings AND research; typed again it is off), `whoisjohngalt`, `synergy`, `pointbreak`.
 - **Match logs:** read [`docs/match-log.md`](docs/match-log.md) before touching
   [`src/game/matchLog.ts`](src/game/matchLog.ts), [`electron/logStore.mjs`](electron/logStore.mjs)
   or the Sim Speed cheat. EVERY match — release build included — writes a readable

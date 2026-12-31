@@ -200,11 +200,11 @@ console.log("\n…and the adoption pass never hands a shop one either");
   world = newWorld();
   const s = shop();
   const copy = hero({ x: 2150, y: 2000, prevX: 2150, prevY: 2000, isIllusion: true, isSummon: true, summonLeft: 60 });
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("an image alone at the counter is adopted by nobody", world.shopBuyer(s.id, 0), null);
   check("…so no arrow is drawn over it", world.shopArrowUnits(0).has(copy.id), false);
   const real = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("the hero who walks up behind it is", world.shopBuyer(s.id, 0)?.id, real.id);
 }
 
@@ -234,13 +234,13 @@ console.log("\na hero outranks a carrier the shop adopted by itself (Angel Arena
   world = newWorld();
   const s = shop();
   const mule = hero({ x: 2150, y: 2000, prevX: 2150, prevY: 2000, isHero: false });
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("a carrier alone at the counter is the buyer", world.shopBuyer(s.id, 0)?.id, mule.id);
   const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("…until a hero walks up", world.shopBuyer(s.id, 0)?.id, h.id);
   check("the player may still pick the carrier", world.setShopBuyer(s.id, 0, mule.id), true);
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("…and a pick is kept", world.shopBuyer(s.id, 0)?.id, mule.id);
 }
 
@@ -257,7 +257,7 @@ console.log("\nAn ITEM shop with no Select User button still hands its wares to 
     const s = shop();
     check("the shop shows no Select User button", world.shopSelectsUser(s.id), false);
     const h = hero({ x: 3000, y: 2000, prevX: 3000, prevY: 2000 }); // 1000 out, inside its 1500
-    world.adoptShopBuyers();
+    world.tickShopBuyers();
     check("…yet the hero at its counter is its buyer", world.shopBuyer(s.id, 0)?.id, h.id);
     world.stashOf(0).gold = 500;
     check("…and the purchase goes through", world.purchaseItem(s.id, h.id, "phea", 0), "ok");
@@ -317,7 +317,7 @@ console.log("\nWHOSE shop it is: the owner's, an ally's, and nobody's — never 
 
   // The adoption pass is what plants the team-coloured arrow, and it was planting one over
   // the enemy hero standing at a counter that would never serve him.
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("the enemy hero is adopted by nobody", world.shopBuyer(v.id, 0), null);
   check("…so wears no patron arrow", world.shopArrowUnits(0).has(enemy.id), false);
   check("the owner's hero is", world.shopBuyer(v.id, 1)?.id, mine.id);
@@ -341,7 +341,7 @@ console.log("\n…and an alliance REVOKED closes the shelf again on the same tic
   world.alliedPlayers = (a, b) => a === b || allied;
   const v = vault(1);
   const h = hero({ owner: 2, team: 2, x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
-  world.adoptShopBuyers();
+  world.tickShopBuyers();
   check("an ally's hero is the vault's buyer", world.shopBuyer(v.id, 2)?.id, h.id);
   allied = false; // SetPlayerAlliance(…, false)
   check("…and stops being one when the alliance ends", world.shopBuyer(v.id, 2), null);
@@ -535,6 +535,64 @@ console.log("\nA STACKABLE item pours into the one already carried (SimWorld.sta
   world.addToStock(s.id, "zzzz", "item", 1, 1);
   world.removeFromStock(s.id, "zzzz");
   check("a ware a script put out does leave the shelf", world.shopStockInfo(s.id, "zzzz"), null);
+}
+
+console.log("\na shop with its counter shut by a script has no customer (Test of Balance's pillar, 1.30.4)");
+{
+  world = newWorld();
+  const s = shop();
+  const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
+  world.stashOf(0).gold = 500;
+  world.tickShopBuyers();
+  check("open, it has its customer", world.shopBuyer(s.id, 0)?.id, h.id);
+  check("…and the player's screen is told so", JSON.stringify(world.shopBuyersOf(0)), JSON.stringify([[s.id, h.id]]));
+  world.removeAbility(s.id, "Apit"); // not the counter
+  check("another ability taken off it changes nothing", world.shopBuyer(s.id, 0)?.id, h.id);
+  world.removeAbility(s.id, "Aneu");
+  check("UnitRemoveAbility(shop, 'Aneu') sends him away at once", world.shopBuyer(s.id, 0), null);
+  world.tickShopBuyers();
+  check("…and nobody is taken while it is off", [world.shopBuyer(s.id, 0), world.setShopBuyer(s.id, 0, h.id)].join(), ",false");
+  world.addAbility(s.id, "Aneu");
+  check("given back, the wares are still without a customer", world.shopBuyer(s.id, 0), null);
+  world.tickShopBuyers();
+  check("…until the shop next looks round", world.shopBuyer(s.id, 0)?.id, h.id);
+
+  const page = newWorld();
+  for (const u of [s, h]) page.units.set(u.id, u);
+  page.receiveShopBuyers(0, [[s.id, h.id]]);
+  check("a screen that runs no rules has the customer it was told of", page.shopBuyer(s.id, 0)?.id, h.id);
+  page.receiveShopBuyers(0, []);
+  check("…and finds none for itself", page.shopBuyer(s.id, 0), null);
+}
+
+// A race shop's ware behind a tier: ready the moment its owner has the tier, not 440 s into the
+// match (`[phea] stockStart`), while one nothing gates keeps its clock.
+{
+  const LOUNGE = "ovln", HALL = "ogre", STRONGHOLD = "ostr";
+  const tech = (id) => ({
+    id, name: id, requiresTiers: id === "phea" ? [[STRONGHOLD]] : [], requiresAmount: [], dependencyOr: [], trains: [], researches: [],
+    builds: [], upgrade: [], makeitems: id === LOUNGE ? ["phea", "spro"] : [], sellitems: id === SHOP ? ["phea"] : [], sellunits: [], revive: false,
+  });
+  const late = (id) => ({ ...ITEMS.get("phea"), id, stockMax: 3, stockRegen: 120, stockStart: 440 });
+  const w = new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
+    { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [] },
+    { get: late, has: () => true }, { get: () => ({ ...UNIT_DEF, abilities: ["Aall"] }), has: () => true },
+    { get: tech, has: () => true, requirements: (id) => tech(id).requiresTiers.flat().map((r) => ({ tech: r, level: 1 })), satisfies: (id) => [id] },
+    { get: () => undefined, has: () => false, all: () => [] });
+  world = w;
+  const lounge = unit({ typeId: LOUNGE, owner: 1, team: 1, building: { constructionLeft: 0, queue: [] } });
+  const goblin = unit({ typeId: SHOP, owner: -1, team: -1, neutralPassive: true, building: { constructionLeft: 0, queue: [] } });
+  const hall = unit({ typeId: HALL, owner: 1, team: 1, building: { constructionLeft: 0, queue: [] } });
+  for (const s of [lounge, goblin]) w.initShopStock(s);
+  w.tickShops(1);
+  check("before the tier the potion's shelf is empty", w.shopStock(lounge.id, "phea"), 0);
+  hall.typeId = STRONGHOLD;
+  w.tech.invalidate();
+  w.tickShops(0.05);
+  check("the tier reached, one is on the shelf at once", w.shopStock(lounge.id, "phea"), 1);
+  check("…and the next restocks at the ware's own rate", w.shopStockInfo(lounge.id, "phea").timer, 120);
+  check("a ware nothing gates still waits for its own time", w.shopStock(lounge.id, "spro"), 0);
+  check("…and so does a neutral shop's", w.shopStock(goblin.id, "phea"), 0);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

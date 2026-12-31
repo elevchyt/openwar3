@@ -2235,6 +2235,11 @@ function buffFxOfRow(row: Row | undefined): BuffFx[] {
     .split(",")
     .map((p) => mdlPath(p))
     .filter(Boolean);
+  // ONE model on several points is `Targetattachcount` larger than the list: Test of Balance dresses
+  // `[Bbsk]`'s two hands (`Targetattachcount=2`) in a single SunderingBlades.mdl, and both wear it on
+  // the 1.30.4 client. No stock buff counts past its models.
+  const points = paths.length ? parseInt(str(row, "Targetattachcount"), 10) || 0 : 0;
+  for (let i = paths.length; i < points; i++) if (str(row, `Targetattach${i}`)) paths[i] = paths[0];
   return paths.map((path, i) => ({
     path,
     // Model 0 reads `Targetattach`, model i>0 reads `Targetattach<i>`.

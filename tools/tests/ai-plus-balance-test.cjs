@@ -18,6 +18,7 @@ const { readLine, statusLine, buildLine } = B("chat.js");
 
 const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages, standsBack, mageWalks, MAGE_GAP } = B("front.js");
 const { flee, newFlight } = B("steer.js");
+const { intoStrike, sidestep, strikes } = B("strikes.js");
 const { wastedOn, spellWorth, nearlyDead } = B("spells.js");
 const { activeOf, pressNow } = B("items.js");
 
@@ -352,6 +353,25 @@ check("summon-support items are read as such", [standard, dogFood, blueFlag, bla
 check("an item that summons, or hurts summons, is not", !summonSupport(figurine) && !summonSupport(orbLight));
 check("the Battle Standard is bought by a summoner only",
   itemTaste(standard, "summoner") >= BUY_TASTE && ["bruiser", "striker", "caster"].every((b) => itemTaste(standard, b) === 0));
+
+// --- a spell coming down (strikes.ts) ---------------------------------------------------------
+{
+  const free = () => true;
+  const fire = { x: 0, y: 0, r: 175 };
+  const out = sidestep({ x: 100, y: 0 }, [fire], free);
+  check("inside a Flame Strike's circle it steps out, the short way", !!out && !strikes(fire, out) && out.x > 0 && Math.hypot(out.x - 100, out.y) <= 180, JSON.stringify(out));
+  check("clear of it, it stays where it is", sidestep({ x: 400, y: 0 }, [fire], free) === null);
+  const beast = { x: -300, y: 20, r: 50, dirX: 1, dirY: 0, len: 550 };
+  const side = sidestep({ x: 0, y: 0 }, [beast], free);
+  check("a stampeding beast's lane is left sideways, away from the beast", !!side && side.y < 0 && !strikes(beast, side) && Math.hypot(side.x, side.y) <= 180, JSON.stringify(side));
+  check("one that has run past is nobody's business", sidestep({ x: -500, y: 20 }, [beast], free) === null);
+  check("…nor one still far off", sidestep({ x: 600, y: 20 }, [beast], free) === null);
+  check("with no way out it does not dance", sidestep({ x: 100, y: 0 }, [fire], () => false) === null);
+  check("it does not walk back under it", intoStrike([fire], { x: 260, y: 0 }, { x: 0, y: 0 }) && !intoStrike([fire], { x: 260, y: 0 }, { x: 600, y: 0 }));
+  check("…nor wait for one far down its road", !intoStrike([fire], { x: 900, y: 0 }, { x: 0, y: 0 }));
+  const two = sidestep({ x: 0, y: 0 }, [beast, { x: 0, y: -160, r: 100 }], free);
+  check("it never steps out of one into another", !!two && !strikes(beast, two) && !strikes({ x: 0, y: -160, r: 100 }, two));
+}
 
 // --- chat ---------------------------------------------------------------------------------------
 const heardAs = { "hi guys": "hello", "glhf": "hello", "help": "help", "defend the pillar!": "help", "pls come back": "help",

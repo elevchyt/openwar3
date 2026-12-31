@@ -6,7 +6,9 @@ at it from every side, and between two days a reward dialog and a shop. The map 
 hero seat (its own computer is the monsters), so in the real game a computer seat there is an
 empty chair beside the pillar.
 
-Studied on `Test of Balance v1.24-4p.w3x` and `…v1.30-4p.w3x`. The brief asks for every version,
+Studied on `Test of Balance v1.24-4p.w3x` and `…v1.30-4p.w3x`, and played on `…v1.29-4p.w3x` (the
+same script but for numbers; there `udg_SpellFactor` is 1, so the bosses' spells do damage, which in
+v1.24 they never did). The brief asks for every version,
 past and future, so the design rule of the whole module is: **read words, not ids**.
 
 ## Seating
@@ -44,6 +46,7 @@ past and future, so the design rule of the whole module is: **read words, not id
 | **Items** (`itemPass`) | The Shimmerglaze Roast and the Vial of Mana are pressed whenever the bar has room for what they give (neither is used up), the roast at once below 45 %. Everything else on the belt is `PlusItems.beltPass`. |
 | **Pillar heal** (`pillarHealPass`) | The seat that may command the pillar presses its Replenish when a hero in reach is under half, or two are under three quarters. |
 | **Shop** (`shopPass`, items.ts) | "Repair Pillar" below 60 %; a roast charge whenever the stack is behind the day (`roastGoal`); mana likewise for a build that spends it; then the best item for the build, saving for a dear one that is nearly paid for. |
+| **Boss spells** (`strikePass`, strikes.ts) | On v1.29 the bosses' Flame Strike and Stampede do real damage (`udg_SpellFactor` is 1; v1.24 leaves it 0 and the seat ignores them). `SimWorld.strikesOn` says what a player can SEE coming: the smoke of a wind-up, a burning field, a beast's lane. The hero steps to the nearest spot clear of all of them, waits at the edge rather than walking back under to reach its target, and puts a monster holding a channel first for its blows and its spells, since that is what ends a Stampede. Four Normal seats, clock at the end, before and after: seed 101 7:34 and 9:00, seed 102 8:51 and 24:31, seed 103 7:20 and 28:56. |
 | **Wall** (`wallPass`) | Past 2500 from the pillar `Trig_Walls` takes 5 % of a person's unit's life every half second (a computer seat is one, to the script). No move goes past 2080 (`WALL_KEEP`), and a hero a chase carried to the warning line (2200, `WALL_WARN`) turns round before it does anything else. |
 | **End boss** (`bossPass`, `hazardPass`) | Once the ending has removed the pillar, the boss in `udg_end_boss` is the target (its shadows die on their own), looked for round the pillar's old spot when it has teleported out of sight. Its void traps are read as what they ARE — an untouchable unit carrying a burn (`hazardOf`: `ANpi`'s own `Area1`, 100) — and kept clear of: a hero inside one's reach steps out first, no retreat step lands in one, and an attack whose straight line crosses one walks round it. The roast covers the 4 % every hero starts the ending on. |
 

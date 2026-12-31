@@ -220,6 +220,21 @@ console.log("\nBlzSetUnitName / BlzSetHeroProperName (through the real hook tabl
   check("a hero's given name", h.properName, "Uther");
 }
 
+console.log("\nwhat a script says a unit is targeted as is what every ability takes it for");
+{
+  // Test of Balance's Lightning Javelin burns `enemies,ground,neutral`, and the map writes 2 (ground)
+  // onto each creep of a wave: its Flying Machines die to it on the 1.30.4 client.
+  const { targsKindError } = require(join(REPO, ".sim-build", "src", "sim", "targeting.js"));
+  const JAVELIN = ["enemy", "ground", "neutral"];
+  const flyer = unit({ flying: true, targClass: "air" });
+  check("a flyer is out of its reach", targsKindError(flyer, JAVELIN) !== null, true);
+  world.setUnitField(flyer.id, "targetedAs", 2);
+  check("…and in it once written as ground", targsKindError(flyer, JAVELIN), null);
+  check("…where what takes only air no longer finds it", targsKindError(flyer, ["air", "enemy"]) !== null, true);
+  world.setUnitField(flyer.id, "targetedAs", 4);
+  check("written back to air, it is a flyer again", [targsKindError(flyer, JAVELIN) !== null, targsKindError(flyer, ["air"])], [true, null]);
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);

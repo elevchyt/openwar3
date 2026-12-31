@@ -542,6 +542,9 @@ function mark(api: Pick<SpellApi, "applyBuff" | "buffFxOf">, t: SimUnit, buffId:
  *  their own (the 1.30.4 client, tools/abilities-lab). */
 export const STUN_BUFF = "BPSE";
 
+/** …and what every Berserk wears where its row names none: `[Bbsk]` "Berserk". */
+const BERSERK_BUFF = "Bbsk";
+
 /**
  * The buff art for Ensnare and Web: the right one of the ability's AIR/GROUND buff rows, with
  * the size of clips the caught body wants (see BuffFx.anim).
@@ -2682,7 +2685,14 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   Absk: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     const t = dur(lvl, caster) || 12;
-    api.applyBuff(caster, { kind: "haste", group: "berserk", timeLeft: t, sourceId: caster.id, value: d(lvl, 0, 0), value2: d(lvl, 1, 0.5), ...fx(def) });
+    // A map that emptied the row's buff list still gets the engine's own: Test of Balance's Helm of
+    // Battlethirst does, and its trigger then waits for `Bbsk` to leave the hero.
+    const worn = buffIdOf(def, rank) ? fx(def) : wornAs(api, BERSERK_BUFF);
+    // One berserk at a time, and the one that is running stays: the same map's Helm pressed under its
+    // Sundering Blade (the same code with a buff of its own, `B00K`) spends its cooldown and changes
+    // nothing, neither the buff nor its clock (1.30.4 client, the developer's recording at 18:30).
+    if (caster.buffs.some((b) => b.group === "berserk" && b.kind === "haste" && (b.buffId ?? "") !== worn.buffId)) return;
+    api.applyBuff(caster, { kind: "haste", group: "berserk", timeLeft: t, sourceId: caster.id, value: d(lvl, 0, 0), value2: d(lvl, 1, 0.5), ...worn });
     api.applyBuff(caster, { kind: "vuln", group: "berserk", timeLeft: t, sourceId: caster.id, value: d(lvl, 2, 0.5) });
   },
 

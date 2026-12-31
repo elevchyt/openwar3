@@ -612,6 +612,10 @@ export const ILLUSION_TINT = [0.22, 0.42, 1.9] as const;
 // 0–255), as the developer read it off the World Editor. A multiply like the illusion wash, so
 // the type's own tint and the fog dimming still compose underneath it.
 export const RAISED_TINT = [60 / 255, 40 / 255, 40 / 255] as const;
+// …and what its ICON in the group selection is washed with, which is a lighter red than the model's:
+// 0.61 / 0.25 / 0.25 of the game's own art, fitted over a One-Headed Ogre's button on the 1.30.4
+// client (a developer's screenshot of Test of Balance's Animate Dead, at 45 pixels a side).
+export const RAISED_ICON_TINT = [155 / 255, 63 / 255, 63 / 255] as const;
 // The cold a FROST slow leaves on its target: Liquipedia's Slowed page (the generic `Bfro` buff
 // every frost source hangs — Frost Attack, Frost Breath, Frost Nova, the Orb of Frost) says
 // "The target appears blue, while this buff is active"; Cold / Frost Arrows' own buffs wear it
@@ -863,6 +867,7 @@ export interface SelIcon {
   focused: boolean; // part of the currently-focused sub-group
   owner: number;
   illusion: boolean; // an image the LOCAL viewpoint may tell apart (the tint's own rule)
+  raised: boolean; // a body Animate Dead raised (RAISED_ICON_TINT)
 }
 
 /** One button of the hero bar in the screen's top-left corner (issue #95). */
@@ -3993,6 +3998,7 @@ export class RtsController {
           focused: key === this.focusedKey,
           owner: u.owner,
           illusion: u.isIllusion && (this.snapshot.active || this.readsSideOf(u.owner)),
+          raised: !!u.raisedBy,
         });
       }
     }
@@ -6354,10 +6360,6 @@ export class RtsController {
       if (latest && latest !== this.lastApplied) {
         this.applySnapshot(latest); // reads lastApplied for the segment duration — order matters
         this.lastApplied = latest;
-        // Derived state the sim would have ticked into existence: shop patrons. Without
-        // this the local authority refused every buyitem (no patron was ever adopted) and
-        // the shop's overhead arrow never appeared on a client.
-        this.sim.adoptShopBuyers();
       }
       // …and the few clocks that age off records the payload wrote (SimWorld.tickClient).
       this.sim.tickClient(dt);
@@ -11458,6 +11460,9 @@ export class RtsController {
       }
     }
     this.applyControlLane(snap);
+    // Who each shop would hand this player's next purchase to: the local authority refuses a `buyitem`
+    // without one, and the overhead arrow and the greyed wares both read it.
+    this.sim.receiveShopBuyers(snap.recipient, snap.shopBuyers ?? []);
     const res = applyWorldSnapshot(this.sim, snap, (s) => {
       const def = this.registry.get(s.typeId);
       if (!def) return null;

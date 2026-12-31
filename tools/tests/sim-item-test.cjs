@@ -954,5 +954,60 @@ console.log("\na carried item reports the spot it was picked up from  (itemSnaps
   check("…and dropped, it is where it lands again", dropped.holder === 0 && Math.hypot(dropped.x - mate.x, dropped.y - mate.y) < 300, true);
 }
 
+console.log("\na pressed restore flashes over who it restored, off whichever slot its row fills");
+{
+  const HEAL = "Abilities\\Spells\\Items\\AIhe\\AIheTarget.mdx", MANA = "Abilities\\Spells\\Items\\AIma\\AImaTarget.mdx";
+  // `[AIh1] Targetart`, but `[AIm1] Casterart` (Units\\ItemAbilityFunc.txt), both at `origin`.
+  ABILITIES.set("Rst1", ability("Rst1", "AIhe", { targetArt: HEAL, targetAttach: ["origin"], levelData: [lvl({ cooldown: 20, data: D(250) })] }));
+  ABILITIES.set("Vil1", ability("Vil1", "AIma", { casterArt: MANA, casterAttach: ["origin"], levelData: [lvl({ cooldown: 20, data: D(150) })] }));
+  ITEMS.set("rost", item("rost", ["Rst1"]));
+  ITEMS.set("vial", item("vial", ["Vil1"]));
+  world = newWorld();
+  const h = give(give(unit({ isHero: true, hp: 100, mana: 0 }), "rost", 0), "vial", 1);
+  const flash = () => world.drainSpellEffects().filter((e) => e.targetId === h.id).map((e) => e.art).join();
+  flash();
+  check("the roast is eaten", world.useItem(h.id, 0, 0, h.x, h.y), true);
+  check("…with the healing potion's flash, once", flash(), HEAL);
+  check("the vial is drunk", world.useItem(h.id, 1, 0, h.x, h.y), true);
+  check("…with the mana potion's", flash(), MANA);
+  h.hp = h.maxHp;
+  give(h, "rost", 2);
+  check("at full health it is refused", world.useItem(h.id, 2, 0, h.x, h.y), false);
+  check("…and nothing flashes", flash(), "");
+}
+
+console.log("\none berserk at a time: the one that runs stays (Test of Balance, 1.30.4 at 18:30)");
+{
+  // Sundering Blade: `Absk` with a buff of the map's own; Helm of Battlethirst: with its list emptied.
+  const row = (id, buffs, seconds, faster) => ability(id, "Absk", { buffFx: buffs.map((path) => ({ path, attach: ["hand", "left"] })), levelData: [lvl({ cooldown: 15, duration: seconds, heroDuration: seconds, data: D(0, faster, 0), buffs })] });
+  ABILITIES.set("Bld1", row("Bld1", ["B00K"], 20, 0.3));
+  ABILITIES.set("Hlm1", row("Hlm1", [], 8, 1));
+  const lasting = { charges: 0, perishable: false, classType: "Permanent" };
+  ITEMS.set("blad", item("blad", ["Bld1"], lasting));
+  ITEMS.set("helm", item("helm", ["Hlm1"], lasting));
+  const haste = (u) => u.buffs.filter((b) => b.kind === "haste").map((b) => `${b.buffId}:${b.value2}:${Math.round(b.timeLeft)}`).join();
+  world = newWorld();
+  const h = give(give(unit({ isHero: true }), "blad", 0), "helm", 1);
+  check("the helm alone", world.useItem(h.id, 1, 0, h.x, h.y), true);
+  check("…is the engine's own Berserk", haste(h), "Bbsk:1:8");
+  world = newWorld();
+  const k = give(give(unit({ isHero: true }), "blad", 0), "helm", 1);
+  world.useItem(k.id, 0, 0, k.x, k.y);
+  check("the blade", haste(k), "B00K:0.3:20");
+  check("the helm pressed under it is spent", world.useItem(k.id, 1, 0, k.x, k.y), true);
+  check("…on its cooldown", k.inventory[1].cooldownLeft > 14, true);
+  check("…and changes nothing: the blade's buff, its numbers and its clock", haste(k), "B00K:0.3:20");
+}
+
+console.log("\none model on two attachment points (Test of Balance's `B00K`: Targetattachcount 2)");
+{
+  const { reReadAbilityBuffArt } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
+  const read = (row) => { const d = {}; reReadAbilityBuffArt(d, { f: { string: (k) => row[k] } }); return d.buffFx.map((f) => `${f.path}@${f.attach}`).join(" "); };
+  const two = { Targetattach: "hand,left", Targetattach1: "hand,right", Targetattachcount: "2" };
+  check("both hands wear it", read({ ...two, Targetart: "a.mdl" }), "a.mdx@hand,left a.mdx@hand,right");
+  check("two models keep a hand each", read({ ...two, Targetart: "a.mdl,b.mdl" }), "a.mdx@hand,left b.mdx@hand,right");
+  check("no model is no model", read({ ...two, Targetart: "" }), "");
+}
+
 console.log(failed ? `\nitems: ${failed} check(s) FAILED` : "\nitems: all checks passed");
 process.exit(failed ? 1 : 0);

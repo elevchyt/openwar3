@@ -36,7 +36,7 @@ const UNIT: Record<keyof UnitSnapshot, Side> = {
   isCreep: "rules", remembered: "rules", nameOverride: "rules", altModel: "rules", altFormLeft: "rules", hexForm: "rules",
   isSummon: "rules", summonLeft: "rules", summonMax: "rules", raisedBy: "rules", timedLifeBuff: "rules", stunned: "rules", silenced: "rules", hexed: "rules", disarmed: "rules",
   webbed: "rules", magicImmune: "rules", weaponsOn: "rules", locust: "rules",
-  mechanical: "rules", isPeon: "rules", sapper: "rules", ancient: "rules", classOverrides: "rules", isIllusion: "rules",
+  mechanical: "rules", isPeon: "rules", sapper: "rules", ancient: "rules", classOverrides: "rules", targWritten: "rules", isIllusion: "rules",
   illusionOf: "rules", mercenary: "rules", foodFree: "rules", garrisonCap: "rules", guardX: "rules", guardY: "rules",
   // its body
   x: "rules", y: "rules", facing: "rules", flyHeight: "rules", speed: "rules", radius: "rules", flying: "rules", moving: "rules",
@@ -97,6 +97,8 @@ interface Prediction {
   goneItems: Set<number>;
   banks: Map<number, Bank>;
   fallen: Map<number, Pick<FallenHeroSnapshot, "revivingAt">>;
+  /** The customer it picked for a shop ("Select User"). */
+  shopBuyer?: [shopId: number, unitId: number];
 }
 
 export class Predictions {
@@ -122,6 +124,7 @@ export class Predictions {
 
     return (at) => {
       const p: Prediction = { at, units: new Map(), goneUnits: new Set(), items: new Map(), goneItems: new Set(), banks: new Map(), fallen: new Map() };
+      if (cmd.c === "shopbuyer") p.shopBuyer = [cmd.shopId, cmd.unitId];
       for (const { u, held, building, rules } of before) {
         if (!world.units.has(u.id)) {
           p.goneUnits.add(u.id);
@@ -167,6 +170,7 @@ export class Predictions {
         stash: p.banks.get(out.recipient) ?? out.stash,
         allies: out.allies?.map((a) => ({ ...a, ...p.banks.get(a.player) })),
         fallen: out.fallen.map((f) => ({ ...f, ...p.fallen.get(f.id) })),
+        ...(p.shopBuyer ? { shopBuyers: [...(out.shopBuyers ?? []).filter(([shop]) => shop !== p.shopBuyer![0]), p.shopBuyer] } : {}),
       };
     }
     return out;

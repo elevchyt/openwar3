@@ -4051,9 +4051,9 @@ neither was `keepPortal`:
   money, and a player who plans around carrying a Town Portal buys the next one out of the same
   pocket the build order comes from.
 
-  What is left is the game's own: `[stwp] stockMax` is 2 against a `stockStart` of **440**, so no
-  shelf in the game carries one before 7:20 whatever the AI wants, and it restocks one per 120
-  seconds. `pick` asks `shopStock` and waits, which is the same wait a player has.
+  What is left is the shelf's: `[stwp] stockMax` is 2 against a `stockStart` of **440**, so a
+  neutral shop carries none before 7:20, our own has one from its second tier on (docs/tooltips.md,
+  "A tier ends that first wait"), and either restocks one per 120 seconds. `pick` asks `shopStock` and waits, which is the same wait a player has.
 * **…and it was only ever bought from HOME.** Reported once more: the AI *"seems to not want to
   re-buy Scroll of Town Portal if it doesn't have one"* — it should buy one, ideally on its first
   hero, *"when it gets the chance (e.g. near goblin merchant or has shop at home)"*. The trip in
@@ -4102,7 +4102,7 @@ neither was `keepPortal`:
   big effort to always try to buy a scroll of town portal when it doesn't have one (e.g. from its
   own shop, an ally's shop or from a cleared from creeps Goblin Merchant)"*. Measured on three
   observed twelve-minute Insane matches with a probe that counts only the seconds a scroll was
-  BUYABLE and missing (`[stwp] stockStart` is 440, so before 7:20 no shelf has one and the 2:00
+  BUYABLE and missing (`[stwp] stockStart` is 440, so when this was measured no shelf had one before 7:20 and the 2:00
   scroll is the free one melee hands the first hero), and four holes closed in turn:
   1. **The reserve sat under the core army**, whose `SetBuildNext` rows (and the workers') ask one
      more body every pass, so the bank was under 350 whenever the belt looked. It now sits
@@ -4250,8 +4250,8 @@ every pass would turn it round short of the shop. Gated on `ItemCtx.defending` (
 manager's own `defending` mode), `ItemCtx.tier` ≥ 2, a FINISHED shop of ours whose wares list
 `phea` (all four race shops do), no Potion of Healing already carried by any hero, and
 `shopping` > 0 (so not Easy). It runs ahead of the Town Portal: the army is home already. Bought,
-it is only HELD — `press` drinks it at the same bar as any Potion of Healing. The shelf's own
-clock still rules: `[phea] stockStart` is 440, so before 7:20 there is nothing to buy.
+it is only HELD — `press` drinks it at the same bar as any Potion of Healing. The shelf still
+rules, and our own shop has the potion from the second tier on.
 
 #### …and when the gold is just SITTING there (`RICH`, `SURPLUS`)
 
@@ -5380,8 +5380,8 @@ gets the same answer. The Potion of Healing is also **ESSENTIAL** like the Town 
 bought out of the whole purse (`opening`) and past `PlusProfile.shopping`'s habit ceiling, and a
 row the ceiling refuses above it no longer ends the shopping pass (`shop` retries with the
 essential rows alone). Before this change, a Normal orc on Echo Isles played fifteen minutes with
-1258 gold banked and never bought one. The shelf's own clock is still the only wait:
-`[phea] stockStart` is 440 s, so nobody can buy one before 7:20.
+1258 gold banked and never bought one. The shelf is still the only wait: our own
+shop has one from the second tier on, a neutral one from 7:20 (`[phea] stockStart` 440 s).
 
 
 ## Notes from the October 2026 Insane review

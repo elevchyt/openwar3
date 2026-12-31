@@ -132,5 +132,14 @@ console.log("every command there is holds what it does to the units it names");
   check(`all ${commands.length} of them`, commands.length >= 27 && !missed.length, missed.join(", "));
 }
 
+console.log("a customer picked for a shop stays picked");
+{
+  const p = page();
+  p.old.shopBuyers = [[9, 1], [8, 1]];
+  p.click({ c: "shopbuyer", shopId: 9, unitId: 2 }, () => {});
+  check("Select User", JSON.stringify(p.held.amend(p.old, 0).shopBuyers) === "[[8,1],[9,2]]", JSON.stringify(p.held.amend(p.old, 0).shopBuyers));
+  check("…until the rules have heard it", JSON.stringify(p.held.amend(p.old, 1).shopBuyers) === "[[9,1],[8,1]]");
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nwhat was clicked stays clicked");
 process.exit(failed ? 1 : 0);
