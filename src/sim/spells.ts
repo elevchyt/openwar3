@@ -1146,6 +1146,10 @@ export function invisTransition(seconds: number): number {
 /** Faerie Fire's mark, which also lends its wearer's sight to who cast it (Viewpoint.revealsFor). */
 export const FAERIE_FIRE_GROUP = "faeriefire";
 export const BLADESTORM_GROUP = "bladestorm";
+/** How many times a second the storm cuts. No column says: read off footage of the real client at 30
+ *  frames a second, where the bars of two Grunts in a storm each step down every 6th frame, 0.2 s
+ *  apart for as long as they stand in it, by about 28 of 700 (a fifth of the patch's 140 a second). */
+const BLADESTORM_BITES = 5;
 export const SELF_INVIS_GROUP: Record<string, string> = {
   AOwk: "windwalk", // Wind Walk
   Ashm: "shadowmeld", // Shadow Meld — a stance, and re-taking one you are already in is a no-op
@@ -3583,6 +3587,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   • "can still attack while casting Bladestorm, but Critical Strike is disabled" — the
   //     BLADESTORM_GROUP buff is what rollCriticalStrike asks;
   //   • "Does not damage Ethereal units" — `skipEthereal` on the field.
+  // DataA is damage per SECOND and lands in BLADESTORM_BITES helpings of it, so a life bar runs down.
   // The storm is AROUND the Blademaster, so the field walks with him (`followCaster`): cast
   // at his feet and left there, it went on cutting the ground he had long since walked off.
   AOww: (api, caster, def, rank) => {
@@ -3591,7 +3596,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.applyBuff(caster, { kind: "magicImmune", group: BLADESTORM_GROUP, timeLeft: total, sourceId: caster.id, undispellable: true, ...fx(def) });
     api.addSpellField({
       code: def.code, x: caster.x, y: caster.y, area: lvl.area || 200,
-      damagePerWave: d(lvl, 0, 110), waves: Math.max(1, Math.round(total)), interval: 1,
+      damagePerWave: d(lvl, 0, 110) / BLADESTORM_BITES, waves: Math.max(1, Math.round(total * BLADESTORM_BITES)), interval: 1 / BLADESTORM_BITES,
       casterId: caster.id, art: def.casterArt || def.specialArt,
       followCaster: true, skipEthereal: true,
     });

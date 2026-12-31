@@ -6,7 +6,7 @@
 // attack but Critical Strike is disabled, he is spell immune but not invulnerable, and
 // Ethereal units take no damage. What this pins:
 //
-//   • 110 a second for Dur1 = 7 seconds (NOT HeroDur1's 5), to enemy GROUND units and
+//   • 110 a second, a fifth of it every 0.2 s, for Dur1 = 7 seconds (NOT HeroDur1's 5), to enemy GROUND units and
 //     structures in Area1 = 200 — never an air unit, never his own side;
 //   • the storm is AROUND him: it walks with the Blademaster and ends when he dies;
 //   • he is magic immune for the run, and his Critical Strike does not roll;
@@ -131,6 +131,22 @@ function scene() {
   check("the immunity is gone once the storm is", bm.magicImmune, false);
   check("…and so is the silence", bm.silenced, false);
   check("…and Critical Strike rolls again", w.rollCriticalStrike(bm), true);
+}
+
+{
+  // The clock: a fifth of DataA every 0.2 s, read off footage (spells.ts BLADESTORM_BITES).
+  const { w, bm, foe } = scene();
+  const grunt = foe({ x: 100, y: 0, name: "Grunt" });
+  w.issueCast(bm.id, "AOww");
+  const bites = [];
+  for (let i = 0, hp = grunt.hp; i < 200; i++) {
+    w.tick(0.05);
+    if (grunt.hp !== hp) bites.push([i, Math.round(hp - grunt.hp)]);
+    hp = grunt.hp;
+  }
+  check("it cuts 35 times in its 7 seconds", bites.length, 35);
+  check("…for 22 each", bites.every(([, d]) => d === 22), true);
+  check("…every 0.2 s (4 steps of 20 a second)", bites.slice(1).every(([i], k) => i - bites[k][0] === 4), true);
 }
 
 {
