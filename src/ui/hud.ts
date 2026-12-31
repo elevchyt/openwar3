@@ -756,15 +756,14 @@ const INVENTORY_GAP = { col: 12.5 / 167.5, row: 9.5 / 251.5 } as const;
  * when the selection has no inventory at all.
  *
  * Not a socket, so it is not one of the zones above: the cover is a whole texture, most of it
- * transparent, laid over that corner of the console. Its rect was solved by matching the blue
- * emblem inside the texture (u 0.3633…0.8438, v 0.5723…0.9160 of `<Race>UITile-InventoryCover`)
- * against the same emblem in a real client frame (x 0.5191…0.5798, y 0.0217…0.1092). The solve
- * lands on 0.1263 × 0.2545 — a ratio of 0.496 against the texture's own 256 × 512 — so the
- * game draws it UNSTRETCHED, which is the check that the fit is a real one and not two
- * measurements that happened to meet. It stands taller than the band; the overhang is the
- * texture's transparent top third.
+ * transparent, laid over that corner of the console. It REPEATS the wood, the studs and the iron
+ * rail of the console tiles under it, so it has to land on them to the texel or they jump each
+ * time it comes and goes. It is drawn at the tiles' own 0.0005 a texel (256 × 512 → 0.128 × 0.256),
+ * and slid over `<Race>UITile02`/`03` one texel at a time it matches at 944 texels in, bottoms
+ * level, for all four races. (A rect fitted to a screenshot, 1 % small, was the jump.) It stands
+ * taller than the band; the overhang is the texture's transparent top third.
  */
-const CONSOLE_INVENTORY_COVER = { x: 0.4732, y: 0, w: 0.1263, h: 0.2545 } as const;
+const CONSOLE_INVENTORY_COVER = { x: 0.472, y: 0, w: 0.128, h: 0.256 } as const;
 
 /** Is the keystroke going into a text field rather than at the game? */
 export function isTyping(target: EventTarget | null): boolean {
