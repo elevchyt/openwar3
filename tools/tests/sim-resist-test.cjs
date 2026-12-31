@@ -200,7 +200,7 @@ for (const id of ["Aams", "ACam"]) {
     return [seen, ...fog].map((u) => u.hp < u.maxHp - 5);
   };
   check("Chain Lightning does not leap into the fog", JSON.stringify(hits("AOcl", 1, 1)) === "[true,false,false]", JSON.stringify(hits("AOcl", 1, 1)));
-  check("nor do a Warden's knives", JSON.stringify(hits("AEfk")) === "[true,false,false]", JSON.stringify(hits("AEfk")));
+  check("nor do a Warden's knives", JSON.stringify(hits("AEfk", 1, 1)) === "[true,false,false]", JSON.stringify(hits("AEfk", 1, 1)));
   check("Thunder Clap asks nobody", hits("AHtc", 3)[0] && hits("AHtc", 3)[1]);
   const w = S.world(64);
   w.exploredByTeam = (team, x) => x < 300;

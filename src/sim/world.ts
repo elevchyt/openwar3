@@ -342,6 +342,9 @@ export interface SimProjectile extends MissileFlight {
    *  King Bash will now be able to stun magic immune air units when attacking with an orb"
    *  (Liquipedia, Bash) is his orb-woken RANGED shot bashing beside the orb. */
   bash?: { bonus: number };
+  /** The spell damage this missile deals where it lands, and ALL it does there: a knife of the
+   *  Warden's fan (SpellApi.throwBlade), whose spell has already been resolved at the throw. */
+  blade?: number;
   /** A missile that CARRIES nothing: the magic a Destroyer devours or absorbs, flying from the
    *  unit it was taken off back to the Destroyer (SpellApi.missileBack). It lands and dies. */
   visual?: boolean;
@@ -4680,9 +4683,8 @@ const STRIKES_AFTER_CAST = new Set(["AHfs"]);
  * happened — but in the original game the knives fly with the SPIN, at the start of the
  * gesture (confirmed by the developer against the real client), and the Warden's model says
  * the same thing: its own `SNDxAEFK` event is keyed 34 ms into "Spell Slam" (38167 in
- * [38133, 39333]), so the throw is authored at the head of the clip. The damage, the mana and
- * the cooldown still wait for the cast point (spells.ts AEfk). An interrupted wind-up therefore
- * shows the knives and deals nothing, exactly as the gesture it belongs to does.
+ * [38133, 39333]), so the throw is authored at the head of the clip. The spell itself goes off then
+ * too (NO_CAST_POINT), its knives landing as they arrive (spells.ts AEfk).
  *
  * `follow` = ride the caster (a flourish that moves with it); false = stand where it was struck,
  * which is what Blink's plume needs — it is "art to LEAVE BEHIND at old coordinate" and the
@@ -28338,6 +28340,8 @@ export class SimWorld {
     dispel: (t, only) => this.dispelUnit(t, only),
     dispellable: (t, ours) => wearsDispellable(t, this.units, ours),
     sees: (caster, x, y) => this.sideSees(caster, x, y),
+    undetected: (caster, t) => this.vanishedFrom(caster, t),
+    throwBlade: (caster, t, def, rank, damage) => void (this.spawnSpellProjectile(caster, t.id, def, rank).blade = damage),
     blastDamage: (t, amount, src, armoured) => {
       if (t.hp <= 0 || t.invulnerable) return;
       if (!armoured) return void this.landDamage(t, amount * this.fieldScale(t), src, false, "", null, amount);
@@ -33372,6 +33376,8 @@ export class SimWorld {
           // nothing rides it — the spell already happened (missileBack)
         } else if (p.possession) {
           this.completePossession(p.id, t);
+        } else if (p.spell && p.blade !== undefined) {
+          this.landBlade(p, t);
         } else if (p.spell) {
           // Spell missile (Storm Bolt/Death Coil): run the ability effect on impact.
           // Resolve the exact ability by id (several abilities share a base code).
@@ -33430,6 +33436,20 @@ export class SimWorld {
         // Height by horizontal progress: the launch→impact line, bowed by the arc.
         flyHeight(p, dist - step);
       }
+    }
+  }
+
+  /** A knife of the fan arrives (SpellApi.throwBlade). An area's hit and not a spell cast AT the body,
+   *  so an Amulet of Spell Shield lets it through (Reforged, tools/items-lab E 505). */
+  private landBlade(p: SimProjectile, t: SimUnit): void {
+    if (t.ethereal) return; // banished under it: Enhanced damage does not touch it
+    const def = this.abilities?.get(p.spell!.abilityId);
+    const outer = this.casting;
+    if (def) this.casting = { def, rank: p.spell!.rank };
+    try {
+      this.spellBlow(t, p.blade!, p.sourceId);
+    } finally {
+      this.casting = outer;
     }
   }
 

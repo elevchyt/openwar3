@@ -499,5 +499,38 @@ for (const [gun, name] of [["ebal", "Glaive Thrower"], ["umtw", "Meat Wagon"], [
   check("at a Footman beside it, with nobody else about: the order ends", ended > 0.3 && ended < 1.5 && foot.hp === 9000, true);
 }
 
+console.log("Fan of Knives (AEfk): one ring, hull to hull, and knives that fly (A 91, 92; Liquipedia, Warden)");
+{
+  // The lab's own field: when each body is first hurt, or 0. `setup` may change it once it stands.
+  const fan = (level, setup) => {
+    const w = world();
+    const ewar = armed(spawn(w, "Ewar", C, C, 0, 0));
+    abil(w, ewar, "AEfk", level);
+    const at = (type, x, y) => Object.assign(spawn(w, type, C + x, C + y, 1, 1), { x: ewar.x + x, y: ewar.y + y }); // off the grid's own seats, as measured
+    const f = { foot: at("hfoo", 450, 100), hero: at("Obla", 450, -150), gryphon: at("hgry", 380, 350), house: at("hhou", 128, -412), ogre: at("nogr", 0, 520), close: at("hfoo", -150, 0) };
+    tame(ewar, ...Object.values(f));
+    big(...Object.values(f));
+    step(w, 0.25);
+    setup?.(w, f, ewar);
+    const when = Object.fromEntries(Object.keys(f).map((k) => [k, 0]));
+    w.issueCast(ewar.id, "AEfk");
+    step(w, 2, (t) => { for (const k in f) if (!when[k] && f[k].hp < 9000) when[k] = t; });
+    return { when, struck: Object.keys(f).filter((k) => when[k]), lost: Object.fromEntries(Object.keys(f).map((k) => [k, Math.round(9000 - f[k].hp)])) };
+  };
+  const one = fan(1), three = fan(3);
+  check("level 1 (400): the Footman at 461, not the hero at 474", one.struck, ["foot", "close"]);
+  check("level 3 (475): the hero and the Ogre at 520 too, not the Gryphon at 517", three.struck, ["foot", "hero", "ogre", "close"]);
+  check("a House is never cut", three.when.house, 0);
+  check("the knife lands when it gets there: at once beside her, 0.55-0.8 s out at the edge", [one.when.close < 0.3, one.when.foot > 0.55 && one.when.foot < 0.8], [true, true]);
+  check("75 each", [one.lost.foot, one.lost.close], [75, 75]);
+  check("six of them share the 300 it may do in all", fan(1, (w, f, by) => { for (let i = 0; i < 4; i++) { const u = Object.assign(spawn(w, "hfoo", C, C, 1, 1), { x: by.x + 150, y: by.y + 70 * i - 100 }); tame(u); big(u); } }).lost.close, 50);
+  const hide = (u) => (u.invisible = true);
+  const faded = (detected) => (w, f) => { w.teamDetects = () => detected; w.recomputeStats = ((was) => function (u) { was.call(this, u); if (u === f.foot) hide(u); })(w.recomputeStats); hide(f.foot); };
+  check("an invisible Footman nobody detects is passed by", fan(1, faded(false)).struck, ["close"]);
+  check("…and cut when he is detected", fan(1, faded(true)).struck, ["foot", "close"]);
+  check("nor is a banished one touched", fan(1, (w, f, by) => w.applyBuffInternal(f.close, { kind: "ethereal", group: "banish", timeLeft: 20, sourceId: by.id })).struck, ["foot"]);
+  check("he may step out of the ring once it is thrown: the knife follows", fan(1, (w, f) => w.issueOrder(f.foot.id, { kind: "move", x: C + 900, y: C + 100 })).struck, ["foot", "close"]);
+}
+
 if (failed) { console.log(`\nabilities lab: ${failed} FAILED`); process.exit(1); }
 console.log("\nabilities lab: all checks passed");

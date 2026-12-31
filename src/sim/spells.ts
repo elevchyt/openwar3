@@ -106,6 +106,11 @@ export interface SpellApi {
   dispellable(target: SimUnit, ours: boolean): boolean;
   /** Can the caster's side see this spot now? What Chain Lightning and Fan of Knives ask. */
   sees(caster: SimUnit, x: number, y: number): boolean;
+  /** Is `t` invisible (faded, melded, burrowed) with no True Sight of the caster's side on it? */
+  undetected(caster: SimUnit, t: SimUnit): boolean;
+  /** Throw `def`'s `Missileart` at `target`, dealing `damage` spell damage where it arrives and
+   *  nothing else — one knife of a fan. It is lost as any spell missile is (missileDisjointed). */
+  throwBlade(caster: SimUnit, target: SimUnit, def: AbilityDef, rank: number, damage: number): void;
   /** An explosion's damage, which spell immunity does not stop: Kaboom, and Unstable Concoction,
    *  whose blast is cut by ARMOUR (`armoured`) instead of by the spell resistances. */
   blastDamage(t: SimUnit, amount: number, sourceId: number, armoured?: boolean): void;
@@ -2864,32 +2869,30 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     }
   },
 
-  // Fan of Knives (Warden) — PBAoE: `Efk1 "Damage Per Target"` to every enemy within `area`,
-  // capped in total by `Efk2 "Maximum Total Damage"` (300/625/950 — the AoE cap that stops it
-  // scaling forever with the size of the clump).
+  // Fan of Knives (Warden) — `Efk1 "Damage Per Target"` to every enemy round her, capped in total by
+  // `Efk2 "Maximum Total Damage"`: past the cap the damage is shared, not the bodies counted off.
   //
-  // Its art is the reason this looked like nothing happened: `[AEfk] Casterart=` is EMPTY and
-  // the models sit on the two fields beside it —
-  //     Effectart  = …\NightElf\FanOfKnives\FanOfKnivesCaster.mdl   the fan at the Warden
-  //     Missileart = …\NightElf\FanOfKnives\FanOfKnivesMissile.mdl  the blade each target takes
-  // — so reaching for `casterArt` drew neither. The blades are not real projectiles (the
-  // damage is instant and uncapped by travel), so each one is dropped as a one-shot on the
-  // unit it is meant for, which is where WC3's land too.
+  // WHO is hit is settled in one ring the instant she throws; the blades only carry it there. All of
+  // it is measured on the 1.30.4 client and on Reforged, which agree (tools/abilities-lab A 91, 92):
+  //  - The ring is `Area1` from HULL TO HULL, hers as well as theirs, where every other ring round a
+  //    caster starts at his centre. At 400 it takes a Footman 461 away (31 + her 32) and not a hero at
+  //    474; at 475 an Ogre at 520 (48) and not a Gryphon at 517 (8).
+  //  - The blades are missiles: `[AEfk] Missileart` at `Missilespeed` 700, thrown at the press. The
+  //    damage lands 0.56-0.75 s later at those distances and 0.19 s later at 150.
+  // Whom she cannot see she cannot hit: nobody in the fog (chainFrom's video), and an invisible or a
+  // burrowed unit only while it is detected (Liquipedia, Warden). Nor an ethereal one (the same page;
+  // the damage is Enhanced, FIELD_PIERCES_SPELL_IMMUNITY's source).
   //
-  // The FAN is not emitted here: it flies with the Warden's spin, at the start of the wind-up,
-  // and stands where she threw it (world.ts CAST_START_ART). Only the damage and the blades
-  // wait for her 0.5 s Cast Point.
+  // `Effectart`, the fan itself, is not emitted here: it flies with her spin and stands where she
+  // threw it (world.ts CAST_START_ART).
   AEfk: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
-    // Only whom her side can see (the same video as Chain Lightning's bounce — chainFrom).
-    const hit = enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 400).filter((t) => api.sees(caster, t.x, t.y));
+    const hit = enemiesInArea(api, caster, def, caster.x, caster.y, (lvl.area || 400) + caster.radius)
+      .filter((t) => !t.ethereal && api.sees(caster, t.x, t.y) && !api.undetected(caster, t));
     const per = d(lvl, 0, 75);
     const cap = d(lvl, 1, 0);
     const each = cap > 0 && hit.length * per > cap ? cap / hit.length : per;
-    for (const t of hit) {
-      api.spellDamage(t, each, caster.id);
-      if (def.missileArt) api.emitEffect(def.missileArt, t.x, t.y, t.id, 0.6);
-    }
+    for (const t of hit) api.throwBlade(caster, t, def, rank, each);
   },
 
   // War Stomp (Tauren) — slam: dataA damage + a stun (dur/herodur) to the enemies within `area` its

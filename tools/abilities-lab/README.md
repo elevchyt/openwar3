@@ -71,6 +71,9 @@ What a spell does:
 - **Impale lifts whom it hits**, out of reach, and its damage comes as he lands. It passes a magic-immune body by, and so
   does a Stasis Trap's stun.
 - **Animate Dead gives the bodies back under their own handles**, eating no food, `BUan` on each; the Book's skeletons are new.
+- **Fan of Knives reaches from hull to hull**, the Warden's own 32 on top of the body's: at an `Area` of 400 a Footman at 461 and
+  no hero at 474, at 475 an Ogre at 520 and no Gryphon at 517 (A 91, 92). The knives are missiles at the row's 700, thrown at
+  the press, and the damage lands with them.
 - **Inferno's blow is the Infernal's own**, and it stands exactly on the point.
 - **Feral Spirit dismisses only its caster's own wolves**; another Far Seer's stay.
 - **The Phoenix is no summoned unit** (`UNIT_TYPE_SUMMONED`), nor are Dark Portal's demons. It throws its fire once at a body until
@@ -126,7 +129,6 @@ patch chain already carries. What was behaviour, and is ours now (**both** = 1.3
 - The computer seats' choice of spell: the client's prefer a stun, ours the first that fits.
 - Which free cell a second summon takes differs by a cell or two.
 - Spirit Link: the clients raise a damage event for every share; ours moves the shares and raises none.
-- Fan of Knives reaches a Footman at 461 from an `Area` of 400, and not a hero at 474 (one scene).
 - An unarmed Black Arrow or Incinerate still takes its order; ours refuses it, having no weapon to carry it.
 - Whom a summon goes for by itself: among enemies the lab has disarmed, the clients' wolves and hawks cross to the one that still
   has a weapon (a Siege Engine, A 29, A 30, A 171); ours take the nearest, a house included.
