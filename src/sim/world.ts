@@ -3948,6 +3948,12 @@ const FOLLOW_PUSH = 0.5;
 /** How near its target a follower starts picking its own side of it (followApproach): about what
  *  a screen shows, which is as far off as a surround is ever set up from. Ours. */
 const FOLLOW_ABREAST = 1200;
+/** How near a thing a unit looks for the nearest place to act on it from (walkWithin). Farther off,
+ *  the cheap search would not get there anyway. Ours. */
+const WITHIN_NEAR = 1200;
+/** The longest reach measured as a circle rather than by the box inside it (walkInReach): what hands
+ *  an item over between two big bodies. Ours. */
+const SHORT_REACH = 260;
 // Hysteresis for follow (mirrors ATTACK_LEASH): once caught up and parked, the
 // leader must drift this much FURTHER than the follow range before the follower gives
 // chase again — without it the follower flip-flops chase↔settle at the gap edge
@@ -10766,10 +10772,10 @@ export class SimWorld {
     u.stuckRetries = 0;
     u.waitT = 0; // a fresh order is never still parked on the old one
     u.repair = { targetId: buildingId, hpPerSec, goldPerHp, lumberPerHp, active: false, aimX: b.x, aimY: b.y };
-    // Walk up to the building's BOX and stop against it (approachExtent), rather than at the
-    // nearest cell to its unreachable centre — the same approach a right-click move on a
-    // building takes, and what puts the worker inside Repair's own 50 when it arrives.
-    this.pathTo(u, b.x, b.y, undefined, false, this.approachExtent(b));
+    // Walk up to the building's BOX (workBox), rather than at the nearest cell to its unreachable
+    // centre — the approach a right-click move on a building takes, but to anywhere inside Repair's
+    // own 50, which is where tickRepair stops the worker.
+    this.pathTo(u, b.x, b.y, undefined, false, this.workBox(u, b, this.repairReach(u)));
     return true;
   }
 
@@ -15422,7 +15428,7 @@ export class SimWorld {
     u.nodeRetries = 0;
     this.cancelSwing(u);
     this.detachBuilder(id);
-    if (far) this.pathTo(u, it.x, it.y); // arriveAtNode stops the walk the moment the item is in reach
+    if (far) this.walkWithin(u, it.x, it.y, u.radius + w.range); // arriveAtNode stops the walk the moment the item is in reach
     else this.settle(u);
     return true;
   }
@@ -15638,7 +15644,7 @@ export class SimWorld {
     u.nodeRetries = 0;
     this.cancelSwing(u);
     this.detachBuilder(id);
-    if (far) this.pathTo(u, x, y); // arriveAtNode stops the walk the moment the spot is in reach
+    if (far) this.walkWithin(u, x, y, u.radius + w.range); // arriveAtNode stops the walk the moment the spot is in reach
     else this.settle(u);
     return true;
   }
@@ -15990,7 +15996,8 @@ export class SimWorld {
     // range), so a melee unit that reaches its slot is exactly in range — the slots
     // ARE the surround positions, giving a full ring of them rather than a tight
     // clump the units overshoot.
-    const range = this.weaponVs(u, t)?.range ?? 0;
+    const w = this.weaponVs(u, t);
+    const range = w?.range ?? 0;
     const stand = tr + wr + Math.min(range, 160);
     // …and EVERY ring has to be a place the unit can strike from, or it is not a surround
     // position at all. The rings step out by `spacing` (56 for a Footman) while the strike
@@ -16004,9 +16011,16 @@ export class SimWorld {
     // unit that finds no in-band slot free chases the enemy itself, walks up to the ring
     // and waits there for a gap, as WC3's extras do around a surrounded target.
     const band = range + ATTACK_LEASH;
-    // Own footprint origin — exempt from the reachability line check so the unit can
-    // step off the tile it's standing on.
-    const [oX0, oY0] = this.grid.footprintOrigin(u.x, u.y, u.footprint);
+    const held = (x: number, y: number): boolean => obstacles.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < spacing * 0.75);
+    const domain = pathDomain(u);
+    const n = u.footprint;
+    const ground = this.groundFor(u);
+    const start = this.grid.footprintAnchor(u.x, u.y, n);
+    const blocked = this.clearanceBlocker(u, start);
+    // Can it walk STRAIGHT there, whole body and all? The router's own test (lineClear), so a place
+    // that passes is a place pathTo walks to in a straight line. Asked of the middle of the body
+    // alone, a gap narrower than the unit passed, and the route then went the long way round.
+    const straight = (cell: [number, number]): boolean => n <= 0 || lineClear(ground, start, cell, blocked, domain);
     let best: [number, number] | null = null; // nearest slot we can actually reach
     let bestD = Infinity;
     let fallback: [number, number] | null = null; // nearest fitting slot, reachable or not
@@ -16014,23 +16028,18 @@ export class SimWorld {
     for (let ring = 0; ring < 8; ring++) {
       const rr = stand + ring * spacing;
       if (ring > 0 && rr - tr - wr > band) break; // out of reach — not a surround position
-      const n = Math.max(1, Math.floor((2 * Math.PI * rr) / spacing));
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + ring * 0.618; // golden-ish stagger between rings
+      const slots = Math.max(1, Math.floor((2 * Math.PI * rr) / spacing));
+      for (let i = 0; i < slots; i++) {
+        const a = (i / slots) * Math.PI * 2 + ring * 0.618; // golden-ish stagger between rings
         const ox = Math.cos(a) * rr;
         const oy = Math.sin(a) * rr;
         const sx = t.x + ox;
         const sy = t.y + oy;
-        // Skip a slot another attacker holds or occupies.
-        let taken = false;
-        for (const [hx, hy] of obstacles) {
-          if (Math.hypot(hx - sx, hy - sy) < spacing * 0.75) { taken = true; break; }
-        }
-        if (taken) continue;
+        if (held(sx, sy)) continue; // another attacker holds or occupies it
         // Skip a slot our own footprint can't actually stand on (blocked terrain, a
         // building, or a cell reserved by a settled unit) — only offer slots we FIT.
-        const [cx, cy] = this.grid.footprintAnchor(sx, sy, u.footprint);
-        if (u.footprint > 0 && !this.grid.footprintFits(cx, cy, u.footprint, pathDomain(u))) continue;
+        const cell = this.grid.footprintAnchor(sx, sy, n);
+        if (n > 0 && !this.grid.footprintFits(cell[0], cell[1], n, domain)) continue;
         const d = Math.hypot(sx - u.x, sy - u.y);
         if (d < fallbackD) { fallbackD = d; fallback = [ox, oy]; }
         // A slot can FIT yet be unreachable — walled off by the ring of attackers around
@@ -16038,10 +16047,46 @@ export class SimWorld {
         // "picks a spot it can't reach for its size"). Require a clear straight approach —
         // no wall, no other unit's tile between us and the slot — so we head for a slot we
         // can actually stand in, letting the surround fill from the outside in.
-        if (u.footprint > 0 && !this.clearLineTo(u.x, u.y, sx, sy, oX0, oY0, u.footprint, true, pathDomain(u))) continue;
-        if (d < bestD) { bestD = d; best = [ox, oy]; }
+        if (d < bestD && straight(cell)) { bestD = d; best = [ox, oy]; }
       }
       if (best) break; // fill this ring (with a reachable slot) before stepping out
+    }
+    // The slots are a dozen fixed compass points at one exact distance. They are how a swarm shares
+    // the ring out evenly, and they are NOT the places there are to hit from: beside a tree or an ally
+    // every near one can clip something while the ground between two of them is free. The unit was then
+    // sent to a slot on the far side, round its own ally (a Demon Hunter and a Furbolg Champion in Test
+    // of Balance: 600 units walked for a target 200 away). So when no slot lies about straight ahead,
+    // look at every cell in reach, and take the nearest it can walk straight to.
+    if (n > 0 && bestD > Math.max(0, Math.hypot(t.x - u.x, t.y - u.y) - stand) + spacing) {
+      let near: [number, number] | null = null;
+      let nearD = bestD - spacing; // a slot about as good keeps the ring even
+      let room = fallback !== null;
+      const [x0, y0] = this.grid.worldToCell(t.x - stand, t.y - stand);
+      const [x1, y1] = this.grid.worldToCell(t.x + stand, t.y + stand);
+      for (let cy = y0; cy <= y1 + 1; cy++) {
+        for (let cx = x0; cx <= x1 + 1; cx++) {
+          const [x, y] = this.grid.footprintCenter(cx, cy, n);
+          if (Math.hypot(x - t.x, y - t.y) > stand) continue;
+          const d = Math.hypot(x - u.x, y - u.y);
+          if (room && d >= nearD) continue;
+          if (held(x, y) || !this.grid.footprintFits(cx, cy, n, domain)) continue;
+          if (this.meleeApart(u, t, w, x, y)) continue; // at the foot of its cliff, or past a gate
+          room = true;
+          if (d < nearD && straight([cx, cy])) { nearD = d; near = [x - t.x, y - t.y]; }
+        }
+      }
+      if (near) best = near;
+      // Nowhere straight ahead at all, but there is room somewhere: which place is nearest is then a
+      // question about the WALK, not about the line through whoever is in between. Ask the router for
+      // the cheapest way to anywhere in reach (an approach, to a box whose corners are still in it).
+      else if (!best && room) {
+        const ring = this.approachRing(u, t.x, t.y, this.reachBox(u, stand));
+        const cells = ring && findPath(ground, start, this.grid.footprintAnchor(t.x, t.y, n), blocked, COMBAT_EXPANSIONS, domain, ring, n);
+        if (cells && cells.length > 1 && pathArrived()) {
+          const [x, y] = this.grid.footprintCenter(...cells[cells.length - 1], n);
+          if (!held(x, y) && !this.meleeApart(u, t, w, x, y)) best = [x - t.x, y - t.y];
+        }
+      }
     }
     const pick = best ?? fallback;
     if (pick) { u.atkOffX = pick[0]; u.atkOffY = pick[1]; }
@@ -16095,7 +16140,7 @@ export class SimWorld {
     if (offX === 0 && offY === 0 && !u.flying && u.waitT <= 0) {
       const [ax, ay] = this.routeAim(u);
       const closeIn = this.followApproach(u, t);
-      const served = again && u.moving && Math.hypot(ax - t.x, ay - t.y) <= PATHING_CELL * 2 && !closeIn === !(u.chaseHX > 0);
+      const served = again && u.moving && Math.hypot(ax - t.x, ay - t.y) <= PATHING_CELL * 2 && (closeIn?.hx ?? 0) === u.chaseHX;
       if (!served && (this.againstBody(u, t) || !this.pathTo(u, t.x, t.y, undefined, false, closeIn)) && u.moving) this.settle(u);
     }
     return true;
@@ -16108,7 +16153,15 @@ export class SimWorld {
    *  round a treeline to (adoptSharedRoute — twelve followers behind a wall arrived 45 s later
    *  without it). */
   private followApproach(u: SimUnit, t: SimUnit): { hx: number; hy: number } | undefined {
-    return Math.hypot(t.x - u.x, t.y - u.y) <= FOLLOW_ABREAST ? this.approachExtent(t) : undefined;
+    const d = Math.hypot(t.x - u.x, t.y - u.y);
+    if (d > FOLLOW_ABREAST) return undefined;
+    const ext = this.approachExtent(t);
+    // Too far off for this press to carry it past the ring it stops at: what it is walking to is the
+    // ring, by the shortest way, not the target's own side round whoever stands next to it.
+    const reach = u.radius + t.radius + dataNum(t.building ? "StructureFollowRange" : "FollowRange");
+    if (d <= reach + u.speed * FOLLOW_PUSH) return ext;
+    const ring = this.reachBox(u, reach);
+    return ring && ring.hx > ext.hx && ring.hy > ext.hy ? ring : ext;
   }
 
   /** Do these two bodies stand cell block against cell block — nothing wide enough to walk
@@ -17171,7 +17224,19 @@ export class SimWorld {
       const spot = this.besideBuilding(u, b, gap);
       if (spot) return this.pathTo(u, spot[0], spot[1]);
     }
-    return this.pathTo(u, b.x, b.y, undefined, false, ext);
+    return this.pathTo(u, b.x, b.y, undefined, false, this.workBox(u, b, gap));
+  }
+
+  /** The box a worker walks up to so that it can work on `b` from `gap` off its wall. Flat against the
+   *  wall is not the only place that will do (Repair reaches 50): with an ally and a tree at the near
+   *  face the worker walked round to another one, past a cell it could have mended from. Something that
+   *  walks is closed in on, as tickRepair asks. */
+  private workBox(u: SimUnit, b: SimUnit, gap: number): { hx: number; hy: number } {
+    const ext = this.approachExtent(b);
+    if (!b.building || b.uprooted) return ext;
+    // siteGap's own measure, less what approachRing's 0 allows beyond the box.
+    const e = this.siteHalf(b) + gap + u.radius - (u.footprint || 1) * PATHING_CELL * 0.5 - PATHING_CELL * 0.5;
+    return { hx: Math.max(ext.hx, e), hy: Math.max(ext.hy, e) };
   }
 
   /** A spot against `b`'s wall (within `gap` of it, measured as siteGap measures) that `u` can
@@ -18833,17 +18898,18 @@ export class SimWorld {
    * past its range; across a cliff there is no such slack. (A flat "never" stood here before.)
    * "Across" is more than half a level apart, so two bodies on the same ramp still fight. A ranged
    * weapon, a flyer on either end and a world with no terrain are all untouched.
+   * `x`, `y`: asked of a place the unit would stand on, rather than of where it is.
    *
    * The 8 on a four-cell body is ours: ours stops such a body 8 further from the foot of the cliff
    * than the game does (136 from the tower, where a 128 must reach). The heroes with 128 stop at
    * the same 136 on three cells, and in the footage none of them reaches (0:28-0:58).
    */
-  private meleeApart(u: SimUnit, t: SimUnit, w: SimWeapon | null | undefined = this.weaponVs(u, t)): boolean {
+  private meleeApart(u: SimUnit, t: SimUnit, w: SimWeapon | null | undefined = this.weaponVs(u, t), x = u.x, y = u.y): boolean {
     if (!w || w.ranged || u.flying || t.flying) return false;
-    if (this.cliffLevelAt && Math.abs(this.cliffLevelAt(u.x, u.y) - this.cliffLevelAt(t.x, t.y)) > CLIFF_STEP / 2) {
-      return Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > this.cliffReach(u, w);
+    if (this.cliffLevelAt && Math.abs(this.cliffLevelAt(x, y) - this.cliffLevelAt(t.x, t.y)) > CLIFF_STEP / 2) {
+      return Math.hypot(t.x - x, t.y - y) - u.radius - t.radius > this.cliffReach(u, w);
     }
-    return this.wallApart(u, t);
+    return this.wallApart(u, t, x, y);
   }
 
   private cliffReach(u: SimUnit, w: SimWeapon): number {
@@ -18872,10 +18938,10 @@ export class SimWorld {
    * borrowing a neighbour's (`regionNear`) could pick the far side of the very wall being
    * hit; with nothing to compare the answer is "not apart", which is the old behaviour.
    */
-  private wallApart(u: SimUnit, t: SimUnit): boolean {
+  private wallApart(u: SimUnit, t: SimUnit, x = u.x, y = u.y): boolean {
     if (u.building || t.building) return false;
     const domain = pathDomain(u);
-    const [ux, uy] = this.grid.worldToCell(u.x, u.y);
+    const [ux, uy] = this.grid.worldToCell(x, y);
     const [tx, ty] = this.grid.worldToCell(t.x, t.y);
     const a = this.grid.regionAt(ux, uy, domain);
     if (a < 0) return false;
@@ -22893,7 +22959,10 @@ export class SimWorld {
             if (t.order !== "move") this.issueMove(t.id, u.x, u.y);
             return;
           }
-          this.chasePoint(u, tx, ty);
+          // What castGap measures, turned round: how far from the target's box (or from the spot) its
+          // middle may stand.
+          if (t) this.chasePoint(u, tx, ty, undefined, pc.range + u.radius + PATHING_CELL, this.approachExtent(t));
+          else this.chasePoint(u, tx, ty, undefined, pc.range + u.radius);
           return;
         }
       }
@@ -23408,7 +23477,7 @@ export class SimWorld {
           const [body] = this.corpsesFor(u, def, u.x, u.y, look, { forLoad: CORPSE_LOADERS.has(def.code) });
           if (!body) continue;
           const [bx, by] = this.corpseAt(body);
-          this.chasePoint(u, bx, by);
+          this.chasePoint(u, bx, by, undefined, reach);
           return true;
         }
         return this.issueCast(u.id, def.code, 0, u.x, u.y, true);
@@ -32111,8 +32180,16 @@ export class SimWorld {
       }
       if (t) {
         u.amFoughtAt = this.elapsed; // in a fight (AttackMoveResume)
+        const picked = u.targetId !== t.id;
         this.setAttackSlot(u, t); // fan out around it, like a direct attack order
         u.targetId = t.id;
+        // Attack-moved to about where the enemy stands, the road it is on already ends near him, and
+        // chaseToAttack takes that for the approach. It is not: it ends on the cell nearest the spot
+        // clicked, on whichever side of him that is. So set off for the place it was just given.
+        if (picked && u.moving && (u.atkOffX !== 0 || u.atkOffY !== 0) && u.repathT <= 0 && !this.pinned(u) && !this.inWeaponRange(u, t)
+          && Math.hypot(t.x - u.chaseX, t.y - u.chaseY) < CHASE_REPATH) {
+          this.pathTo(u, t.x + u.atkOffX, t.y + u.atkOffY, COMBAT_EXPANSIONS, false, undefined, true);
+        }
         this.engage(u, t);
         // engage() either planted us in striking distance or set us walking. If it managed
         // neither, the way to this enemy is shut; and even when it did set us walking, the
@@ -34325,7 +34402,8 @@ export class SimWorld {
     if (u.chaseWaitT > 0) return;
     const slotted = u.atkOffTarget === t.id && (u.atkOffX !== 0 || u.atkOffY !== 0);
     if (!slotted) {
-      if (!this.chasePoint(u, t.x, t.y)) u.chaseWaitT = BLOCKED_REPATH_TIME;
+      const w = this.weaponVs(u, t);
+      if (!this.chasePoint(u, t.x, t.y, undefined, w?.ranged ? u.radius + t.radius + w.range : 0)) u.chaseWaitT = BLOCKED_REPATH_TIME;
       return;
     }
     const sx = t.x + u.atkOffX;
@@ -34446,10 +34524,12 @@ export class SimWorld {
     }
   }
 
-  /** False when no route toward the point could be laid at all — the caller then still has
+  /** `reach` (with `ext`): any place that near will do (walkWithin).
+   *
+   *  False when no route toward the point could be laid at all — the caller then still has
    *  a standing unit on its hands and must do something else with it. Already-heading-there
    *  and committed-to-a-hold both count as success: nothing is wrong in either case. */
-  private chasePoint(u: SimUnit, x: number, y: number, approach?: { hx: number; hy: number }): boolean {
+  private chasePoint(u: SimUnit, x: number, y: number, approach?: { hx: number; hy: number }, reach = 0, ext?: { hx: number; hy: number }): boolean {
     if (u.repathT > 0) return true;
     const drift = Math.max(CHASE_REPATH, ChaseDrift.far * Math.hypot(x - u.x, y - u.y));
     const [ax, ay] = this.routeAim(u);
@@ -34468,6 +34548,7 @@ export class SimWorld {
     // target flooded the frame to ~20fps). A best-effort short path is fine here —
     // chasePoint re-runs as the target moves anyway — and when the ground provably goes
     // round (same region) the detour is bought like a move order's (`mayEscalate`).
+    if (reach > 0) return this.walkWithin(u, x, y, reach, ext, COMBAT_EXPANSIONS, true);
     return this.pathTo(u, x, y, COMBAT_EXPANSIONS, false, approach, true);
   }
 
@@ -38163,7 +38244,7 @@ export class SimWorld {
       this.pickUpOrRefuse(u, it);
       this.stop(unitId);
     } else {
-      this.pathTo(u, it.x, it.y);
+      this.walkWithin(u, it.x, it.y, u.radius + ITEM_PICKUP_RANGE());
     }
     return true;
   }
@@ -38210,8 +38291,7 @@ export class SimWorld {
     // Walk to the shop's NEAR EDGE, never its centre — that cell is inside the footprint and
     // unwalkable, so a path to it fails and the hero just stands there holding the item.
     if (!this.inPawnRange(u, shop)) {
-      const [ax, ay] = this.shopApproach(u, shop);
-      this.pathTo(u, ax, ay);
+      this.walkToShop(u, shop);
     }
     return true;
   }
@@ -38245,6 +38325,13 @@ export class SimWorld {
     const half = Math.max(shop.radius, ((shop.footprint || 2) * PATHING_CELL) / 2);
     const reach = half + u.radius + PATHING_CELL;
     return [shop.x + (dx / d) * reach, shop.y + (dy / d) * reach];
+  }
+
+  /** …by the shortest walk into pawning range where there is one, else to that near side. */
+  private walkToShop(u: SimUnit, shop: SimUnit): void {
+    if (this.walkInReach(u, shop.x, shop.y, gameNum("PawnItemRange") + shop.radius)) return;
+    const [ax, ay] = this.shopApproach(u, shop);
+    this.pathTo(u, ax, ay);
   }
 
   /** The reach of the first UNIT-aimed ability an item grants (`Rng1` — a staff's 700), or 0
@@ -38292,7 +38379,7 @@ export class SimWorld {
     u.inCombat = false;
     u.noCollision = false;
     this.cancelSwing(u);
-    this.pathTo(u, x, y);
+    this.walkWithin(u, x, y, this.itemPointReach(held, u, x, y) + u.radius);
     return true;
   }
 
@@ -38312,7 +38399,7 @@ export class SimWorld {
     u.inCombat = false;
     u.noCollision = false;
     this.cancelSwing(u);
-    this.pathTo(u, t.x, t.y);
+    this.walkWithin(u, t.x, t.y, this.itemAimReach(held) + u.radius + t.radius);
     return true;
   }
 
@@ -38339,7 +38426,7 @@ export class SimWorld {
       this.transferItem(u, slot, to);
       this.stop(fromId);
     } else {
-      this.pathTo(u, to.x, to.y);
+      this.walkWithin(u, to.x, to.y, u.radius + to.radius + ITEM_GIVE_RANGE());
     }
     return true;
   }
@@ -38355,7 +38442,7 @@ export class SimWorld {
         this.stop(u.id);
         this.faceDropSpot(u, x, y);
       } else if (!u.moving) {
-        this.pathTo(u, x, y);
+        this.walkWithin(u, x, y, u.radius + ITEM_DROP_RANGE());
       }
       return;
     }
@@ -38373,7 +38460,7 @@ export class SimWorld {
         this.useItem(u.id, slot, 0, x, y, 0, true);
       } else if (!u.moving) {
         if (u.waypoint < u.path.length) u.moving = true;
-        else if (u.waitT <= 0 && !this.pathTo(u, x, y)) this.holdOrGiveUp(u, x, y);
+        else if (u.waitT <= 0 && !this.walkWithin(u, x, y, this.itemPointReach(u.inventory[slot]!, u, x, y) + u.radius)) this.holdOrGiveUp(u, x, y);
       }
       return;
     }
@@ -38388,7 +38475,7 @@ export class SimWorld {
         this.useItem(u.id, slot, targetId, t.x, t.y, 0, true);
       } else if (!u.moving) {
         if (u.waypoint < u.path.length) u.moving = true;
-        else if (u.waitT <= 0 && !this.pathTo(u, t.x, t.y)) this.holdOrGiveUp(u, t.x, t.y);
+        else if (u.waitT <= 0 && !this.walkWithin(u, t.x, t.y, this.itemAimReach(u.inventory[slot]!) + u.radius + t.radius)) this.holdOrGiveUp(u, t.x, t.y);
       }
       return;
     }
@@ -38399,7 +38486,7 @@ export class SimWorld {
         this.transferItem(u, u.pendingGive.slot, to);
         this.stop(u.id);
       } else if (!u.moving) {
-        this.pathTo(u, to.x, to.y);
+        this.walkWithin(u, to.x, to.y, u.radius + to.radius + ITEM_GIVE_RANGE());
       }
       return;
     }
@@ -38413,8 +38500,7 @@ export class SimWorld {
         this.notifyCreepsOfShopUse(shop, u, gameNum("ItemSaleAggroRange")); // using a neutral shop is loud
         this.stop(u.id);
       } else if (!u.moving) {
-        const [ax, ay] = this.shopApproach(u, shop);
-        this.pathTo(u, ax, ay);
+        this.walkToShop(u, shop);
       }
       return;
     }
@@ -38441,7 +38527,7 @@ export class SimWorld {
       // is the route re-taken, with `holdOrGiveUp` drawing issue #108's line between bodies
       // (which move, so wait them out) and terrain (which does not, so let the order go).
       if (u.waypoint < u.path.length) u.moving = true;
-      else if (u.waitT <= 0 && !this.pathTo(u, it.x, it.y)) this.holdOrGiveUp(u, it.x, it.y);
+      else if (u.waitT <= 0 && !this.walkWithin(u, it.x, it.y, u.radius + ITEM_PICKUP_RANGE())) this.holdOrGiveUp(u, it.x, it.y);
     }
   }
 
@@ -38581,7 +38667,7 @@ export class SimWorld {
     u.noCollision = false;
     this.cancelSwing(u);
     this.detachBuilder(unitId);
-    this.pathTo(u, x, y);
+    this.walkWithin(u, x, y, u.radius + ITEM_DROP_RANGE());
     return true;
   }
 
@@ -41970,12 +42056,15 @@ export class SimWorld {
     ty: number,
     maxExpansions?: number,
     avoidMovers = false,
-    approach?: { hx: number; hy: number },
+    approach?: { hx: number; hy: number; reach?: number },
     // May the search be ESCALATED past `maxExpansions` when the cheap pass fell short of a
     // goal the ground connects to? A caller with no budget of its own always may; a combat
     // chase names its 700 AND says yes, so the cap governs the common case (the target is
     // right there) without barring the detour round a forest. See COMBAT_EXPANSIONS.
     mayEscalate = maxExpansions === undefined,
+    // Only a route that ARRIVES will do: false, and nothing installed, when the first search falls
+    // short (walkWithin, which has another question to ask then).
+    mustArrive = false,
   ): boolean {
     // A re-path at the SAME goal inherits the approach. Every reroute (blocked, stuck,
     // repath-poll) re-aims at chaseX/chaseY without knowing what is standing there, and
@@ -42069,6 +42158,12 @@ export class SimWorld {
     // (pathArrived). Taken now, because the searches below overwrite it.
     let arrived = pathArrived();
     let searchedGoal = pathGoal();
+    if (mustArrive && !arrived) {
+      u.chaseHX = 0; // …nor is the box remembered: the next plan to this point is a plain one
+      u.chaseHY = 0;
+      if (wasReserved) this.settle(u);
+      return false;
+    }
     // Are the CROWD's bodies still among this search's walls? See the escalation guard below.
     let crowdWalls = avoidMovers;
     // Routing around the live crowd can leave nowhere to go at all (hemmed in on every
@@ -42169,6 +42264,39 @@ export class SimWorld {
     return true;
   }
 
+  /**
+   * Walk to where something can be done to (x, y) from `reach` away: middle to middle, or from the
+   * edge of the box `ext` when the thing has one.
+   *
+   * A plain walk AT a body ends on the free cell nearest its MIDDLE, and with an ally or a tree
+   * beside it that cell is easily on the far side: the unit set off round the lot of them, past
+   * ground it could have acted from. What the order needs is any place in reach, by the shortest
+   * walk, which is what an approach asks (findPath's `ring`). Where the cheap look finds none (too
+   * far off, a treeline, a ring of bodies) it is the plain walk as before, with the detour and the
+   * shared route that one can have.
+   */
+  private walkWithin(u: SimUnit, x: number, y: number, reach: number, ext = { hx: 0, hy: 0 }, maxExpansions?: number, mayEscalate = maxExpansions === undefined): boolean {
+    return this.walkInReach(u, x, y, reach, ext) || this.pathTo(u, x, y, maxExpansions, false, undefined, mayEscalate);
+  }
+
+  /** The first half of walkWithin alone: false when the cheap look finds no place in reach. */
+  private walkInReach(u: SimUnit, x: number, y: number, reach: number, ext = { hx: 0, hy: 0 }): boolean {
+    if (u.flying || u.footprint <= 0 || Math.hypot(x - u.x, y - u.y) > WITHIN_NEAR) return false;
+    const box: { hx: number; hy: number; reach?: number } | undefined = this.reachBox(u, reach, ext);
+    // A square inside a circle leaves out the far side of each axis. At a caster's 600 nobody can tell;
+    // at an item's 150 the one free place is easily out there.
+    if (box && reach <= SHORT_REACH && ext.hx <= 0 && ext.hy <= 0) box.reach = reach;
+    return !!box && this.pathTo(u, x, y, COMBAT_EXPANSIONS, false, box, false, true);
+  }
+
+  /** The box an approach is made to so that whatever counts as standing against it (approachRing's 0:
+   *  within half a cell) is within `reach`, at its corners too. Undefined where the reach is too short
+   *  for one. */
+  private reachBox(u: SimUnit, reach: number, ext: { hx: number; hy: number } = { hx: 0, hy: 0 }): { hx: number; hy: number } | undefined {
+    const e = (reach - (u.footprint || 1) * PATHING_CELL * 0.5 - PATHING_CELL * 0.5) / Math.SQRT2;
+    return e > 0 ? { hx: ext.hx + e, hy: ext.hy + e } : undefined;
+  }
+
   /** Is the long way round still being searched for this unit, or its ask in the queue (escalate)? Where
    *  it stands now is then no verdict on how near it can get. */
   private awaitingDetour(u: SimUnit): boolean {
@@ -42183,9 +42311,18 @@ export class SimWorld {
     u: SimUnit,
     tx: number,
     ty: number,
-    approach: { hx: number; hy: number } | undefined,
+    approach: { hx: number; hy: number; reach?: number } | undefined,
   ): RingMeasure | undefined {
     if (!approach) return undefined;
+    // A short reach is measured as the circle it is (reachBox). No data beside it, so this one runs in
+    // pathfind.ts and not in the kernel: an errand's single search, capped at COMBAT_EXPANSIONS.
+    const reach = approach.reach;
+    if (reach !== undefined) {
+      return (cx, cy) => {
+        const [wx, wy] = this.grid.footprintCenter(cx, cy, u.footprint);
+        return Math.max(0, Math.ceil((Math.hypot(wx - tx, wy - ty) - reach) / PATHING_CELL));
+      };
+    }
     const half = (u.footprint || 1) * PATHING_CELL * 0.5;
     const ring: RingMeasure = (cx, cy) => {
       const [wx, wy] = this.grid.footprintCenter(cx, cy, u.footprint);

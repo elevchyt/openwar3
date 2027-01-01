@@ -214,12 +214,20 @@ const HEADER = {
   check("…and the world ends exactly where the recording did", diffDumps(finalA, stateDump(same.b.w)).length === 0);
   check("…having used every input", same.player.done);
 
-  // The checks must be able to FAIL: the same file with one accepted order taken out.
-  const cut = structuredClone(replay);
-  const at = cut.events.findIndex((e, i) => i > cut.events.length / 4 && e.k === "cmd" && !e.no && e.cmd.order.kind !== "stop");
-  cut.events.splice(at, 1);
-  const parted = await play(cut);
-  check("with one order removed the checks fail", parted.player.divergedAt !== null, "the playback still matched every check");
+  // The checks must be able to FAIL: the same file with one accepted order taken out. Some orders
+  // change nothing (the unit would have picked that target by itself, or was told again a moment
+  // later: about one in six here), so five are tried, one at a time, and most must be missed.
+  const real = replay.events.map((e, i) => i).filter((i) => {
+    const e = replay.events[i];
+    return i > replay.events.length / 4 && e.k === "cmd" && !e.no && e.cmd.order.kind !== "stop";
+  });
+  let parted = 0;
+  for (let n = 0; n < 5; n++) {
+    const cut = structuredClone(replay);
+    cut.events.splice(real[Math.floor((n * real.length) / 5)], 1);
+    if ((await play(cut)).player.divergedAt !== null) parted++;
+  }
+  check("with one order removed the checks fail", parted >= 3, `only ${parted} of 5 cuts were noticed`);
   // …and a different seed is a different match.
   const reseeded = structuredClone(replay);
   reseeded.header.config.seed = 8;

@@ -58,6 +58,22 @@ them ([REFERENCES.md](REFERENCES.md), pathing).
 A group told to follow a friend used to be fanned into slots round it. The game has no such thing, and
 a player's order no longer asks for it; the custom-map computers still pass offsets of their own.
 
+## The way there
+
+An order at a unit takes the SHORTEST walk to any place it can be carried out from, never the walk to one
+chosen place. Two things used to send a hero round the far side of a target 200 units away:
+
+- **Melee** (`assignAttackSlot`) knew only a dozen fixed compass points at one exact distance. They share a
+  ring out evenly and are still tried first, but beside a tree or an ally every near one can clip something.
+  When none lies about straight ahead, every cell in reach is looked at, and failing that the router is asked.
+  "Can I walk straight there" is asked with the whole body (`lineClear`), not its middle.
+- **Everything else** (casting, shooting, following, giving, using, dropping or picking up an item, selling)
+  walked AT the target, which ends on the free cell nearest its MIDDLE. Use `walkWithin(u, x, y, reach)`,
+  never a bare `pathTo`, for anything done from a distance; Repair has `workBox`.
+
+[`tools/tests/sim-approach-straight-test.cjs`](../tools/tests/sim-approach-straight-test.cjs) compares the
+walks with the cheapest there are, in random clutter.
+
 ## Open
 
 - How long a body really holds a walker, and whether it differs by unit. A trigger map in the real
