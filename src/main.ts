@@ -16,6 +16,8 @@ import "./ui/touchControls";
 import "./ui/generalKeyInput";
 // …and before any button exists: a press is the left button's (`ow3-alt-press`).
 import "./ui/primaryPress";
+// …and no picture, link or text can be dragged off the page.
+import "./ui/noDrag";
 import "./net/wordLists"; // what a multiplayer name and a chat line may say
 import { AssetResolver } from "./assets/resolver";
 import { decodeBlp } from "./assets/blp";

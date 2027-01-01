@@ -10,6 +10,7 @@
 import "@openwar3/ui/fonts.css";
 import "@openwar3/ui/ui.css";
 import "./style.css";
+import "../../../src/ui/noDrag";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar, type ProgressBar } from "@openwar3/ui/dom";
 import {
   createCheck, createField, createFieldButton, createList, createSelect, createSlider,
