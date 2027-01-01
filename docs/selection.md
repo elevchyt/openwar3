@@ -234,6 +234,11 @@ A spell or item uses its own refusal (`castRefusal`, `itemUseError`). Repair, Ga
 shop's purchaser pick were not measured and tint over anything hovered; Attack Ground, Unload and
 the Minimap Signal name only a point and are assumed to stay teal.
 
+What Gather may be AIMED at was measured (1.30.4, 2027-01-01): only a resource that worker works. Ground,
+a unit, a building, the minimap and another race's mine are each refused with the worker's own line
+("Must target a tree.", "Must haunt gold mine first."), and the command stays armed. The table is
+`SimWorld.gatherRefusal` and `tools/tests/sim-gather-target-test.cjs`.
+
 The hover HAND (no order armed) reads the same three allegiances. Its tint keeps the art's own
 channels and zeroes the rest: `(127,140,212)` reads `(x,0,0)` on an enemy, `(0,y,0)` on a friend
 and `(x,y,0)` on a neutral. Everything tinted PULSES, teal never does: a triangle over 500 ms in

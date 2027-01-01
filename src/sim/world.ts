@@ -17611,6 +17611,37 @@ export class SimWorld {
     return this.issueHarvest(id, "gold", mineId);
   }
 
+  /**
+   * Why an armed GATHER may not be aimed at this, or null when it may: the [Errors] key of
+   * `Units\CommandStrings.txt`. Gather takes a resource THIS worker works and nothing else: ground, a
+   * unit, a building, and a node that is another race's are each refused with a line of their own, and
+   * the command stays armed. Read off the 1.30.4 client, 2027-01-01, every worker against each target
+   * (an enemy's mine: the Haunted one alone; the Wisp's line there is taken from the Acolyte's).
+   *
+   * A wrap its owner has not seen is a bare mine here, or the line itself would be the scout
+   * (docs/multiplayer.md "What a refusal gives away"); the walk over finds out.
+   */
+  gatherRefusal(id: number, node: { res: "gold" | "lumber"; nodeId: number } | null): string | null {
+    const u = this.units.get(id);
+    const w = u?.worker;
+    if (!u || !w || (!w.gold && !w.lumber)) return "Targgetresources"; // "Must target resources."
+    const wrong = !w.gold ? "Targettree" // "Must target a tree."
+      : w.minesInRing ? "Targetblightedmine" // "Must target a Haunted Gold Mine."
+      : w.deliversInPlace ? "Targetwispresources" // "Must target a tree or an Entangled Gold Mine."
+      : w.lumber ? "Targgetresources" : "Targgetmine";
+    if (!node) return wrong;
+    if (node.res === "lumber") return w.lumber && this.trees.has(node.nodeId) ? null : wrong;
+    const mine = this.mines.get(node.nodeId);
+    if (!mine || !w.gold) return wrong;
+    const host = mine.entangledBy > 0 && this.mineWrapKnown(mine, u.owner) ? this.units.get(mine.entangledBy) : undefined;
+    if (!host) return w.minesInRing ? "Blightminefirst" : w.deliversInPlace ? "Entangleminefirst" : null;
+    const hold = host.garrisonCap > 0; // roots to climb into, against a ring to kneel in (issueGoldWork)
+    if (hold ? !w.deliversInPlace : !w.minesInRing) return hold ? "Notentangledmine" : "Notblightedmine";
+    if (!this.allied(u, host)) return "Nototherplayersmine"; // "Unable to use a mine controlled by another player."
+    // "That gold mine can't support any more Wisps." A full RING is not refused: an Acolyte waits at it.
+    return hold && host.garrison.length >= host.garrisonCap ? "Entangledminefull" : null;
+  }
+
   /** Order a worker to harvest a mine or tree. False if it can't. `ax/ay` is an
    *  optional distinct approach point (a group ordered together fans around the
    *  node's rim rather than piling on its centre); only the FIRST walk-up uses

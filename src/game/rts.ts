@@ -9052,6 +9052,8 @@ export class RtsController {
       this.orderMode = null;
       return true;
     }
+    // GATHER is aimed at a resource the worker works, and refuses anything else as a cast does.
+    if (mode === "harvest") return this.harvestAt(cssX, cssY, queued);
     // An aimed ATTACK at a THING refuses like a cast, and for the same reason: a tower cannot
     // walk to what you point it at, so a target outside its weapon range is an order it can
     // never carry out. WC3 answers with [Errors] `Notinrange` — "Target is outside range." —
@@ -9157,10 +9159,6 @@ export class RtsController {
     }
     if (mode === "repair") {
       this.repairAt(this.pickAt(cssX, cssY, this.aimPrefers()), queued);
-      return true;
-    }
-    if (mode === "harvest") {
-      this.harvestAt(cssX, cssY, queued);
       return true;
     }
     if (mode === "move") {
@@ -9283,6 +9281,7 @@ export class RtsController {
     // the WORLD, never at the minimap — swallow the click and leave it armed (right-click,
     // above, is how you back out of one). A tree or a mine on the minimap is a pixel, not a
     // node, and there is no picking either of them out of it.
+    if (mode === "harvest") this.refuseOrder(this.sim.gatherRefusal(this.primary ?? 0, null) ?? "Targgetresources"); // the original says so here too
     if (mode === "cast" || mode === "item" || mode === "repair" || mode === "harvest" || mode === "selectuser" || mode === "load") return "ignored";
     if (mode === "unload") {
       // Unload All is a point order and the minimap names a point as well as the ground does:
@@ -13214,21 +13213,31 @@ export class RtsController {
    * The armed GATHER cursor's click (the harvest row's `Art` face — see isHarvestCode).
    *
    * The same two nodes a right-click would find, and NOTHING else: a Gather aimed at an enemy
-   * is not an attack and a Gather aimed at bare ground is not a move. Clicking a mine's
+   * is not an attack and a Gather aimed at bare ground is not a move. Either is refused with the
+   * worker's own line and stays armed (SimWorld.gatherRefusal), asked of the ACTIVE unit: an
+   * Acolyte leading a Peasant is told "Must haunt gold mine first." at a mine the Peasant could
+   * work, and neither goes (1.30.4). Answers whether the command was spent. Clicking a mine's
    * BUILDING is clicking the mine, because the building covers the rock — that is the same
    * redirection `orderOnBuilding` makes for a right-click on a Haunted Gold Mine.
    */
-  private harvestAt(cssX: number, cssY: number, queued: boolean): void {
+  private harvestAt(cssX: number, cssY: number, queued: boolean): boolean {
     const prim = this.primary !== null ? this.sim.units.get(this.primary) ?? undefined : undefined;
     const picked = this.pickAt(cssX, cssY) ?? this.mineCoverAt(cssX, cssY);
     const target = picked !== null ? this.sim.units.get(picked) : undefined;
     let mine = target?.mineId ? this.sim.mines.get(target.mineId) ?? null : null;
     const hit = this.groundPoint(cssX, cssY);
     if (!mine && hit) mine = this.mineAt(hit[0], hit[1], 320); // …and you cannot mine what you have never seen
-    if (mine && this.sendToMine(mine, prim, queued)) { this.ack(false); return; }
     const treeHit = this.treePickPoint() ?? hit; // raised plane → clicking up the tree still hits
     const tree = treeHit ? this.sim.nearestTree(treeHit[0], treeHit[1], 140) : null;
-    if (tree && this.sendToTrees(tree, queued)) this.ack(false);
+    const id = prim?.id ?? 0;
+    const noMine = this.sim.gatherRefusal(id, mine && { res: "gold", nodeId: mine.id });
+    // A trunk beside a rock this worker cannot use is still a trunk.
+    const noTree = tree ? this.sim.gatherRefusal(id, { res: "lumber", nodeId: tree.id }) : noMine;
+    if (noMine !== null && noTree !== null) return this.refuseOrder(noMine);
+    this.orderMode = null;
+    if (noMine === null && mine && this.sendToMine(mine, prim, queued)) this.ack(false);
+    else if (noTree === null && tree && this.sendToTrees(tree, queued)) this.ack(false);
+    return true;
   }
 
   /** An armed Attack clicked on a tree: order every orderee that may strike one at it (see
