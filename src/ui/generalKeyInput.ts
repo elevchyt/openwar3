@@ -73,8 +73,8 @@ export function meant(b: GeneralBindings, held: readonly Mod[], code: string, ma
   const keys = GENERAL_BINDS.filter((x) => x.kind !== "mod" && may(x));
   const stockMods = (x: GeneralBind): Mod[] => (x.kind === "pan" ? [] : parseChord(x.stock).mods);
   const over = (x: GeneralBind): Mod[] | null => {
-    if (!x.over) return null;
-    return x.over === "reverse" ? (held.every((m) => m === "Shift") ? [...held] : null) : meaning(b, x.over, held);
+    if (!x.over && !x.shifted) return null;
+    return !x.over || x.over === "reverse" ? (held.every((m) => m === "Shift") ? [...held] : null) : meaning(b, x.over, held);
   };
   // The keys the player chose come first: with Q for group 1 and Alt to assign, Alt+Q assigns,
   // whatever the game has on Alt+Q.
@@ -83,7 +83,7 @@ export function meant(b: GeneralBindings, held: readonly Mod[], code: string, ma
     for (const x of some) if (b.get(x.id) === chord) return { bind: x, mods: stockMods(x) };
     for (const x of some) if (b.get(x.id) === code) { const mods = over(x); if (mods) return { bind: x, mods }; }
   }
-  for (const x of keys) if (x.stock === chord || (x.over && x.stock === code)) return { bind: null, mods: [] };
+  for (const x of keys) if (x.stock === chord || ((x.over || x.shifted) && x.stock === code)) return { bind: null, mods: [] };
   return null;
 }
 

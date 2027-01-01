@@ -29,6 +29,8 @@ export interface GeneralBind {
   context?: ModContext;
   /** `key`: the modifiers held over it that change what it does, rather than being another key. */
   over?: ModContext | "reverse";
+  /** `key`: answers with Shift down too, which goes on meaning what it does (the scroll keys). */
+  shifted?: boolean;
   /** `key`: answers over an open panel too (a panel's key closes it). */
   panel?: boolean;
 }
@@ -57,8 +59,9 @@ export const GENERAL_BINDS: readonly GeneralBind[] = [
   mod("assign", "Ctrl", "groups", "Assign a control group"),
   mod("append", "Shift", "groups", "Add to a control group"),
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => key(`group${n}`, `Digit${n}`, `Control group ${n}`, { over: "groups" })),
-  key("up", "ArrowUp", "Scroll up"), key("down", "ArrowDown", "Scroll down"),
-  key("left", "ArrowLeft", "Scroll left"), key("right", "ArrowRight", "Scroll right"),
+  // A camera is moved in the middle of queueing orders, so a scroll key is one whatever Shift does.
+  key("up", "ArrowUp", "Scroll up", { shifted: true }), key("down", "ArrowDown", "Scroll down", { shifted: true }),
+  key("left", "ArrowLeft", "Scroll left", { shifted: true }), key("right", "ArrowRight", "Scroll right", { shifted: true }),
   { id: "pan", stock: "Mouse1", label: "Scroll with the mouse", kind: "pan" },
   key("zoomIn", "PageUp", "Zoom in"), key("zoomOut", "PageDown", "Zoom out"),
   key("turnLeft", "Insert", "Rotate the camera left"), key("turnRight", "Delete", "Rotate the camera right"),

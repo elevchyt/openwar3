@@ -1,6 +1,6 @@
 import { VisionMap, FogState, fogStateOf, SightStamps, sightNow } from "../sim/vision";
 import type { AllianceTable } from "../sim/alliances";
-import type { SimUnit } from "../sim/world";
+import { DYING_REVEAL_RADIUS, type SimUnit } from "../sim/world";
 import type { HeightSampler } from "./heightmap";
 import type { FogArea, FogModifier } from "./fog";
 import { visibilityFor } from "./snapshot";
@@ -396,7 +396,12 @@ export class Viewpoint {
       // script can make it share its sight (SimUnit.neutralSlot, `slotLendsSight`).
       if (u.neutralPassive && !(this.player >= 0 && u.visionSharedWith?.includes(this.player)) && !this.slotLendsSight(u)) continue;
       if (!this.revealsFor(u)) continue;
-      const r = sightNow(u, day);
+      // A DEVOURED unit still sees for its owner ("it will take damage while providing vision to the
+      // owner", `[Bdvv]` Buffubertip), but not to the horizon: no file gives a radius, and its full
+      // 1400 lit the Kodo's whole army as it walked. Capped as a dying unit's sight is, at MiscData's
+      // `DyingRevealRadius` (500). The cap is ours, at the developer's request.
+      const sight = sightNow(u, day);
+      const r = u.devouredBy ? Math.min(sight, DYING_REVEAL_RADIUS()) : sight;
       // The unit id opts this sight into the shared footprint cache: a unit that has not
       // changed vision cell since it was last cast — for THIS viewpoint or any other — replays
       // its cells instead of re-casting a few thousand ray steps (sim/vision.ts SightStamps).

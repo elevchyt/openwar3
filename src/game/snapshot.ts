@@ -1,6 +1,6 @@
 import { ArmorType, type AttackType } from "../data/enums";
 import type { AbilityWrite } from "../data/abilities";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type RallyLeg, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type RallyLeg, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type ItemReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -729,6 +729,19 @@ export interface WireDeath {
   collapse?: boolean;
 }
 
+/** The fog lent to one recipient (WorldSnapshot.reveals). */
+export interface WireReveals {
+  attack: AttackReveal[];
+  death: DeathReveal[];
+  item: ItemReveal[];
+}
+
+/** An item reveal as it is sent. The host's clock ends it, so its `timeLeft` says nothing here, and the
+ *  Infinity of one that waits on a buff is not a number JSON can carry. */
+export function wireItemReveal(r: ItemReveal): ItemReveal {
+  return { ...r, timeLeft: 0 };
+}
+
 export interface WorldSnapshot {
   /** Who this was built for. Carried in the payload rather than inferred from the connection,
    *  so a mis-routed snapshot is a thing a client can NOTICE rather than silently render. */
@@ -854,8 +867,9 @@ export interface WorldSnapshot {
   /** The fog this recipient's side is being lent right now by the host's combat — an enemy
    *  that struck us from the dark (`AttackReveal`, for the side that was HIT) and our own dead
    *  still seeing as they fall (`DeathReveal`, for the dead unit's own side and whoever shares
-   *  its vision). State, filled by `MatchLink` on every send; absent means none. */
-  reveals?: { attack: AttackReveal[]; death: DeathReveal[] };
+   *  its vision) — and by its spells and items (`ItemReveal`: Reveal, Far Sight, a flare). State,
+   *  filled by `MatchLink` on every send; absent means none. */
+  reveals?: WireReveals;
   /** The spell fields and teleport channels running where this recipient has eyes
    *  (SimWorld.setClientLiveViews). State, on every send; absent means none. */
   live?: { fields: SpellFieldView[]; teleports: TeleportView[] };

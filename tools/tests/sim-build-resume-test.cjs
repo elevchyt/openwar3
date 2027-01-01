@@ -121,7 +121,7 @@ console.log("RESUME — a lone worker sent from across the map builds it");
   check("…holding the job the whole way — the walk's end did not stop() it off the site", r.kept);
   check("…and the site no longer reads as halted", b.building.stalled === false);
   const gap = gapOf(w, b);
-  check("…from against the wall", gap < 96, `gap ${gap.toFixed(0)}`);
+  check("…from against the wall, by Repair's own 50", gap <= 50, `gap ${gap.toFixed(0)}`);
   check("…standing still, on no order", !w.moving && w.order === "idle");
 }
 
@@ -156,7 +156,43 @@ console.log("\nRESUME — a walk that ends SHORT is taken up again");
   check("…which is not at the site", gapOf(w, b) >= 96, `gap ${gapOf(w, b).toFixed(0)}`);
   const r = walkIn(world, w, b);
   check("…and it walks the rest of the way in by itself", r.built && r.kept);
-  check("…to the wall", gapOf(w, b) < 96, `gap ${gapOf(w, b).toFixed(0)}`);
+  check("…to the wall", gapOf(w, b) <= 50, `gap ${gapOf(w, b).toFixed(0)}`);
+}
+
+console.log("\nRESUME — one who stopped a body short steps up to the wall, and a second row still counts");
+{
+  const world = makeWorld();
+  const b = addSite(world);
+  const w = addPeasant(world, 1, SITE[0] - SITE_R - 16 - 80, SITE[1]); // 80 from the wall
+  world.assignBuilder(w.id, b.id);
+  const r = walkIn(world, w, b, 5);
+  check("from 80 away he comes up first", r.built && gapOf(w, b) <= 50, `gap ${gapOf(w, b).toFixed(0)}`);
+
+  // The wall taken all round by bodies that hold their ground: no nearer is to be had, and he builds.
+  const full = makeWorld();
+  const site = addSite(full);
+  let id = 10;
+  for (let k = -SITE_R - 16; k <= SITE_R + 16; k += 32) for (const [x, y] of [[k, -SITE_R - 16], [k, SITE_R + 16], [-SITE_R - 16, k], [SITE_R + 16, k]]) {
+    const p = addPeasant(full, id++, SITE[0] + x, SITE[1] + y);
+    full.issueHold(p.id);
+  }
+  for (let t = 0; t < 1; t += DT) full.tick(DT);
+  const late = addPeasant(full, 1, SITE[0] - SITE_R - 400, SITE[1]);
+  full.assignBuilder(late.id, site.id);
+  const left = site.building.constructionLeft;
+  for (let t = 0; t < 20; t += DT) full.tick(DT);
+  check("behind a wall of bodies he still builds", site.building.constructionLeft < left - 8, `${(left - site.building.constructionLeft).toFixed(1)} s done, gap ${gapOf(late, site).toFixed(0)}`);
+}
+
+console.log("\nRESUME — a building that is finished has no job left");
+{
+  const world = makeWorld();
+  const b = addSite(world);
+  b.building.constructionLeft = 0;
+  const w = addPeasant(world, 1, SITE[0] - 600, SITE[1]);
+  check("the order is refused", !world.issueOrder(w.id, { kind: "buildresume", buildingId: b.id }));
+  world.assignBuilder(w.id, b.id);
+  check("…and nobody takes it on by another door", w.constructing === 0 && !b.building.builderIds.length, `constructing ${w.constructing}`);
 }
 
 console.log("\nSTOP — the player's Stop still takes it off the site");

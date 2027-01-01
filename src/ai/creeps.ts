@@ -27,7 +27,7 @@ const CREEP_ANSWERS: Record<string, readonly [blow: number, opening: number]> = 
   Acyc: [0.16, 1], // Cyclone, of a body as whole as it wants
   AUcs: [0.14, 0.6], // Carrion Swarm, Crushing Wave
   AHtb: [0.14, 0], // Frost Bolt
-  ACtb: [0.12, 0], // Hurl Boulder
+  ACtb: [0.12, 0.6], // Hurl Boulder, which opens with it: CREEP_OPENERS
   AOsh: [0.12, 0.5], // Shockwave
   AOcl: [0.1, 0.33], // Chain Lightning
   AEer: [0.1, 0], // Entangling Roots
@@ -36,6 +36,16 @@ const CREEP_ANSWERS: Record<string, readonly [blow: number, opening: number]> = 
   AUdc: [0.05, 0], // Death Coil
   Alsh: [0.3, 0.33], // Lightning Shield, where one stands touching two others and none of the camp
 };
+
+/**
+ * …and the chance per blow until the caster has thrown its FIRST of the fight. "The Big Rock Golem
+ * usually stuns you immediately when you startle him in the original" is the developer's observation, and
+ * these two numbers (this one and the opening above) are set to it: nine times in ten the boulder is out by
+ * the second blow. The lab's small maps did not show it (no boulder before a blow in 13), but its arenas
+ * all woke together and shared one cast clock, which hides an opener; in its camps three boulders of 82 did
+ * come before the fight's first swing. After the first, the measured chance.
+ */
+const CREEP_OPENERS: Record<string, number> = { ACtb: 0.6 };
 
 /**
  * Seconds between any two of those casts by the map's creeps, ALL of them together: they share one clock,
@@ -204,6 +214,9 @@ export class CreepCaster {
     this.caster = new AiCaster(this.view);
   }
 
+  /** Casters that have thrown their opener in the fight they are in (CREEP_OPENERS). */
+  private opened = new Set<number>();
+
   tick(dt: number): void {
     this.view.lock = Math.max(0, this.view.lock - dt);
     this.answerProvoked();
@@ -218,6 +231,10 @@ export class CreepCaster {
         this.view.rep = u;
         break;
       }
+    }
+    for (const id of this.opened) {
+      const u = this.view.world.units.get(id);
+      if (!u || u.hp <= 0 || !this.view.world.creepInFight(u)) this.opened.delete(id);
     }
     if (!this.view.rep) return;
     this.caster.pass();
@@ -237,12 +254,14 @@ export class CreepCaster {
         if (!u.isCreep || u.hp <= 0 || u.asleep || !u.abilities.some((a) => CREEP_ANSWERS[a.code])) continue;
         if (!world.creepOfCamp(u, struck)) continue;
         for (const ab of u.abilities) {
-          const chance = CREEP_ANSWERS[ab.code]?.[blow ? 0 : 1];
+          const opener = blow && !this.opened.has(u.id) ? CREEP_OPENERS[ab.code] : undefined;
+          const chance = opener ?? CREEP_ANSWERS[ab.code]?.[blow ? 0 : 1];
           if (!chance || ab.level < 1 || ab.cooldownLeft > 0 || world.creepDice() >= chance) continue;
           this.view.rep = struck;
           this.view.answering = true;
           const cast = this.caster.answer(u, ab.code, foe);
           this.view.answering = false;
+          if (cast && CREEP_OPENERS[ab.code]) this.opened.add(u.id);
           if (cast) return; // …and the lock is on (CreepView.order)
         }
       }

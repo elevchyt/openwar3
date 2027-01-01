@@ -42,6 +42,14 @@ check("Tab still goes back under Shift", says(b, ["Shift"], "Tab"), ["tab", "Shi
 check("the drag-scroll on a side button, or a key", [b.set("pan", "Mouse3").ok, b.set("up", "Mouse4").ok, b.set("pan", "KeyV").ok, says(b, [], "KeyV")], [true, false, true, ["pan"]]);
 check("a key held to talk is refused", b.set("alert", "Slash").ok, false);
 
+{
+  // Shift queues an order and the camera goes on moving under it, on the player's own keys as on the arrows.
+  const c = new GeneralBindings();
+  check("Shift + an arrow scrolls, and stays Shift", says(c, ["Shift"], "ArrowUp"), ["up", "Shift"]);
+  c.set("up", "KeyV");
+  check("…and so does Shift + the key it was given", says(c, ["Shift"], "KeyV"), ["up", "Shift"]);
+  check("…whose arrow is dead with Shift as without", [meant(c, ["Shift"], "ArrowUp").bind, meant(c, [], "ArrowUp").bind], [null, null]);
+}
 check("the store holds what changed and reads back", new GeneralBindings(JSON.parse(JSON.stringify(b))).same(b), true);
 check("…and two actions on one key is no store at all", new GeneralBindings({ quests: "KeyG", menu: "KeyG" }).changed, false);
 check("every action has a key of its own, whatever was swapped", new Set(GENERAL_BINDS.map((x) => `${x.context ?? ""}|${b.get(x.id)}`)).size, GENERAL_BINDS.length);

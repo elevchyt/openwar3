@@ -131,6 +131,8 @@ the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps
   Entangling Roots, Frost Nova, Chain Lightning and a dozen more go out within 0.13 s of a blow landing on the
   caster or its mate, at whoever landed it, with a chance per blow. Cyclone, Life Drain, Purge, the waves,
   Sleep and Chain Lightning also open a fight, as the first enemy comes up.
+  (A golem's first Hurl Boulder is set to the developer's observation instead, `CREEP_OPENERS`: its 45 arenas
+  woke together on the one clock below, which hides an opener.)
 - **All of Neutral Hostile shares one cast clock.** Those casts come a second apart, whichever arena they
   are in (18 of 1,285 closer than 0.75 s, where chance would have put about 490), so MANY ARENAS MAKE EVERY CREEP CAST LESS: with 45 a Purge answered one blow
   in 34, with 8 one in three. Time a spell on a map of eight arenas (`--arenas 8`) or fewer. This page first read

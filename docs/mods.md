@@ -48,7 +48,9 @@ Most mods are made for Reforged, whose names are not 1.30.4's. A lookup tries th
   path for ("X.blp => Textures/X.blp", `placeByReadme`).
 
 A mod's textures may also stop their mipmaps early, which WebGL 1 draws as BLACK. `src/render/ddsMipmaps.ts`
-and `src/render/blpMipmaps.ts` make the levels a file lacks. When a texture mod is tested, check that the app
+and `src/render/blpMipmaps.ts` make the levels a file lacks. Or a file HAS them and its header does not say so
+(every texture of "Kenshin Lab"): drawn off the full-size one alone the whole mod shimmered, which reads as
+"antialiasing is off" (`readDds`). When a texture mod is tested, check that the app
 is really reading it (`openwar3.vfs.rawBytes(path).length`): at normal zoom a remaster looks much like the game.
 
 A DXT1 picture may have holes in it, and the library uploads every one as solid: the edge of a grass tile

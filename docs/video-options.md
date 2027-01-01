@@ -140,7 +140,8 @@ It is a context ATTRIBUTE, fixed when the context is made, so `loadMap` makes th
 itself, with `antialiasing()`, before the viewer asks for one (a canvas hands back the context it
 already has and ignores the second call's attributes). Every match gets a fresh canvas
 (main.ts `freshMapCanvas`), which is why a change lands on the NEXT match and needs no relaunch;
-the menus' own 3D backdrop is not under it. The lowest-settings preset clears it
+the menus' own 3D backdrop is not under it. It smooths the OUTLINE of a model and nothing
+painted on it: a texture that shimmers has no smaller levels (docs/mods.md). The lowest-settings preset clears it
 (`LOWEST_VIDEO`): on integrated graphics the multisampled buffer is a large share of
 the frame, its resolve and its bandwidth coming out of the same system RAM the CPU reads from.
 

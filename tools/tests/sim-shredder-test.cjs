@@ -6,8 +6,8 @@
 //     beside. The way there ran through a gap the player's own idle units were standing in. The
 //     search counts a standing body as a wall, so the route ended at the gap, and a lumberjack at
 //     the end of its route was taken for one that had arrived.
-//  2. It left the trees for every raid on the base and never went back. `ngir` is Mechanical, not
-//     Peon, so it ran a soldier's scan for enemies whenever it stood idle.
+//  2. Bought beside a creep fight, it stood idle through it. `ngir` is Mechanical, not Peon, so it
+//     scans for enemies as a soldier does whenever it is idle; on a harvest trip it stays on the trees.
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
@@ -106,8 +106,11 @@ function raid(make, order = () => {}) {
   for (let t = 0; t < 3; t += 0.05) { world.tick(0.05); fought ||= u.targetId === 2; }
   return { fought, world, u, foe };
 }
-check("an idle Shredder leaves them be", !raid(shredder).fought);
-check("…even one being hit", !raid(shredder, (w, u, foe) => w.issueAttack(foe.id, u.id, false, true)).fought);
+check("an idle Shredder goes for them", raid(shredder).fought);
+{
+  const { fought, u } = raid(shredder, (w, u, foe) => { w.issueHarvest(u.id, "lumber", w.addTree(1700, 2000, 1e6, 64).id); w.issueAttack(foe.id, u.id, false, true); });
+  check("…and one cutting wood stays at it, even being hit", !fought && u.order === "harvest", u.order);
+}
 check("…and fights the one it is told to", raid(shredder, (w, u, foe) => w.issueAttack(u.id, foe.id, false, true)).fought);
 check("…and what it meets on an attack-move", raid(shredder, (w, u) => w.issueAttackMove(u.id, 3000, 2000)).fought);
 check("an idle Ghoul still joins in", raid(ghoul).fought);

@@ -13,7 +13,7 @@ import DdsTexture from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/texture";
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
 import { DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
 import { completeBlpMipmaps } from "./blpMipmaps";
-import { completeMipmaps } from "./ddsMipmaps";
+import { completeMipmaps, readDds } from "./ddsMipmaps";
 
 interface S3tc { COMPRESSED_RGB_S3TC_DXT1_EXT: number; COMPRESSED_RGBA_S3TC_DXT1_EXT: number; COMPRESSED_RGBA_S3TC_DXT3_EXT: number; COMPRESSED_RGBA_S3TC_DXT5_EXT: number }
 
@@ -35,12 +35,8 @@ function seeThroughDxt1({ webgl: { extensions } }: { webgl: { extensions: Record
 class CompleteDdsTexture extends DdsTexture {
   constructor(source: ConstructorParameters<typeof DdsTexture>[0], data: ConstructorParameters<typeof DdsTexture>[1]) {
     let image = source;
-    if (!(image instanceof DdsImage)) {
-      image = new DdsImage();
-      const bytes = source as unknown as Uint8Array | ArrayBuffer;
-      image.load(bytes instanceof Uint8Array ? bytes.slice() : bytes); // the parser reads the header off the START of the buffer behind the view
-    }
-    completeMipmaps(image);
+    if (image instanceof DdsImage) completeMipmaps(image);
+    else image = readDds(source as unknown as Uint8Array | ArrayBuffer);
     seeThroughDxt1(data.viewer as unknown as { webgl: { extensions: Record<string, S3tc | null> } });
     super(image, data);
   }

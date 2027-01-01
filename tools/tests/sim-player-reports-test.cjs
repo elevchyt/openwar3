@@ -172,6 +172,38 @@ console.log("Back to Work");
   run(t.world, 2);
   check("one whose time runs out on the way back goes to work from there", [t.p.typeId, t.p.militiaCall, t.p.order], ["hpea", 0, "harvest"]);
 }
+{
+  const t = town();
+  t.world.issueHarvest(1, "gold", t.mine.id);
+  run(t.world, 6);
+  t.world.callToArms(t.p, t.hall.id);
+  run(t.world, 30, () => t.p.typeId === "hmil");
+  t.world.issueOrder(1, { kind: "stop" });
+  t.p.altFormLeft = 0.5;
+  run(t.world, 2);
+  check("…and one nobody sent back, standing about when it runs out, does too", [t.p.typeId, t.p.order], ["hpea", "harvest"]);
+}
+{
+  // Five sent back to their trees from the far side of a long wood, with a grove right beside them. Each
+  // asks for the long way round, which is searched for one unit at a time, and those at the back of that
+  // queue spent both their tries waiting and settled for the grove a second later (a player's video).
+  const S = 400, mid = S / 2;
+  const grid = new PathingGrid({ width: S, height: S, flags: new Uint8Array(S * S) }, [0, 0]);
+  const world = new SimWorld(grid, 1);
+  for (let y = 10; y < S - 10; y++) for (let x = mid; x < mid + 4; x++) grid.block(x, y);
+  const tree = (x, y) => { grid.block(x, y); return world.addTree(x * 32, y * 32, 500); };
+  const home = [], men = [];
+  for (let i = 0; i < 5; i++) home.push(tree(mid - 40, mid - 10 + i * 4));
+  for (let i = 0; i < 8; i++) tree(mid + 14, mid - 8 + i * 2);
+  for (let i = 0; i < 5; i++) men.push(world.add(unit({
+    id: 20 + i, typeId: "hpea", x: (mid + 8) * 32 + i * 48 - 90, y: mid * 32 + i * 40 - 80, hp: 220, maxHp: 220, speed: 190, weapons: [], oldWeapons: [], isPeon: true,
+    worker: { gold: true, lumber: true, lumberCapacity: 10, baseLumberCapacity: 10, lumberPerChop: 1, chopPeriod: 1, damagesTree: true, carryGold: 0, carryLumber: 0 },
+  }), null));
+  run(world, 1);
+  men.forEach((m, i) => { m.militiaJob = { kind: "tree", nodeId: home[i].id, x: home[i].x, y: home[i].y }; world.resumeMilitiaJob(m); });
+  run(world, 20);
+  check("five sent home round a wood at once all keep to their own trees", men.map((m) => [m.order, m.resId]), home.map((h) => ["harvest", h.id]));
+}
 
 // --- 2. a sleeping camp ----------------------------------------------------------------
 function night(asleep = true) {

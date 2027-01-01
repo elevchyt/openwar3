@@ -1573,6 +1573,8 @@ export class MapViewerScene {
     zOffset: 0,
   }));
   private keys = new Set<string>();
+  /** What each physical key that is down went into `keys` as. */
+  private keyDownAs = new Map<string, string>();
   private dragging = false;
   private panKey = false; // …or the KEY the player gave it (data/generalBinds.ts) is
   private midPanning = false; // middle-mouse (button 1) held → drag-pan the camera (WC3)
@@ -22092,7 +22094,10 @@ export class MapViewerScene {
           // whichever event the shared effect model happens to carry, and a Potion of Mana or of
           // Restoration drank to the wrong sound. Items only: a SPELL's code event is keyed into
           // a model at a moment of its own (Flame Strike's ignition), not at the cast.
-          if (def.isItem && this.sounds?.playAbilityCodeSound(c.code, at)) continue;
+          // Nor the Staff of Sanctuary: the table is asked in capitals, and its `ANsa` met another
+          // spell's row (`ANSA` = "SacrificeUnit"), so every press screamed like a Shade being made.
+          // Its own sound is its art's, MassTeleportTarget.mdx's `SNDXAHMT`.
+          if (def.isItem && c.code !== "ANsa" && this.sounds?.playAbilityCodeSound(c.code, at)) continue;
           // …THEN the sound the row NAMES. `Effectsound` is a label into
           // UI\SoundInfo\AbilitySounds.slk (`[AOwk] Effectsound=WindWalk` → that table's
           // `WindWalk` row → Abilities\Spells\Orc\WindWalk\WindWalk.wav), and it is the
@@ -24771,12 +24776,17 @@ export class MapViewerScene {
         if (this.userControl) this.jumpToSpacebarPoint();
         return;
       }
-      this.keys.add(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      if (e.code) this.keyDownAs.set(e.code, k);
+      this.keys.add(k);
     });
     this.on(window, "keyup", (e: KeyboardEvent) => {
       this.scriptKey(e, false);
       this.scriptArrow(e, false);
-      const k = e.key.toLowerCase();
+      // By what it was when it went DOWN: Shift turns a keypad "8" into an arrow, and let go of after
+      // the Shift it comes up as the "8", which left the arrow held and the camera running.
+      const k = this.keyDownAs.get(e.code) ?? e.key.toLowerCase();
+      this.keyDownAs.delete(e.code);
       this.keys.delete(k);
       // Letting go of SHIFT ends a shift-queued placement (issue #123 — the original game
       // does this). Holding shift is what keeps the building on the cursor across clicks, so

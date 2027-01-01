@@ -127,13 +127,15 @@ console.log("\na creep answers a blow: with a chance at each, at whoever landed 
 {
   // The original's log, blow by blow (tools/creep-lab, --blows): every Hurl Boulder within 0.13 s of a blow
   // on the caster or its mate, at the one who struck, one blow in twelve or so. Ours rolled by the second.
+  // The fight's FIRST is the developer's rule and comes at once (CREEP_OPENERS).
   const four = (w) => [footman(w, 1090, 1000), footman(w, 1000, 1090), footman(w, 910, 1000), footman(w, 1000, 910)];
   const all = fights(40, 60, "ngst", "ACtb", four);
   const first = all.map((c) => c[0]?.t ?? 60).sort((a, b) => a - b);
-  const median = first[20];
-  check(`the first Hurl Boulder comes at no set time (median ${median.toFixed(1)} s; about three blows a second at 8 %)`, median > 1.5 && median < 7, true);
-  check("…now and then almost at once", first[0] < 1.5, true);
-  check("…and now and then not for a good while", first[39] > 7, true);
+  check(`the first Hurl Boulder comes almost at once, CREEP_OPENERS (half of them by ${first[20].toFixed(1)} s)`, first[20] < 1, true);
+  check(`…nine fights in ten within two seconds (${first[35].toFixed(1)})`, first[35] < 2, true);
+  // …and the ones after it at no set time, a chance a blow once its 8 s are over.
+  const next = all.map((c) => c[1] ? c[1].t - c[0].t - 8 : 60).sort((a, b) => a - b);
+  check(`the next one at no set time (${next[4].toFixed(1)} to ${next[35].toFixed(1)} s after it is ready)`, next[4] < 2 && next[35] > 4, true);
   const n = all.reduce((s, c) => s + c.length, 0);
   check(`about five a minute, not the seven its 8 s cooldown allows (${(n / 40).toFixed(1)})`, n / 40 > 4 && n / 40 < 6.3, true);
   const on = [0, 0, 0, 0];
@@ -147,7 +149,7 @@ console.log("\na creep answers a blow: with a chance at each, at whoever landed 
   const hit = fights(20, 60, "ngst", "ACtb", (w) => { const f = idle(w); const attack = w.issueAttack.bind(w); w.issueAttack = (id, ...r) => id === f[1].id ? false : attack(id, ...r); return f; }).flat();
   check(`it goes on the one who strikes (${hit.length}), not the one who stands by`, hit.length > 20 && hit.every((c) => c.on === 0), true);
   const none = fights(10, 40, "ngst", "ACtb", (w) => { const f = [footman(w, 1090, 1000)]; f[0].paused = true; return f; }).flat();
-  check("with nobody striking, it throws nothing", none.length, 0);
+  check("with nobody striking, it throws its opener and nothing more", none.length > 2 && none.length <= 10, true);
 }
 
 console.log("\nPurge and Entangling Roots come as often as in the original");

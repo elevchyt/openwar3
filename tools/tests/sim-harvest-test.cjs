@@ -711,5 +711,38 @@ console.log("\na worker on the loop walks through everybody from its first trip 
   check("a ghost stopped on a body is put down beside it", off >= 31, `${off.toFixed(0)}`);
 }
 
+console.log("\na worker shut in works nothing from afar");
+for (const laden of [false, true]) {
+  // Walled in 900 from the mine and the hall. Out of tries, he was taken for one standing at his node,
+  // and was in the shaft (or had banked his load) the same instant.
+  const grid = new PathingGrid({ width: 160, height: 160, flags: new Uint8Array(160 * 160) }, [0, 0]);
+  const block = (x, y) => { for (let j = -4; j < 4; j++) for (let i = -4; i < 4; i++) grid.block(x / CELL + i, y / CELL + j); };
+  block(2560, 2560);
+  block(1600, 2560);
+  for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (Math.max(Math.abs(x), Math.abs(y)) === 4) grid.block(65 + x, 110 + y);
+  const world = new SimWorld(grid, 1);
+  const mine = world.addMine(2560, 2560, 12500, MINE_R);
+  const body = (o) => ({
+    owner: 0, team: 0, race: "human", facing: 0, hp: 1500, maxHp: 1500, mana: 0, maxMana: 0, speed: 0, turnRate: 0.6, radius: 128, flying: false, flyHeight: 0,
+    sightDay: 1400, sightNight: 800, armor: 0, armorType: "medium", weapons: [], oldWeapons: [], castPoint: 0, castBackswing: 0, targetedAs: "ground", moveType: "foot",
+    worker: null, depotGold: false, depotLumber: false, ...o,
+  });
+  world.add(body({ id: 100, typeId: "htow", x: 1600, y: 2560, targetedAs: "structure", depotGold: true, depotLumber: true }),
+    { constructionLeft: 0, buildTimeTotal: 1, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: 0, rallyY: 0, rallyKind: "none", rallyTargetId: 0, producesUnits: false });
+  const p = world.add(body({
+    id: 1, typeId: "hpea", x: 65 * CELL, y: 110 * CELL, speed: 190, radius: 16,
+    worker: { gold: true, lumber: true, lumberCapacity: 10, baseLumberCapacity: 10, lumberPerChop: 1, chopPeriod: 1, damagesTree: true, carryGold: laden ? 10 : 0, carryLumber: 0 },
+  }), null, { abilities: [], isPeon: true });
+  world.issueHarvest(1, "gold", mine.id);
+  const before = world.stashOf(0).gold;
+  let jump = 0, entered = false;
+  const run = (seconds) => { for (let t = 0; t < seconds; t += 0.05) { const [x, y] = [p.x, p.y]; world.tick(0.05); jump = Math.max(jump, Math.hypot(p.x - x, p.y - y)); entered ||= p.inMine; } };
+  run(30);
+  check(`${laden ? "laden" : "empty"}, he stays where he is`, !entered && world.stashOf(0).gold === before && jump < 32, `moved ${jump.toFixed(0)} at most in a step`);
+  for (let y = -4; y <= 4; y++) grid.unblock(61, 110 + y);
+  run(40);
+  check("…and goes to work when a way opens", world.stashOf(0).gold > before, `${world.stashOf(0).gold - before} banked`);
+}
+
 console.log(failed ? `\nharvest: ${failed} check(s) FAILED` : "\nharvest: all checks passed");
 process.exit(failed ? 1 : 0);

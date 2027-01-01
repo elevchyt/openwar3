@@ -1,11 +1,11 @@
 import type { ScoreTable } from "./scoreTable";
-import { addFx, emptyFx, snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
+import { addFx, emptyFx, snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WireReveals, type WorldSnapshot } from "./snapshot";
 import { decodeSnapshot, encodeSnapshot, type WireSnapshot } from "./snapshotWire";
 import { withDirectLinks } from "../net/directLink";
 import { divergence, describeDivergence, type Divergence } from "./divergence";
 import { commandMessage, isCommandMessage, type CommandMessage } from "../net/commandLink";
 import type { Command } from "./commands";
-import { emptyNotices, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
+import { emptyNotices, type WireNotices, type SpellFieldView, type TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
 import { isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
@@ -572,9 +572,9 @@ export interface HostSources {
    *  recipient hears. Optional for the stub reason. */
   drainNotices?(): WireNotices;
   coAllied?(a: number, b: number): boolean;
-  /** The attack and death reveals this recipient's side is owed right now (WorldSnapshot.
+  /** The attack, death and item reveals this recipient's side is owed right now (WorldSnapshot.
    *  reveals). Optional for the stub reason. */
-  revealsFor?(player: number): { attack: AttackReveal[]; death: DeathReveal[] };
+  revealsFor?(player: number): WireReveals;
   /** The spell fields and teleport channels this recipient has eyes on (WorldSnapshot.live).
    *  Optional for the stub reason. */
   liveViewsFor?(player: number): { fields: SpellFieldView[]; teleports: TeleportView[] };
@@ -1233,7 +1233,7 @@ export class MatchLink {
       const itemDeaths = this.itemDeathBuf.filter((d) => !viewer.fogBlocksAt(d));
       if (itemDeaths.length) snap.itemDeaths = itemDeaths;
       const reveals = sources.revealsFor?.(player);
-      if (reveals && (reveals.attack.length || reveals.death.length)) snap.reveals = reveals;
+      if (reveals && (reveals.attack.length || reveals.death.length || reveals.item.length)) snap.reveals = reveals;
       const live = sources.liveViewsFor?.(player);
       if (live && (live.fields.length || live.teleports.length)) snap.live = live;
       // Felled trees: every one this recipient has not been told of yet and now has eyes on

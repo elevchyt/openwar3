@@ -219,5 +219,40 @@ console.log("\nand the original's bug is not reachable from here");
   check("the hero's sight is untouched afterwards too", [back.sightDay, back.sightNight], [1800, 800]);
 }
 
+console.log("\nsight lent by a devoured unit, and by a reveal on a screen that runs no sim");
+{
+  const noShare = { sharesVisionWith: () => false, coAllied: () => false };
+  const meal = { id: 1, owner: 0, team: 0, x: 2048, y: 2048, sightDay: 1400, sightNight: 800, devouredBy: 9 };
+  const world = { units: new Map([[1, meal]]), isDay: true, activeAttackReveals: () => [], activeDeathReveals: () => [], activeItemReveals: () => [], teamDetects: () => false };
+  const set = new VisionSet(world, noShare, () => [], 0, 0, 4096, 4096);
+  const mine = set.viewpointFor(0);
+  mine.setTeam(0);
+  set.tick(1, []);
+  const sees = (d) => mine.vision.stateAt(2048 + d, 2048) === FogState.Visible;
+  check("a unit in a Kodo's belly still sees for its owner, 500 and no further", [sees(300), sees(700)], [true, false]);
+  meal.devouredBy = 0;
+  set.tick(1, []);
+  check("…and everything again once it is out", sees(1200), true);
+
+  // The page's copy of the world, fed the host's reveals (WorldSnapshot.reveals) as JSON carries them.
+  const { wireItemReveal } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));
+  const sim = () => new SimWorld(new PathingGrid({ width: 128, height: 128, flags: new Uint8Array(128 * 128) }, [0, 0]), 1);
+  const host = sim(), page = sim();
+  host.addItemReveal(0, 0, { x: 2048, y: 2048, radius: 900, seconds: 8, detect: true });
+  host.addItemReveal(0, 0, { x: 3500, y: 500, radius: 300, seconds: Infinity, follow: 0 });
+  page.setClientReveals([], [], JSON.parse(JSON.stringify([...host.activeItemReveals()].map(wireItemReveal))));
+  const eyes = new VisionSet(page, noShare, () => [], 0, 0, 4096, 4096);
+  const zero = eyes.viewpointFor(0), one = eyes.viewpointFor(1);
+  zero.setTeam(0);
+  one.setTeam(1);
+  eyes.tick(1, []);
+  const at = (v, x, y) => v.vision.stateAt(x, y) === FogState.Visible;
+  check("an Arcane Tower's Reveal opens the fog on its owner's screen", [at(zero, 2048, 2048), at(zero, 2700, 2048), at(zero, 3500, 500)], [true, true, true]);
+  check("…and on nobody else's", at(one, 2048, 2048), false);
+  page.setClientReveals([], [], []);
+  eyes.tick(1, []);
+  check("…until the host says it is over", at(zero, 2048, 2048), false);
+}
+
 console.log(failed ? `\ndeath vision: ${failed} CHECK(S) FAILED` : "\ndeath vision: all checks passed");
 process.exit(failed ? 1 : 0);

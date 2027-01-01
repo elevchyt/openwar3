@@ -14,7 +14,7 @@ import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targete
 import { slotMissileArt, autoArmed, bornSight, type UnitDef, type UnitRegistry } from "../data/units";
 import { sightNow } from "./vision";
 import { type TechRegistry } from "../data/techtree";
-import { RACE_INDEX, workerProfileFor, harvestAbilityOf, isHarvestCode, type PlayableRace } from "../data/races";
+import { RACE_INDEX, workerProfileFor, harvestAbilityOf, type PlayableRace } from "../data/races";
 import { type UpgradeRegistry } from "../data/upgrades";
 import { TechState } from "./tech";
 import {
@@ -4449,6 +4449,9 @@ function isAdjacent(mine: { x: number; y: number }, x: number, y: number): boole
  *  before parking where it stands (arriveAtNode). Small: two honest A* attempts per leg
  *  of the round trip beat both a fake arrival and a per-tick re-flood. */
 const NODE_REPATH_TRIES = 2;
+/** …and how far off its node a gatherer that can get no nearer may stand and still work it, wall to
+ *  hull: a body, which is the one in front of it. Ours. */
+const NODE_CROWD = PATHING_CELL * 2;
 /** How far beyond an axe's reach a parked lumberjack still counts as being AT its tree: several
  *  sent at one trunk stand two and three deep round it, and the ones behind work it from there.
  *  Past this it is not a crowd at the tree but a walk that never got there. Ours. */
@@ -5208,9 +5211,11 @@ const REPAIR_TIME_RATIO = 1.5;
 // own cast range: `Ahrp`/`Arep`/`Arst`/`Aren` all carry Rng1 = 50, i.e. a worker standing
 // against the wall. Read per worker in SimWorld.repairReach.
 const REPAIR_REACH = 50;
-/** How far from a building's wall a builder displaced by a new build site is walked to — well
- *  inside tickBuildings' 96 "nearby", so it hammers from the spot it is sent to. */
+/** How far from a building's wall a builder displaced by a new build site is walked to — inside
+ *  the reach he works it from (`repairReach`), so it hammers from the spot it is sent to. */
 const BUILDER_STAND_GAP = 48;
+/** …and how far off it he may work with other builders filling the wall in front of him. Ours. */
+const BUILDER_CROWD_REACH = 96;
 /** How often one unit is asked off a pending build site (seconds) — see clearBuildSite. */
 const SITE_NUDGE_COOLDOWN = 0.5;
 /** Directions tried round a depot for a side clear of a pending build site (depotApproach). */
@@ -5370,7 +5375,7 @@ const FOGGED_ATTACK_REVEAL_TIME = 3;
 // critters, on 350, are not. (DotA sets the same constant to 500 and the guide reads it the
 // same way — hiveworkshop "Vision guide" 290769.) How LONG it lasts is the type's own death
 // time (UnitData `death`, UnitDef.deathTime) — the body sees for as long as it takes to fall.
-const DYING_REVEAL_RADIUS = (): number => dataNum("DyingRevealRadius");
+export const DYING_REVEAL_RADIUS = (): number => dataNum("DyingRevealRadius");
 // `Units\MiscData.txt` [Misc] SpellCastRangeBuffer = 300 — how far past its cast range a unit
 // target may get during the wind-up before the cast is dropped (tickCast, phase 2).
 const SPELL_CAST_RANGE_BUFFER = (): number => dataNum("SpellCastRangeBuffer");
@@ -8722,6 +8727,12 @@ export class SimWorld {
     const w = this.units.get(workerId);
     const b = this.units.get(buildingId);
     if (!w || !b?.building) return;
+    // It went up while the order was on its way. Taken on, the job had nothing left to end it, and the
+    // Peasant hammered at a finished building for the rest of the match.
+    if (b.building.constructionLeft <= 0) {
+      if (w.buildPending) w.buildPending = null;
+      return;
+    }
     // Only HUMAN peasants speed-build: extra builders pile on to finish faster. Every
     // other race builds with a single worker (Orc/NE from inside, Undead summon-and-go),
     // so refuse a would-be second builder on a non-speed-build construction — BEFORE the
@@ -8737,8 +8748,7 @@ export class SimWorld {
     w.noCollision = false;
     w.stuckT = 0;
     w.stuckRetries = 0;
-    const gap = this.siteGap(w, b);
-    if (gap >= 96) {
+    if (this.siteGap(w, b) > this.repairReach(w)) {
       // Far from the site (e.g. resuming a halted build): walk there. Progress
       // stays paused until the worker arrives (tickBuildings' nearby check). A
       // grouped order passes ax/ay — a distinct spot around the footprint — so
@@ -10534,7 +10544,8 @@ export class SimWorld {
       // against a body and not getting past" clock; half a repath cycle of it is a queue, not
       // a stride, and the mover zeroes it at a full cycle so half is what can be observed.
       const walled = u.blockedT >= BLOCKED_REPATH_TIME / 2;
-      if (!this.arriveAtNode(u, mine.x, mine.y, u.radius + rules.ring, () => this.pathToNode(u)) && !walled) {
+      const besideRing = () => this.besideBox(u, mine.x, mine.y, rules.ring);
+      if (!this.arriveAtNode(u, mine.x, mine.y, u.radius + rules.ring, () => this.pathToNode(u), besideRing) && !(walled && besideRing())) {
         u.working = false;
         return;
       }
@@ -10879,12 +10890,14 @@ export class SimWorld {
         const hammering: SimUnit[] = [];
         for (const id of b.builderIds) {
           const builder = this.units.get(id)!;
+          // At the wall, by the reach of the worker's own Repair row (`Ahrp` Rng1 = 50), which is the
+          // hammer he builds with. A second row, a body further out, counts only while there is no
+          // getting nearer: he has just tried (`repathT`, or `waitT` on his walk), and will again.
+          const gap = this.siteGap(builder, u);
+          const nearby = !builder.moving && (gap <= this.repairReach(builder) || (gap < BUILDER_CROWD_REACH && (builder.repathT > 0 || builder.waitT > 0)));
           // Orc peon that has walked up to the site now vanishes inside to build
           // (hidden). Once inside it sits at the centre, so it reads as "present".
-          if (buildsFromInside(builder) && !builder.insideBuild && !builder.moving && this.siteGap(builder, u) < 96) {
-            this.enterBuildSite(builder, u);
-          }
-          const nearby = !builder.moving && this.siteGap(builder, u) < 96;
+          if (nearby && buildsFromInside(builder) && !builder.insideBuild) this.enterBuildSite(builder, u);
           if (nearby) {
             if (!builder.insideBuild) builder.desiredFacing = Math.atan2(u.y - builder.y, u.x - builder.x); // face the site while hammering
             present++;
@@ -12092,6 +12105,11 @@ export class SimWorld {
       u.militiaCall = 0;
       u.nodeRetries = 0;
       if (u.order === "move") this.stop(u.id);
+      this.resumeMilitiaJob(u);
+    } else if (u.worker && u.militiaJob && (u.order === "idle" || (u.order === "attack" && !u.attackOrdered)) && !u.orderQueue.length) {
+      // …and one nobody sent back, standing about or in a fight of his own picking, returns to it too:
+      // he is a Peasant with a job. One the player has given something to do finishes that. No file says
+      // what the original does here; ours, at the developer's request.
       this.resumeMilitiaJob(u);
     }
     if (def?.code === "Aphx") {
@@ -17423,7 +17441,7 @@ export class SimWorld {
       case "harvest": return this.issueHarvest(id, o.res, o.nodeId, o.ax, o.ay);
       case "returnresources": return this.issueReturnResources(id, o.depotId);
       case "buildresume":
-        if (!this.mayWorkOn(id, o.buildingId)) return false;
+        if (!this.mayWorkOn(id, o.buildingId) || !((this.units.get(o.buildingId)?.building?.constructionLeft ?? 0) > 0)) return false;
         this.assignBuilder(id, o.buildingId, o.ax, o.ay);
         return true;
       case "repair": return this.issueRepair(id, o.buildingId, o.hpPerSec, o.goldPerHp, o.lumberPerHp);
@@ -31004,24 +31022,12 @@ export class SimWorld {
     return !!u.worker && (u.order === "harvest" || u.order === "return");
   }
 
-  /** A harvesting MACHINE: a gatherer whose whole ability list is its harvest row. The Goblin
-   *  Shredder is the one stock unit like it (`ngir` abilList = `Ahr3`; the Ghoul has Cannibalize
-   *  beside its axe). Its `type` is Mechanical and not Peon, so on the classification alone it ran
-   *  a soldier's scan: every raid took it off the trees, with its load still on its back, and
-   *  nothing sent it back. It is economy, so it picks no fights of its own (the maintainer's
-   *  rule); an attack, an attack-move or a patrol somebody ORDERS it on is still fought. */
-  private harvestMachine(u: SimUnit): boolean {
-    if (!u.worker?.lumber || !u.abilities.length) return false;
-    if (u.order === "attackmove" || u.order === "patrol") return false;
-    for (const a of u.abilities) if (!isHarvestCode(a.code)) return false;
-    return true;
-  }
-
   /** How far this unit will auto-acquire a target: the weapon's acquisition range
    *  (UnitWeapons.slk `acquire`), or a creep's own aggro range (its map-placed
    *  targetAcquisition). Zero — never auto-acquires — for a worker: always for the
-   *  Peon-classified ones and the Shredder (harvestMachine), and while on a harvest trip
-   *  for anything else that harvests (the Ghoul). 0 here keeps them out of every automatic path: idle
+   *  Peon-classified ones, and while on a harvest trip for anything else that harvests: the
+   *  Ghoul, and the Goblin Shredder (`ngir`, Mechanical), which fights whatever comes near when it
+   *  stands idle and stays on the trees while it cuts. 0 here keeps them out of every automatic path: idle
    *  scans, assist, attack-move, post-kill re-acquire, and the switch to a reachable
    *  enemy. An explicit attack order goes through issueAttack and doesn't consult
    *  this, so you can always pull a worker off the line and into a fight. */
@@ -31045,7 +31051,7 @@ export class SimWorld {
     if (u.hexed) return 0; // a critter has no attack to pick a fight with (see tickAttack)
     if (u.disarmed) return 0; // nor does a unit in Entangling Roots (SimUnit.disarmed)
     if (this.busyAncient(u)) return 0; // nor a planted Ancient that is training
-    if (u.isPeon || this.harvesting(u) || this.harvestMachine(u)) return 0;
+    if (u.isPeon || this.harvesting(u)) return 0;
     if (u.scriptAcquire >= 0) return u.scriptAcquire; // SetUnitAcquireRange
     if (u.isCreep) return u.aggroRange;
     return u.weapon ? u.weapon.acquire : 0;
@@ -34566,7 +34572,8 @@ export class SimWorld {
       // minute. (The stuck watchdog cannot save this: it re-routes to the same cell, which
       // the worker is already standing on.)
       const reach = this.mineStandDist(u, mine) * Math.SQRT2 + PATHING_CELL;
-      if (!this.arriveAtNode(u, mine.x, mine.y, reach, () => this.pathToNode(u))) return;
+      const besideMine = () => this.besideBox(u, mine.x, mine.y, mine.radius);
+      if (!this.arriveAtNode(u, mine.x, mine.y, reach, () => this.pathToNode(u), besideMine)) return;
       // The shaft takes ONE worker at a time (Agld Mining Capacity) — so anybody past the
       // fifth only waits. Its turn comes in the order it got here (mineQueueHead), and it
       // waits at a spot of its own beside the entrance rather than on the entrance itself.
@@ -34576,6 +34583,13 @@ export class SimWorld {
       }
       if (mine.waiters?.length) mine.waiters = mine.waiters.filter((id) => id !== u.id);
       u.mineWait = null;
+      // `atNode` is a latch, and he may have been moved since it was set: a waiter shoved off the rim, or
+      // given the overflow's place further out. He goes in from the rim, so he walks back to it.
+      if (Math.hypot(mine.x - u.x, mine.y - u.y) > reach && !besideMine()) {
+        u.atNode = false;
+        this.pathToNode(u);
+        return;
+      }
       mine.busy = true;
       mine.busyBy = u.id;
       u.inMine = true;
@@ -34597,8 +34611,9 @@ export class SimWorld {
     if (!tree) {
       // Our tree is gone (chopped out from under us, burned, eaten). Take the next one it
       // can WALK to (pickTreeNear) — and for a wisp the next FREE one with it: one wisp to a
-      // tree (treeWorkedBy).
-      tree = this.pickTreeNear(u, u.x, u.y, RETARGET_RANGE);
+      // tree (treeWorkedBy). Beside the one that is gone, when it fell while he was still on his
+      // way to it: looked for from where he walks, a Peasant crossing the map took whatever grew there.
+      tree = (u.moving && this.pickTreeNear(u, u.chaseX, u.chaseY, RETARGET_RANGE)) || this.pickTreeNear(u, u.x, u.y, RETARGET_RANGE);
       if (!tree) {
         // No tree left to chop: haul the partial load home (startReturn clears the
         // working flag and paths to the depot), or idle if empty-handed.
@@ -34833,8 +34848,12 @@ export class SimWorld {
    *  the frozen-worker-with-rising-gold of issue #89. Bounded by `nodeRetries`, so a
    *  genuinely boxed-in gatherer still parks and works its node instead of standing
    *  idle or re-flooding A* every tick. The budget resets on every latch, so each
-   *  round trip gets a fresh pair of attempts. */
-  private arriveAtNode(u: SimUnit, x: number, y: number, reach: number, repath?: () => void): boolean {
+   *  round trip gets a fresh pair of attempts.
+   *
+   *  "Works its node" only from BESIDE it. `atHand` is asked when the tries are spent, and a worker
+   *  it refuses waits and tries again for as long as the order stands: a Peasant shut in behind his
+   *  own army used to vanish into the mine from across the base, and a laden one to bank there. */
+  private arriveAtNode(u: SimUnit, x: number, y: number, reach: number, repath?: () => void, atHand?: () => boolean): boolean {
     if (u.atNode) return true;
     // Standing on one of our own pending build sites is not "there" however close it is: the
     // worker was sent round to a spot off it (clearBuildSite), and latching here would park it
@@ -34847,6 +34866,10 @@ export class SimWorld {
     // to let a crowd clear banked its load from wherever it happened to be standing instead of
     // waiting the two seconds out and walking the last few feet.
     if (short && u.waitT > 0) return false;
+    // Nor is waiting for the long way round, which one unit at a time is searched for (escalate).
+    // Several Peasants sent home at once each ask for one: the last in the queue spent both tries in
+    // two steps, and "worked" the nearest tree or the mine from wherever he had been standing.
+    if (short && repath && this.awaitingDetour(u)) return false;
     if (short && repath && u.nodeRetries < NODE_REPATH_TRIES) {
       u.nodeRetries++;
       repath();
@@ -34858,11 +34881,26 @@ export class SimWorld {
         if (Math.hypot(x - ex, y - ey) < Math.hypot(x - u.x, y - u.y) - PATHING_CELL * 4) u.nodeRetries--;
         return false; // walking again — not there yet
       }
+      if (this.awaitingDetour(u)) {
+        u.nodeRetries--;
+        return false;
+      }
+    }
+    if (short && atHand && !atHand()) {
+      u.nodeRetries = NODE_REPATH_TRIES - 1; // one more try each time the wait runs out
+      this.parkAndWait(u);
+      return false;
     }
     this.settle(u, false);
     u.atNode = true;
     u.nodeRetries = 0;
     return true;
+  }
+
+  /** Is this body against the square of half-width `half` round (x, y), or held off it by no more than
+   *  the crowd on it? What a worker that could get no nearer may still work from (arriveAtNode). */
+  private besideBox(u: SimUnit, x: number, y: number, half: number): boolean {
+    return Math.max(Math.abs(u.x - x), Math.abs(u.y - y)) - half - u.radius <= NODE_CROWD;
   }
 
   private tickReturn(u: SimUnit): void {
@@ -34883,7 +34921,7 @@ export class SimWorld {
     // one back corner, and the arrive-then-deposit contract stops them circling
     // a town hall they can't quite touch.
     const [ax, ay] = this.depotApproach(u, depot);
-    if (!this.arriveAtNode(u, ax, ay, u.radius + DEPOSIT_RANGE, () => this.pathTo(u, ax, ay))) return;
+    if (!this.arriveAtNode(u, ax, ay, u.radius + DEPOSIT_RANGE, () => this.pathTo(u, ax, ay), () => this.besideBox(u, depot.x, depot.y, this.siteHalf(depot)))) return;
     const stash = this.stashOf(u.owner);
     // What the load is WORTH to this owner — the carried amount for everyone, doubled for an
     // insane computer (see harvestBonus). The floats below report what was banked, because
@@ -36648,14 +36686,16 @@ export class SimWorld {
   }
 
   /** Client side: the reveals the authority says this recipient's side is holding open right
-   *  now (WorldSnapshot.reveals) — both are filed by the host's COMBAT (a blow from the fog, a
-   *  death), which a client never runs, so its fog opened neither: an enemy shooting from the
-   *  dark stayed dark and a unit's last look as it fell never happened. STATE, not events —
+   *  now (WorldSnapshot.reveals) — filed by the host's COMBAT (a blow from the fog, a death) and
+   *  by its SPELLS (Reveal, Far Sight, a flare, a Crystal Ball), neither of which a client runs, so
+   *  its fog opened for none of them: an enemy shooting from the dark stayed dark, and an Arcane
+   *  Tower's Reveal showed nothing. STATE, not events —
    *  each payload replaces the lists, and the host's clocks age them. */
-  setClientReveals(attack: readonly AttackReveal[], death: readonly DeathReveal[]): void {
+  setClientReveals(attack: readonly AttackReveal[], death: readonly DeathReveal[], item: readonly ItemReveal[]): void {
     this.attackReveals.clear();
     attack.forEach((r, i) => this.attackReveals.set(`w${i}`, r));
     this.deathReveals = [...death];
+    this.itemReveals = [...item];
   }
 
   /** Open a patch of fog for a player (see ItemReveal and SpellApi.revealArea). */
@@ -37020,7 +37060,7 @@ export class SimWorld {
     // never picks its own fights in acquireRange. Retaliation reaches issueAttack directly,
     // so it would otherwise be the one automatic path that could give a wind-walking hero
     // away without the player asking for it.
-    const passive = target.isPeon || this.harvesting(target) || this.harvestMachine(target) || this.vanished(target) || this.busyAncient(target);
+    const passive = target.isPeon || this.harvesting(target) || this.vanished(target) || this.busyAncient(target);
     // …and a creep that a TOWER has worn under CREEP_TOWER_FLEE_HP does not come back for
     // more: the retreat tickCreep makes would otherwise be undone by the next shot to land on
     // the walk home (see the tower rule there).
@@ -42059,6 +42099,12 @@ export class SimWorld {
     return true;
   }
 
+  /** Is the long way round still being searched for this unit, or its ask in the queue (escalate)? Where
+   *  it stands now is then no verdict on how near it can get. */
+  private awaitingDetour(u: SimUnit): boolean {
+    return this.pathJob?.unitId === u.id || this.detourQueue.has(u.id);
+  }
+
   /** How many whole cells clear of the target a cell leaves an APPROACH — 0 is "up against
    *  it" (findPath's `ring`); undefined for a plain point. Measured from the mover's own block
    *  edge (half its footprint), because that block is the thing that actually has to fit, and
@@ -42277,6 +42323,8 @@ export class SimWorld {
     }
     // …or holding off its next ask (AttackMoveResume.backoff), which is waiting all the same.
     if (u.order === "attackmove" && this.elapsed < u.amRetryAt) return true;
+    // …and a gatherer stands on its order until its turn comes (arriveAtNode).
+    if (this.harvesting(u) && !u.atNode) return true;
     return u.moving || u.waitT > 0 || this.elapsed - want.at <= DETOUR_ASK_FRESH;
   }
 

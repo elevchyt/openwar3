@@ -2,7 +2,25 @@
 // last 8×4. Direct3D samples what is there. WebGL 1 calls such a texture INCOMPLETE and reads it
 // as black, and has no TEXTURE_MAX_LEVEL to say where the chain ends, so the ground went black.
 
-import { FOURCC_DXT1, FOURCC_DXT3, FOURCC_DXT5, type DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
+import { DdsImage, FOURCC_DXT1, FOURCC_DXT3, FOURCC_DXT5 } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
+
+const DDSD_MIPMAPCOUNT = 0x20000;
+
+/**
+ * Read a DDS, its smaller levels included when the header counts them and forgets to SAY it does. The parser
+ * asks the flag (DDSD_MIPMAPCOUNT) before the count, and every texture of "Kenshin Lab" for Classic+ has the
+ * ten levels and not the flag: drawn off the full-size one alone, they shimmered all over, and antialiasing,
+ * which smooths a model's outline and never what is painted on it, could do nothing for them.
+ */
+export function readDds(source: Uint8Array | ArrayBuffer): DdsImage {
+  const bytes = new Uint8Array(source).slice(); // the parser reads the header off the START of the buffer behind a view
+  const header = new DataView(bytes.buffer);
+  if (bytes.length >= 128 && header.getUint32(28, true) > 1) header.setUint32(8, header.getUint32(8, true) | DDSD_MIPMAPCOUNT, true);
+  const image = new DdsImage();
+  image.load(bytes);
+  completeMipmaps(image);
+  return image;
+}
 
 /** The largest side of a last level whose missing successors may be one flat colour each. */
 const FLAT_TAIL = 16;

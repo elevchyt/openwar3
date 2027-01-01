@@ -50,7 +50,7 @@ import type { ChatLine } from "./chat";
 import { applyWorldSnapshot } from "./snapshotApply";
 import { Predictions } from "./predictions";
 import { perfLog } from "../dev/perfLog";
-import { emptyFx, fxIsEmpty, type WorldSnapshot, type UnitSnapshot, type GroundItemSnapshot, type ProjectileSnapshot, type FxSnapshot, type Noise, type WatchedPlayer, type WireDeath } from "./snapshot";
+import { emptyFx, fxIsEmpty, wireItemReveal, type WorldSnapshot, type UnitSnapshot, type GroundItemSnapshot, type ProjectileSnapshot, type FxSnapshot, type Noise, type WatchedPlayer, type WireDeath } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
 import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot, type MinimapGlyph } from "./minimapView";
 import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode, worldFilterColor, type AllyColorMode, type ColorSide } from "./allyColor";
@@ -783,10 +783,6 @@ const MINE_RING_SCALE = 1.4;
 const SAME_TYPE_REACH = 1.5;
 const ITEM_PICK_RADIUS = 72; // click/hover pick radius around a ground item
 const ITEM_RING_RADIUS = 40; // yellow selection/hover ring radius under a ground item
-// Extra world-unit gap added to the builder fan-out when several workers speed-
-// build one structure, so they spread around the whole footprint instead of
-// bunching up (a body-and-a-half wider than the tight gold-mine approach).
-const SPEED_BUILD_SPREAD = 48;
 const MINE_APPROACH_SPREAD = 16; // gentle widening of the gold-mine approach ring
 // How long a LAN client holds its own prediction on the HUD waiting for the host to report
 // it heard the command (WorldSnapshot.ack). Ours, not the game's: several round trips at any
@@ -10073,15 +10069,15 @@ export class RtsController {
 
   /** Send the selection's workers onto one of our own buildings still going up: they resume
    *  it, or — for a Human site that already has a builder — powerbuild it alongside
-   *  (SimWorld.assignBuilder / tickBuildings). Fanned WIDE around the footprint (distinct
-   *  approach points, SPEED_BUILD_SPREAD) so they ring the whole structure instead of all
+   *  (SimWorld.assignBuilder / tickBuildings). Fanned around the footprint (distinct
+   *  approach points, against the wall: a builder hammers from Repair's 50 of it) so they ring the whole structure instead of all
    *  walking onto the one centre point and shoving — WC3 builders spread over a structure.
    *  Shared by the right-click on the site and the Repair button aimed at it. */
   private resumeBuildAt(picked: number, queued: boolean): boolean {
     const target = this.sim.units.get(picked);
     if (!target) return false;
     const workers = [...this.orderees].filter((id) => this.sim.mayWorkOn(id, picked)); // of its own race
-    const spread = ringTargets(this.knownField(), workers, target.x, target.y, target.radius, SPEED_BUILD_SPREAD);
+    const spread = ringTargets(this.knownField(), workers, target.x, target.y, target.radius);
     let any = false;
     for (const id of workers) {
       const p = spread.get(id);
@@ -11581,7 +11577,7 @@ export class RtsController {
     const notices = this.matchLink?.takeNotices();
     if (notices) this.sim.receiveNotices(notices);
     // …and the fog the host's combat is lending our side right now (WorldSnapshot.reveals).
-    this.sim.setClientReveals(snap.reveals?.attack ?? [], snap.reveals?.death ?? []);
+    this.sim.setClientReveals(snap.reveals?.attack ?? [], snap.reveals?.death ?? [], snap.reveals?.item ?? []);
     // …and the channels running in our sight (WorldSnapshot.live).
     this.sim.setClientLiveViews(snap.live?.fields ?? [], snap.live?.teleports ?? []);
     // A gold mine the payload no longer lists has run dry (every live one is always sent —
@@ -11980,6 +11976,7 @@ export class RtsController {
           return {
             attack: [...this.sim.activeAttackReveals()].filter((r) => r.team === vp.team),
             death: [...this.sim.activeDeathReveals()].filter((r) => vp.revealsForOwner(r.owner, r.team)),
+            item: [...this.sim.activeItemReveals()].filter((r) => vp.revealsForOwner(r.owner, r.team)).map(wireItemReveal),
           };
         },
         liveViewsFor: (p) => {
