@@ -39,6 +39,12 @@ function kernelFor(grid: PathingGrid, blocked: Blocked | undefined, ring: RingMe
   return grid.kernelNow();
 }
 
+/** The blocker's own domain in the kernel's numbers. It must have been made on the SAME ground the
+ *  search is run on (SimWorld.groundFor): the closure keeps its own, the data has only this. */
+function blockDomain(grid: PathingGrid, kernel: GridKernel, blocked: Blocked | undefined): number {
+  return blocked?.spec ? grid.kernelDomain(kernel, blocked.spec.domain) : 0;
+}
+
 
 // The eight steps, as three flat tables rather than an array of tuples — see the neighbour
 // walk in findPath for why. ORTHOGONALS FIRST: the loop tests `ni >= 4` to know whether the
@@ -408,7 +414,8 @@ export function findPath(
   lastGoal = to;
   const kernel = kernelFor(grid, blocked, ring);
   if (kernel) {
-    kernel.begin(0, from, to, budget, domain, blocked?.spec, ring?.box, PathFloor.enabled);
+    const d = grid.kernelDomain(kernel, domain);
+    kernel.begin(0, from, to, budget, d, blocked?.spec, blockDomain(grid, kernel, blocked), ring?.box, PathFloor.enabled);
     kernel.run(0, Infinity);
     lastExpansions = kernel.expansions(0);
     lastArrived = kernel.arrived(0);
@@ -439,8 +446,13 @@ export function beginPath(
   if (!prep) return null;
   const kernel = kernelFor(grid, blocked, ring);
   if (kernel) {
-    const search = new KernelSearch(kernel);
-    kernel.begin(1, prep.from, prep.to, prep.budget, domain, blocked?.spec, ring?.box, PathFloor.enabled);
+    const d = grid.kernelDomain(kernel, domain);
+    const bd = blockDomain(grid, kernel, blocked);
+    const search = new KernelSearch(kernel, () => {
+      grid.kernelDomain(kernel, domain);
+      blockDomain(grid, kernel, blocked);
+    });
+    kernel.begin(1, prep.from, prep.to, prep.budget, d, blocked?.spec, bd, ring?.box, PathFloor.enabled);
     return search;
   }
   return new PathSearch(scratch, grid, prep.from, prep.to, blocked, domain, ring, prep.budget);
@@ -697,8 +709,8 @@ function reconstruct(
  * visits every cell the line crosses, and an exact corner crossing requires both
  * orthogonal neighbours open — mirroring A*'s no-diagonal-corner-cutting rule.
  */
-function lineClear(
-  grid: PathingGrid,
+export function lineClear(
+  grid: Pick<PathingGrid, "walkable">,
   a: Cell,
   b: Cell,
   blocked?: (cx: number, cy: number) => boolean,
@@ -749,7 +761,7 @@ export function smoothPath(
 ): Cell[] {
   if (cells.length <= 2) return cells;
   const kernel = kernelFor(grid, blocked, undefined);
-  if (kernel) return kernel.smooth(cells, domain, blocked?.spec);
+  if (kernel) return kernel.smooth(cells, grid.kernelDomain(kernel, domain), blocked?.spec, blockDomain(grid, kernel, blocked));
   const out: Cell[] = [cells[0]];
   let anchor = 0;
   for (let i = 1; i < cells.length - 1; i++) {

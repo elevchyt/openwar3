@@ -1,5 +1,5 @@
 import wpm from "mdx-m3-viewer/dist/cjs/parsers/w3x/wpm";
-import { type GridKernel, makeGridKernel, SimKernel } from "./kernel";
+import { type GridKernel, KERNEL_DOMAIN, makeGridKernel, SimKernel } from "./kernel";
 
 // Pathing grid from war3map.wpm (plan Phase 5 — move orders that respect pathing).
 // The pathing map is 4x the terrain tile grid (32 world units per cell), aligned
@@ -104,7 +104,7 @@ export function footprintCells(collision: number): number {
 
 /** The biggest footprint `footprintCells` produces (collision 48+). The clearance map is
  *  capped here: nothing ever asks it a larger question, and capping keeps it one byte a cell. */
-const FOOT_MAX = 4;
+export const FOOT_MAX = 4;
 
 /** A unit's footprint as the region labels key on it. 0 (a unit with no collision) and 1 are
  *  the same question — "could a point get there" — so they share one set of labels. */
@@ -339,6 +339,11 @@ export class PathingGrid {
     if (domain === "ghost") return true;
     const i = cy * this.width + cx;
     if (this.blockStamps && this.blockStamps[i] > 0) return false;
+    return this.terrainOpen(i, domain);
+  }
+
+  /** The TERRAIN half of `walkable`, for a domain that stands on it. */
+  private terrainOpen(i: number, domain: PathDomain): boolean {
     // An AMPHIBIOUS body (`movetp` = "amph": every Naga, Illidan in his Naga form, the Sea
     // Turtles — "Heavy melee amphibious unit", their own Ubertips) goes wherever EITHER of the
     // other two may: the land a Footman walks and the deep water a ship sails. Only a cell
@@ -507,10 +512,34 @@ export class PathingGrid {
     return k;
   }
 
+  /** What the kernel calls this domain on this grid, with whatever it must read for it current. */
+  kernelDomain(_k: GridKernel, domain: PathDomain): number {
+    return KERNEL_DOMAIN[domain];
+  }
+
   /** The layers were written from outside the methods above (a save loaded into this grid):
    *  copy them all across again before the kernel's next search. */
   kernelStale(): void {
     if (this.kernel) this.kernel.stale = true;
+  }
+
+  // --- what a GroundView is made from (groundView.ts) ---
+
+  /** The terrain baseline, shared and not copied: `setTerrainFlag` reaches every view at once. */
+  terrain(): PathingData {
+    return { width: this.width, height: this.height, flags: this.flags };
+  }
+
+  /** Would this cell be open to the domain with `taken` of the stamps on it lifted? */
+  opensWithout(i: number, taken: number, domain: PathDomain): boolean {
+    if (this.blockStamps && this.blockStamps[i] > taken) return false;
+    return this.terrainOpen(i, domain);
+  }
+
+  /** How many cells each region of a (domain, footprint) holds, by region id. `n` is clamped already. */
+  regionSizes(domain: PathDomain, n: number): Int32Array {
+    this.regionLabels(domain, n);
+    return this.regionCounts.get(`${domain}/${n}`)!;
   }
 
   /** Mark/clear a cell unbuildable — building footprints' full (blue) extent, so
@@ -809,8 +838,8 @@ export class PathingGrid {
   private labelsReady = new Map<PathDomain, Array<Int32Array | undefined>>();
 
   /** Largest all-walkable square (side, capped at FOOT_MAX) with its LOW corner on each cell.
-   *  One backward DP pass; rebuilt with the region labels. */
-  private clearanceMap(domain: PathDomain): Uint8Array {
+   *  One backward DP pass; rebuilt with the region labels. Read it, never keep or write it. */
+  clearanceMap(domain: PathDomain): Uint8Array {
     if (!this.regionsDirty) {
       const ready = this.clearanceReady.get(domain);
       if (ready) return ready;
@@ -865,8 +894,9 @@ export class PathingGrid {
   /** Labels for one (domain, footprint), flood-filled on demand. A stamp change dirties every
    *  key at once (a building is in a boat's way as much as a Footman's), and the rebuild is
    *  deferred to the next question — so stamping a whole treeline at map load costs one fill,
-   *  not one per tree, and a key nothing ever asks about is never built at all. */
-  private regionLabels(domain: PathDomain, n: number): Int32Array {
+   *  not one per tree, and a key nothing ever asks about is never built at all. `n` is
+   *  clamped already; read the array, never keep or write it. */
+  regionLabels(domain: PathDomain, n: number): Int32Array {
     if (!this.regionsDirty) {
       const ready = this.labelsReady.get(domain)?.[n];
       if (ready) return ready;

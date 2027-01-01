@@ -675,6 +675,8 @@ they are sent; `spotSeenBy` is the same of bare ground), and these ask it:
 | a Haunted Gold Mine, and Entangle | `hauntTarget(…, asKnownTo)`, `mineClaimable` | the mine's real claims; "Gold mine couldn't be entangled." |
 | a worker sent at a mine wrapped in the dark | it walks there | it stands there |
 | the ghost's green and red squares on a LAN host's own screen | the same `unseenOnSite` | |
+| a unit's ROUTE, and whether a spot can be reached at all | planned over the ground its owner knows (`SimWorld.groundFor`) | every step is taken on the true grid; seen, the building is routed round (`groundNews`) |
+| the slots of a group's move | `groupTargets` / `ringTargets` on `SimWorld.groundKnownTo` | |
 
 A building counts as known while it is in sight or REMEMBERED, so an order is dropped the moment
 the worker comes within sight of what is in its way. A computer player is held to the same rule.
@@ -683,8 +685,23 @@ An Ancient is a building to the sim and a walking unit to the fog (`Viewpoint.fo
 was remembered used to drag its image round the map after it got up. Now the image stays where the
 tree stood (`SimWorld.onUprooting` → `GhostMemory`) until that ground, or the tree, is seen again.
 
-`tools/tests/sim-fog-build-test.cjs` holds all of it. A new refusal the sim can make about ground or
-a body at a distance belongs in this table.
+**Routes.** A route bent round a base in the fog says where the base is, as surely as a refusal.
+So every search of the sim's is run on a `GroundView` ([`src/sim/groundView.ts`](../src/sim/groundView.ts)):
+the pathing grid less the other players' buildings the unit's owner does not know of (a shop or a
+creep hut belongs to the map, as its trees do, and is always there). A player with nothing hidden
+from them is handed the true grid itself. What each player does not know (`SimWorld.known`) is
+looked at every 0.2 s and whenever a stamp goes down or comes up, and it is match state: it decides
+routes, so a save keeps it. When it changes, each walker reads the rest of its route against the new
+ground and plans again only if something is in the way. A building a unit walks into without ever
+seeing it (an invisible one, or a unit with no sight) is known from then on (`meetHidden`).
+
+Three rules for whoever adds a search: the blocker and the search must be given the SAME ground
+(`clearanceBlocker` already takes `groundFor`), nothing may be written to a view, and where a body
+may STAND or step is the true grid's to say. Still to be read off a route: units standing still in
+the fog, and a tree that fell or a building that died out of sight.
+
+`tools/tests/sim-fog-build-test.cjs` and `sim-fog-route-test.cjs` hold all of it. A new refusal the
+sim can make about ground or a body at a distance belongs in this table.
 
 ### The map's screen
 

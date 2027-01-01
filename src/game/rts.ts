@@ -38,7 +38,7 @@ import {
   seqDuration,
   eventCycle,
 } from "../render/unitAnims";
-import { groupTargets, ringTargets } from "./formations";
+import { groupTargets, ringTargets, type FormationWorld } from "./formations";
 import { VisionMap, FogState, fogStateOf } from "../sim/vision";
 import { Viewpoint, VisionSet } from "./viewpoint";
 import { GhostMemory } from "./ghosts";
@@ -10081,7 +10081,7 @@ export class RtsController {
     const target = this.sim.units.get(picked);
     if (!target) return false;
     const workers = [...this.orderees].filter((id) => this.sim.mayWorkOn(id, picked)); // of its own race
-    const spread = ringTargets(this.sim, workers, target.x, target.y, target.radius, SPEED_BUILD_SPREAD);
+    const spread = ringTargets(this.knownField(), workers, target.x, target.y, target.radius, SPEED_BUILD_SPREAD);
     let any = false;
     for (const id of workers) {
       const p = spread.get(id);
@@ -13076,7 +13076,7 @@ export class RtsController {
       }
     }
     const workers = [...this.orderees].filter((id) => !!this.sim.units.get(id)?.worker?.gold);
-    const spread = ringTargets(this.sim, workers, mine.x, mine.y, mine.radius, MINE_APPROACH_SPREAD);
+    const spread = ringTargets(this.knownField(), workers, mine.x, mine.y, mine.radius, MINE_APPROACH_SPREAD);
     let any = false;
     for (const id of workers) {
       const p = spread.get(id);
@@ -13567,10 +13567,16 @@ export class RtsController {
     return any;
   }
 
+  /** The field as a formation is laid out on it: over the ground the player KNOWS. Slots that part
+   *  round a base in the fog say it is there (SimWorld.groundKnownTo). */
+  private knownField(): FormationWorld {
+    return { units: this.sim.units, grid: this.sim.groundKnownTo(this.localPlayer) };
+  }
+
   /** Issue a formation move for the whole selection to a ground point (or queue
    *  each unit's slot move when Shift is held). */
   private groupMove(tx: number, ty: number, queued = false): boolean {
-    const targets = groupTargets(this.sim, [...this.orderees], tx, ty);
+    const targets = groupTargets(this.knownField(), [...this.orderees], tx, ty);
     let any = false;
     for (const [id, [x, y]] of targets) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "move", x, y }, queued: queued })) any = true;
     return any; // …did anyone actually take it? The ground arrow hangs off this
@@ -13599,7 +13605,7 @@ export class RtsController {
    *  spread out there instead of cramming on one tile — but issued as attack-move, so
    *  each unit fights the nearest enemy in its path and resumes to its slot afterwards. */
   private groupAttackMove(tx: number, ty: number, queued = false): boolean {
-    const targets = groupTargets(this.sim, [...this.orderees], tx, ty);
+    const targets = groupTargets(this.knownField(), [...this.orderees], tx, ty);
     let any = false;
     for (const [id, [x, y]] of targets) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attackmove", x, y }, queued: queued })) any = true;
     return any;

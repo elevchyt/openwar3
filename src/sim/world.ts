@@ -1,9 +1,10 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid, type PlaceRule, type UnseenStamps } from "./pathing";
-import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
+import { findPath, lineClear, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
 import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { addUnseenStamp, footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
+import { GroundView, type Stamp } from "./groundView";
 import { BlightGrid } from "./blight";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type AbilityWrite, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
@@ -2550,6 +2551,9 @@ export interface SimUnit {
   // building to whichever cell the goal-snapping happened to pick.
   chaseHX: number;
   chaseHY: number;
+  /** What its owner knew of the ground when this route was planned (SimWorld.groundNews): once they
+   *  know more, the route is read again against it. */
+  routeKnow: number;
   // Follow-formation offset from the leader's centre (0,0 = a lone follower that
   // just trails). A group told to follow one unit is fanned into distinct slots
   // so they hold a spread instead of stacking on the leader's centre and shoving.
@@ -4316,6 +4320,23 @@ const COLLIDE_MAX_CELLS = 256;
  *  reroute is not a lost one: the poll comes round again in REPATH_POLL, and checkStuck() is
  *  the backstop it always was. Deliberately generous — this must bite only pathologically. */
 const REPATH_BUDGET_PER_STEP = 4;
+
+/** What one player's units are not told is in the way (SimWorld.knownGround). */
+interface KnownGround {
+  /** `elapsed`, and the grid's stampVersion, when it was last looked at. */
+  at: number;
+  stamps: number;
+  /** Moves on every time `hidden` changes; what a route is dated by (SimUnit.routeKnow). */
+  news: number;
+  hidden: Stamp[];
+  /** Buildings they cannot see that one of their units has walked into all the same. */
+  met: Stamp[];
+}
+/** Game seconds between two looks at what a player can see. OURS: two of the fog's own rebuilds
+ *  (viewpoint.ts REBUILD_INTERVAL), in which the fastest unit there is walks about a hundred units. */
+const KNOWN_GROUND_EVERY = 0.2;
+/** A grid with nothing on it, for a line test whose whole question is in the blocker it is handed. */
+const NO_WALLS = { walkable: () => true };
 /** What a trip is worth when the worker's own harvest row does not say (`Aaha`, the Acolyte's,
  *  carries no columns at all). Every worker that DOES say — `Ahar` DataC = 10 — is read off
  *  the row instead (WorkerState.goldPerTrip, applyHarvestData). */
@@ -6540,7 +6561,8 @@ export class SimWorld {
     // The worker's own region, read with the same nearest-ground fallback the trunk gets: a
     // wisp asks this from INSIDE the trunk it is working, whose cells nothing may stand on.
     const [sx, sy] = this.grid.footprintAnchor(u.x, u.y, n);
-    const from = this.grid.regionNear(sx, sy, domain, n, 3);
+    const ground = this.groundFor(u);
+    const from = ground.regionNear(sx, sy, domain, n, 3);
     if (from < 0) return true;
     const reach = this.treeProbeReach(u, t);
     const [tcx, tcy] = this.grid.worldToCell(t.x, t.y);
@@ -6549,7 +6571,7 @@ export class SimWorld {
       for (let dx = -r; dx <= r; dx++) {
         const [wx, wy] = this.grid.footprintCenter(tcx + dx, tcy + dy, n);
         if (Math.hypot(wx - t.x, wy - t.y) > reach) continue;
-        if (this.grid.regionAt(tcx + dx, tcy + dy, domain, n) === from) return true;
+        if (ground.regionAt(tcx + dx, tcy + dy, domain, n) === from) return true;
       }
     }
     return false;
@@ -9669,10 +9691,11 @@ export class SimWorld {
     const n = p.footprint || 1;
     const domain = pathDomain(p);
     const [px, py] = this.grid.footprintAnchor(p.x, p.y, n);
-    const region = this.grid.regionAt(px, py, domain, n);
+    const ground = this.groundFor(p);
+    const region = ground.regionAt(px, py, domain, n);
     if (region < 0) return null;
     const [cx, cy] = this.grid.worldToCell(x, y);
-    const cell = this.grid.nearestWalkable(cx, cy, BERTH_REACH, domain, (qx, qy) => this.grid.regionAt(qx, qy, domain, n) === region);
+    const cell = ground.nearestWalkable(cx, cy, BERTH_REACH, domain, (qx, qy) => ground.regionAt(qx, qy, domain, n) === region);
     return cell ? this.grid.cellToWorld(cell[0], cell[1]) : null;
   }
 
@@ -9681,9 +9704,10 @@ export class SimWorld {
   private berthNear(b: SimUnit, x: number, y: number): [number, number] | null {
     const n = b.footprint;
     const [ax, ay] = this.grid.footprintAnchor(b.x, b.y, n);
-    const region = this.grid.regionNear(ax, ay, "water", n);
+    const ground = this.groundFor(b);
+    const region = ground.regionNear(ax, ay, "water", n);
     const [cx, cy] = this.grid.worldToCell(x, y);
-    const cell = this.grid.nearestWalkable(cx, cy, BERTH_REACH, "water", region >= 0 ? (qx, qy) => this.grid.regionAt(qx, qy, "water", n) === region : undefined);
+    const cell = ground.nearestWalkable(cx, cy, BERTH_REACH, "water", region >= 0 ? (qx, qy) => ground.regionAt(qx, qy, "water", n) === region : undefined);
     return cell ? this.grid.cellToWorld(cell[0], cell[1]) : null;
   }
 
@@ -13082,6 +13106,7 @@ export class SimWorld {
       | "repathT"
       | "chaseWaitT"
       | "waitT"
+      | "routeKnow"
       | "amFoughtAt"
       | "amFloods"
       | "amFloodX"
@@ -13380,6 +13405,7 @@ export class SimWorld {
       chaseY: 0,
       chaseHX: 0,
       chaseHY: 0,
+      routeKnow: 0,
       followOffX: 0,
       followOffY: 0,
       followPush: 0,
@@ -14211,6 +14237,153 @@ export class SimWorld {
       addUnseenStamp(this.grid, st.fp, st.x, st.y, (out ??= { block: new Map(), build: new Map() }));
     }
     return out;
+  }
+
+  // --- THE GROUND A PLAYER KNOWS ----------------------------------------------------------------
+  //
+  // A route is information too. Planned over the true grid, a Peasant sent across the map bent
+  // round a base its owner had never seen, and the bend said where the base stood. So every search
+  // is run over the ground as the unit's OWNER knows it (GroundView), the route goes straight at
+  // what they have not seen, and it is planned again the moment they do (`groundNews`).
+  //
+  // Only PLAYERS' buildings are hidden. What the map itself stands on the ground for nobody in
+  // particular — a shop, a creep hut — is the lie of the land, as its trees and cliffs are, and
+  // tells no one where an opponent is.
+
+  /** What each player's units do not know is there. Match state: it decides routes, and it is asked
+   *  for on a clock, so a save keeps it. */
+  private known = new Map<number, KnownGround>();
+  /** …and the grids read through it. Derived, every one. */
+  private groundViews = new Map<number, GroundView>();
+
+  /** A save was written over this world: the views are of the match that was here before. */
+  forgetGroundViews(): void {
+    this.screenView = null;
+    this.groundViews.clear();
+  }
+
+  /** The grid this unit's ROUTES are planned on: the true one, or its owner's view of it. Steps are
+   *  always the true grid's (claimStep). */
+  private groundFor(u: SimUnit): PathingGrid {
+    if (!this.grid || u.owner < 0) return this.grid; // a creep has nobody to tell
+    return this.groundThrough(u.owner, this.knownGround(u.owner));
+  }
+
+  /** The same for a caller outside the step — a player's own screen, laying a formation out. It is
+   *  worked out afresh and `known` is left alone: WHEN that is looked at decides routes, and a replay
+   *  has no record of a screen having asked. */
+  groundKnownTo(player: number): PathingGrid {
+    const { hidden } = this.hiddenFrom(player, this.known.get(player)?.met ?? []);
+    if (!this.grid || !hidden.length) return this.grid;
+    this.screenView ??= new GroundView(this.grid, -1); // no slot: nothing is ever searched on it
+    this.screenView.hide(hidden);
+    return this.screenView;
+  }
+  private screenView: GroundView | null = null;
+
+  /** What a route planned for this unit now is dated by. */
+  private knowing(u: SimUnit): number {
+    return this.grid && u.owner >= 0 ? this.knownGround(u.owner).news : 0;
+  }
+
+  private groundThrough(player: number, k: KnownGround): PathingGrid {
+    if (!k.hidden.length) return this.grid;
+    let view = this.groundViews.get(player);
+    if (!view) this.groundViews.set(player, (view = new GroundView(this.grid, player)));
+    view.hide(k.hidden);
+    return view;
+  }
+
+  /** This player's hidden buildings, looked at again every KNOWN_GROUND_EVERY and whenever a stamp
+   *  has gone down or come up (so a base started in the fog is never, for a moment, in the way). */
+  private knownGround(player: number): KnownGround {
+    let k = this.known.get(player);
+    if (!k) this.known.set(player, (k = { at: -1, stamps: -1, news: 0, hidden: [], met: [] }));
+    if (k.stamps === this.grid.stampVersion && this.elapsed - k.at < KNOWN_GROUND_EVERY) return k;
+    k.at = this.elapsed;
+    k.stamps = this.grid.stampVersion;
+    const { hidden, met } = this.hiddenFrom(player, k.met);
+    k.met = met; // one that fell, or was seen after all, is forgotten
+    if (hidden.length !== k.hidden.length || hidden.some((st, i) => st !== k.hidden[i])) {
+      k.hidden = hidden;
+      k.news++;
+    }
+    return k;
+  }
+
+  /** The stamps of every building this player does not know of, those one of their units has walked
+   *  into (`met`) told apart. */
+  private hiddenFrom(player: number, walkedInto: readonly Stamp[]): { hidden: Stamp[]; met: Stamp[] } {
+    const hidden: Stamp[] = [];
+    const met: Stamp[] = [];
+    for (const u of this.units.values()) {
+      const st = u.pathStamp;
+      if (!st || u.owner === player || u.owner < 0 || this.knownTo(player, u)) continue;
+      (walkedInto.includes(st) ? met : hidden).push(st);
+    }
+    return { hidden, met };
+  }
+
+  /**
+   * Has this walker's owner learned of something standing on the way it was going? Then it is
+   * planned again, from here, once: the building has just come into sight, and this is where the
+   * bend belongs. Under the step's reroute budget, as a whole army learns of it together.
+   */
+  private groundNews(u: SimUnit): void {
+    if (u.owner < 0 || u.flying || u.footprint <= 0) return;
+    const k = this.knownGround(u.owner);
+    if (u.routeKnow === k.news) return;
+    if (!this.routeCrossesWall(u)) {
+      u.routeKnow = k.news;
+      return;
+    }
+    if (this.repathsThisStep >= REPATH_BUDGET_PER_STEP * this.stepMul) return; // …next step, then
+    this.repathsThisStep++;
+    u.routeKnow = k.news; // asked and answered, whatever the answer: a walled-off goal is the stuck watchdog's
+    this.pathTo(u, u.chaseX, u.chaseY);
+  }
+
+  /** Does what is left of this unit's route run into terrain or a building its owner knows of? */
+  private routeCrossesWall(u: SimUnit): boolean {
+    const ground = this.groundFor(u);
+    const n = u.footprint;
+    const domain = pathDomain(u);
+    if (domain === "ghost") return false;
+    let at = this.grid.footprintAnchor(u.x, u.y, n);
+    // Its own cells are never in its way, as everywhere (clearanceBlocker).
+    const [sx, sy] = at;
+    const wall = (cx: number, cy: number): boolean =>
+      !ground.footprintClear(cx, cy, n, domain) && (Math.abs(cx - sx) >= n || Math.abs(cy - sy) >= n);
+    for (let i = u.waypoint; i < u.path.length; i++) {
+      const to = this.grid.footprintAnchor(u.path[i][0], u.path[i][1], n);
+      if (!lineClear(NO_WALLS, at, to, wall, domain)) return true;
+      at = to;
+    }
+    return false;
+  }
+
+  /**
+   * Stopped dead by a building its owner still does not know of: an invisible one, or any at all to
+   * a unit with no sight of its own. Walking into it is how they find out, and without that the same
+   * straight route would come back for ever. Known from here on, to their units' routes alone.
+   */
+  private meetHidden(u: SimUnit): void {
+    if (u.owner < 0 || u.waypoint >= u.path.length || !this.claimsCells(u)) return;
+    const k = this.knownGround(u.owner);
+    if (!k.hidden.length) return;
+    const n = u.footprint;
+    const [wx, wy] = u.path[u.waypoint];
+    const d = Math.hypot(wx - u.x, wy - u.y) || 1;
+    const reach = Math.min(d, PATHING_CELL);
+    const x = u.x + ((wx - u.x) / d) * reach;
+    const y = u.y + ((wy - u.y) / d) * reach;
+    const near = (st: Stamp): boolean =>
+      Math.abs(st.x - x) < ((st.fp.w + n) * PATHING_CELL) / 2 && Math.abs(st.y - y) < ((st.fp.h + n) * PATHING_CELL) / 2;
+    const met = k.hidden.filter(near);
+    if (!met.length) return;
+    k.met = [...k.met, ...met];
+    k.hidden = k.hidden.filter((st) => !met.includes(st));
+    k.news++;
   }
 
   /** May a building go here as far as `player` can know? `footprintBuildable`, less the
@@ -28994,11 +29167,12 @@ export class SimWorld {
     const domain = pathDomain(u);
     if (domain === "ghost") return null; // a body the script turned pathing off on walks anywhere
     const n = u.footprint;
+    const ground = this.groundFor(u);
     const s = this.grid.footprintAnchor(u.x, u.y, n);
-    const from = this.grid.regionAt(s[0], s[1], domain, n);
+    const from = ground.regionAt(s[0], s[1], domain, n);
     if (from < 0) return null;
     const g = this.grid.footprintAnchor(tx, ty, n);
-    const to = this.grid.regionNear(g[0], g[1], domain, n, slack);
+    const to = ground.regionNear(g[0], g[1], domain, n, slack);
     if (to < 0 || to === from) return null;
     return this.gateBetween(u, from, to, tx, ty);
   }
@@ -29027,15 +29201,16 @@ export class SimWorld {
     if (u.isCreep) return null;
     const domain = pathDomain(u);
     const n = u.footprint;
+    const ground = this.groundFor(u);
     let best: SimUnit | null = null;
     let bestD = Infinity;
     for (const g of this.units.values()) {
       const w = g.waygate;
       if (!w?.active || g.hp <= 0) continue;
       const at = this.grid.footprintAnchor(g.x, g.y, n);
-      if (this.grid.regionNear(at[0], at[1], domain, n, SimWorld.GATE_SLACK) !== from) continue;
+      if (ground.regionNear(at[0], at[1], domain, n, SimWorld.GATE_SLACK) !== from) continue;
       const land = this.grid.footprintAnchor(w.destX, w.destY, n);
-      if (this.grid.regionNear(land[0], land[1], domain, n, SimWorld.GATE_SLACK) !== to) continue;
+      if (ground.regionNear(land[0], land[1], domain, n, SimWorld.GATE_SLACK) !== to) continue;
       const d = Math.hypot(g.x - u.x, g.y - u.y) + Math.hypot(tx - w.destX, ty - w.destY);
       if (d < bestD) {
         bestD = d;
@@ -30654,7 +30829,7 @@ export class SimWorld {
     const n = to.footprint;
     const start = this.grid.footprintAnchor(to.x, to.y, n);
     const goal = this.grid.footprintAnchor(to.chaseX, to.chaseY, n);
-    const cells = findPath(this.grid, start, goal, this.clearanceBlocker(to, start, true), ROUND_EXPANSIONS, pathDomain(to), undefined, n);
+    const cells = findPath(this.groundFor(to), start, goal, this.clearanceBlocker(to, start, true), ROUND_EXPANSIONS, pathDomain(to), undefined, n);
     if (!cells || cells.length < 2) return false;
     const [ex, ey] = cells[cells.length - 1];
     if (Math.hypot(ex - start[0], ey - start[1]) <= ROUND_CELLS && (ex !== goal[0] || ey !== goal[1])) return false;
@@ -31420,8 +31595,9 @@ export class SimWorld {
     // move order to the same spot went round. The probe below keeps its old job for the
     // targets the labels cannot vouch for (a hall whose footprint swallows the goal cell).
     const domain = pathDomain(u);
-    const startRegion = this.grid.regionAt(start[0], start[1], domain, u.footprint);
-    if (startRegion >= 0 && this.grid.regionNear(goal[0], goal[1], domain, u.footprint, 2) === startRegion) return true;
+    const ground = this.groundFor(u);
+    const startRegion = ground.regionAt(start[0], start[1], domain, u.footprint);
+    if (startRegion >= 0 && ground.regionNear(goal[0], goal[1], domain, u.footprint, 2) === startRegion) return true;
     // Up a cliff the foot of it IS close enough for the few that reach across one (meleeApart), so
     // the probe answers for them below; through a gate nothing does.
     const up = cliff && this.crossesCliff(u, t);
@@ -31429,7 +31605,7 @@ export class SimWorld {
     const wasReserved = u.hasReservation;
     this.unsettle(u);
     const blocked = this.clearanceBlocker(u, start);
-    const cells = findPath(this.grid, start, goal, blocked, COMBAT_EXPANSIONS, domain, undefined, u.footprint);
+    const cells = findPath(ground, start, goal, blocked, COMBAT_EXPANSIONS, domain, undefined, u.footprint);
     if (wasReserved) this.settle(u);
     if (!cells || cells.length <= 1) return false;
     const [ecx, ecy] = cells[cells.length - 1];
@@ -41663,6 +41839,7 @@ export class SimWorld {
     // if no path exists (position/reservation must stay consistent).
     const wasReserved = u.hasReservation;
     this.unsettle(u);
+    const ground = this.groundFor(u); // the ground its OWNER knows: see groundNews
     const start = this.grid.footprintAnchor(u.x, u.y, u.footprint);
     let blocked = this.clearanceBlocker(u, start, avoidMovers);
     const domain = pathDomain(u);
@@ -41679,7 +41856,7 @@ export class SimWorld {
     // hundreds of floor-budget searches is guaranteed to hide (docs/perf-logging.md).
     simProfile.tally("pathSearches");
     const searchAt = perfNow();
-    let cells = findPath(this.grid, start, goal, blocked, first, domain, ring, u.footprint);
+    let cells = findPath(ground, start, goal, blocked, first, domain, ring, u.footprint);
     simProfile.tally("pathExpansions", pathExpansionsSpent());
     // Whether that search ARRIVED — at its goal as snapped, not at the cell it was handed
     // (pathArrived). Taken now, because the searches below overwrite it.
@@ -41693,7 +41870,7 @@ export class SimWorld {
     if (avoidMovers && (!cells || cells.length <= 1)) {
       blocked = this.clearanceBlocker(u, start);
       crowdWalls = false; // …and this is an ordinary search again, so it may escalate
-      cells = findPath(this.grid, start, goal, blocked, first, domain, ring, u.footprint);
+      cells = findPath(ground, start, goal, blocked, first, domain, ring, u.footprint);
       arrived = pathArrived();
       searchedGoal = pathGoal();
     }
@@ -41715,7 +41892,7 @@ export class SimWorld {
         lifted.push(o);
       }
       if (lifted.length) {
-        cells = findPath(this.grid, start, goal, blocked, first, domain, ring, u.footprint);
+        cells = findPath(ground, start, goal, blocked, first, domain, ring, u.footprint);
         arrived = pathArrived();
         searchedGoal = pathGoal();
         for (const o of lifted) this.grid.reserve(o.resX, o.resY, o.footprint);
@@ -41819,8 +41996,12 @@ export class SimWorld {
     approach: { hx: number; hy: number } | undefined,
     blocked: ((cx: number, cy: number) => boolean) | undefined,
     domain: PathDomain,
+    // The ground the route was searched on, and what was known of it then.
+    ground = this.groundFor(u),
+    know = this.knowing(u),
   ): void {
-    const smoothed = smoothPath(this.grid, cells, blocked, domain);
+    const smoothed = smoothPath(ground, cells, blocked, domain);
+    u.routeKnow = know;
     // Waypoints are where the unit STANDS when its footprint is anchored on that cell —
     // footprintCenter, not cellToWorld. For an EVEN footprint (every unit whose collision
     // is 16–31: a Footman, a Grunt, a Ghoul) the two are half a cell apart, and the whole
@@ -41857,6 +42038,7 @@ export class SimWorld {
     if (Math.hypot(hx - u.x, hy - u.y) <= ARRIVE_EPS) return pts;
     const domain = pathDomain(u);
     const own = this.grid.footprintOrigin(u.x, u.y, n);
+    const ground = this.groundFor(u);
     const dx = pts[0][0] - u.x;
     const dy = pts[0][1] - u.y;
     const dist = Math.hypot(dx, dy);
@@ -41865,7 +42047,7 @@ export class SimWorld {
       for (let y = y0; y < y0 + n; y++)
         for (let x = x0; x < x0 + n; x++) {
           if (x >= own[0] && x < own[0] + n && y >= own[1] && y < own[1] + n) continue;
-          if (!this.grid.walkable(x, y, domain)) return [[hx, hy], ...pts];
+          if (!ground.walkable(x, y, domain)) return [[hx, hy], ...pts];
         }
     }
     return pts;
@@ -41887,6 +42069,10 @@ export class SimWorld {
   ): Array<[number, number]> | null {
     const sr = this.sharedRoute;
     if (!sr || sr.version !== this.grid.stampVersion || sr.domain !== domain) return null;
+    // …and a route goes round what its finder knew of: one who knows the ground differently would be
+    // told of it. (Two players with nothing hidden from them know the same ground.)
+    const ground = this.groundFor(u);
+    if (sr.seer !== (ground === this.grid ? -1 : u.owner) || (sr.seer >= 0 && sr.know !== this.knowing(u))) return null;
     if (u.footprint > sr.footprint) return null; // a bigger body than it was cleared for
     if (Math.max(Math.abs(sr.goal[0] - goal[0]), Math.abs(sr.goal[1] - goal[1])) > SHARED_ROUTE_GOAL_SLACK) return null;
     // The cell of the route nearest to where this unit stands.
@@ -41900,7 +42086,7 @@ export class SimWorld {
     if (bestI < 0) return null; // too far from any of it to be "coming the same way"
     if (bestI === sr.cells.length - 1) return null; // nearest to its end: nothing to gain
     simProfile.tally("pathSearches");
-    const join = findPath(this.grid, start, sr.cells[bestI], blocked, PATH_REPAIR_EXPANSIONS, domain, undefined, u.footprint);
+    const join = findPath(ground, start, sr.cells[bestI], blocked, PATH_REPAIR_EXPANSIONS, domain, undefined, u.footprint);
     simProfile.tally("pathExpansions", pathExpansionsSpent());
     const end = join && join.length ? join[join.length - 1] : null;
     if (!join || !end || end[0] !== sr.cells[bestI][0] || end[1] !== sr.cells[bestI][1]) return null;
@@ -41932,11 +42118,12 @@ export class SimWorld {
       // floor's best-effort route for now — it walks toward the obstacle exactly as it did
       // while the whole search ran in one frame — and takes the full route when it lands.
       this.jobScratch ??= new PathScratch();
-      const search = beginPath(this.jobScratch, this.grid, start, goal, blocked, undefined, domain, ring, u.footprint);
-      if (search) this.pathJob = { search, unitId: u.id, askedAt, tx, ty, approach, blocked, domain };
+      const ground = this.groundFor(u);
+      const search = beginPath(this.jobScratch, ground, start, goal, blocked, undefined, domain, ring, u.footprint);
+      if (search) this.pathJob = { search, unitId: u.id, askedAt, tx, ty, approach, blocked, domain, ground, know: this.knowing(u) };
       return null;
     }
-    const cells = findPath(this.grid, start, goal, blocked, undefined, domain, ring, u.footprint);
+    const cells = findPath(this.groundFor(u), start, goal, blocked, undefined, domain, ring, u.footprint);
     // Bill the allowance for what the search ACTUALLY cost, not for the ceiling it was
     // allowed to reach. Nearly every escalation arrives long before the ceiling — the way
     // round a forest is a fifth of it — and charging those the full wait is what made the
@@ -42059,20 +42246,20 @@ export class SimWorld {
     // …and it is the WAVE's route now, not only this unit's — see sharedRoute. A plain move
     // only: an approach's route ends against a thing, which is nowhere for anyone else.
     if (!job.approach && u.footprint > 0) {
-      this.sharedRoute = { cells, goal: cells[cells.length - 1], domain: job.domain, footprint: u.footprint, version: this.grid.stampVersion };
+      this.sharedRoute = { cells, goal: cells[cells.length - 1], domain: job.domain, footprint: u.footprint, version: this.grid.stampVersion, seer: job.ground === this.grid ? -1 : u.owner, know: job.know };
     }
     // The unit has walked on since the search began; the route starts where the search did,
     // so mend the first stretch onto where it stands now rather than teleport it back.
-    this.installRoute(u, cells, job.tx, job.ty, job.approach, job.blocked, job.domain);
+    this.installRoute(u, cells, job.tx, job.ty, job.approach, job.blocked, job.domain, job.ground, job.know);
     if (u.path.length && Math.hypot(u.path[0][0] - u.x, u.path[0][1] - u.y) > PATHING_CELL * 2) {
       const [sx, sy] = this.grid.footprintAnchor(u.x, u.y, u.footprint);
       const [gx, gy] = this.grid.footprintAnchor(u.path[0][0], u.path[0][1], u.footprint);
       simProfile.tally("pathSearches");
-      const join = findPath(this.grid, [sx, sy], [gx, gy], job.blocked, PATH_REPAIR_EXPANSIONS, job.domain, undefined, u.footprint);
+      const join = findPath(job.ground, [sx, sy], [gx, gy], job.blocked, PATH_REPAIR_EXPANSIONS, job.domain, undefined, u.footprint);
       simProfile.tally("pathExpansions", pathExpansionsSpent());
       const end = join && join.length > 1 ? join[join.length - 1] : null;
       if (join && end && end[0] === gx && end[1] === gy) {
-        const smoothed = smoothPath(this.grid, join, job.blocked, job.domain);
+        const smoothed = smoothPath(job.ground, join, job.blocked, job.domain);
         const pts = smoothed.slice(1).map(([cx, cy]) => this.grid.footprintCenter(cx, cy, u.footprint)) as Array<[number, number]>;
         u.path = [...pts, ...u.path.slice(1)];
       }
@@ -42094,6 +42281,9 @@ export class SimWorld {
     approach: { hx: number; hy: number } | undefined;
     blocked: ((cx: number, cy: number) => boolean) | undefined;
     domain: PathDomain;
+    /** The ground it is being searched on, and what its owner knew of it when it began. */
+    ground: PathingGrid;
+    know: number;
   } | null = null;
   /** The job's own working set — allocated on the first escalation, kept for the match. */
   private jobScratch: PathScratch | null = null;
@@ -42126,7 +42316,7 @@ export class SimWorld {
    * thing that changes what the route is a route through. Bodies are not its problem —
    * repairs mend a route around those as it is walked.
    */
-  private sharedRoute: { cells: Array<[number, number]>; goal: [number, number]; domain: PathDomain; footprint: number; version: number } | null = null;
+  private sharedRoute: { cells: Array<[number, number]>; goal: [number, number]; domain: PathDomain; footprint: number; version: number; seer: number; know: number } | null = null;
   /** Did the last ground `pathTo` come back SHORT — a best-effort route that does not arrive, with
    *  neither a shared route nor a detour taking it the rest of the way? (AttackMoveResume) */
   private planShort = false;
@@ -42223,10 +42413,11 @@ export class SimWorld {
     const gap = Math.max(Math.abs(goal[0] - end[0]), Math.abs(goal[1] - end[1]));
     if (gap === 0 || gap > BODY_GAP_CELLS) return false;
     const n = Math.max(1, u.footprint);
+    const ground = this.groundFor(u);
     for (let k = 1; k <= gap; k++) {
       const x = Math.round(end[0] + ((goal[0] - end[0]) * k) / gap);
       const y = Math.round(end[1] + ((goal[1] - end[1]) * k) / gap);
-      if (!this.grid.footprintClear(x, y, n, domain)) return false;
+      if (!ground.footprintClear(x, y, n, domain)) return false;
     }
     return true;
   }
@@ -42241,11 +42432,12 @@ export class SimWorld {
     domain: PathDomain,
     ring?: (cx: number, cy: number) => number,
   ): boolean {
-    const startRegion = this.grid.regionAt(start[0], start[1], domain, u.footprint);
+    const ground = this.groundFor(u);
+    const startRegion = ground.regionAt(start[0], start[1], domain, u.footprint);
     if (startRegion < 0) return false;
     const goalRegion = ring
-      ? this.grid.regionNear(goal[0], goal[1], domain, u.footprint)
-      : this.grid.regionNear(goal[0], goal[1], domain, u.footprint, 2);
+      ? ground.regionNear(goal[0], goal[1], domain, u.footprint)
+      : ground.regionNear(goal[0], goal[1], domain, u.footprint, 2);
     return goalRegion === startRegion; // otherwise a wall, not a detour
   }
 
@@ -42316,9 +42508,10 @@ export class SimWorld {
     // escalation were — so it is safe here, at the floor and to a near node.
     const crowd = this.clearanceBlocker(u, start, true);
     const plain = this.clearanceBlocker(u, start);
+    const ground = this.groundFor(u);
     const open = (wx: number, wy: number, blocked: typeof plain): boolean => {
       const [cx, cy] = this.grid.footprintAnchor(wx, wy, n);
-      return this.grid.footprintClear(cx, cy, n, domain) && !(blocked && blocked(cx, cy));
+      return ground.footprintClear(cx, cy, n, domain) && !(blocked && blocked(cx, cy));
     };
     // 1. Drop the queued nodes that are no longer traversable (by the plain reading: a node
     //    a walker is crossing is still ours to aim at — the crowd reading is for the ROUTE).
@@ -42338,7 +42531,7 @@ export class SimWorld {
       blocked = pred;
       simProfile.tally("pathSearches");
       const searchAt = perfNow();
-      cells = findPath(this.grid, start, goal, pred, RepairBudget.expansions, domain, undefined, n);
+      cells = findPath(ground, start, goal, pred, RepairBudget.expansions, domain, undefined, n);
       simProfile.tally("pathExpansions", pathExpansionsSpent());
       simProfile.gauge("pathSearch", perfNow() - searchAt);
       const end = cells && cells.length > 1 ? cells[cells.length - 1] : null;
@@ -42350,7 +42543,7 @@ export class SimWorld {
     //    cell of the search, so the remainder starts after it — except that the final point
     //    of a route may be pathTo's sub-cell settling nudge rather than a cell centre, and
     //    that one is kept.
-    const smoothed = smoothPath(this.grid, cells, blocked, domain);
+    const smoothed = smoothPath(ground, cells, blocked, domain);
     const pts = smoothed.slice(1).map(([cx, cy]) => this.grid.footprintCenter(cx, cy, n)) as Array<[number, number]>;
     const keepFrom = k === u.path.length - 1 ? k : k + 1;
     // …and LOOPS cut out of the result (withoutLoops): a mend is made to the next queued node, and
@@ -42652,7 +42845,8 @@ export class SimWorld {
     // exactly the path this sits on (a mover about to give up). Two cells of slack around
     // the goal, as before: the ordered point is very often the middle of something, or
     // ground pressed against a wall, and standing a body away from it is arriving.
-    const startRegion = this.grid.regionAt(start[0], start[1], domain, n);
+    const ground = this.groundFor(u); // as far as its owner knows: giving up is a refusal too
+    const startRegion = ground.regionAt(start[0], start[1], domain, n);
     if (startRegion < 0) return false;
     // An APPROACH names a thing standing on the point, not the point (pathTo's `approach`,
     // remembered on the unit as chaseHX/chaseHY exactly as pathTo itself re-reads it). Its
@@ -42671,7 +42865,7 @@ export class SimWorld {
     } else if (u.chaseHX > 0 && tx === u.chaseX && ty === u.chaseY) {
       slack += Math.ceil(Math.max(u.chaseHX, u.chaseHY) / PATHING_CELL);
     }
-    const goalRegion = this.grid.regionNear(goal[0], goal[1], domain, n, slack);
+    const goalRegion = ground.regionNear(goal[0], goal[1], domain, n, slack);
     if (startRegion === goalRegion) return true;
     // …or through a Way Gate: the far side of one is as reachable as anywhere else (gateHop).
     return goalRegion >= 0 && this.waygatesSeen && this.gateBetween(u, startRegion, goalRegion, tx, ty) !== null;
@@ -42720,6 +42914,8 @@ export class SimWorld {
     const ownX0 = sx - half; // the unit's own footprint (reservation-exempt) origin
     const ownY0 = sy - half;
     const domain = pathDomain(self);
+    const ground = this.groundFor(self); // …and every search given this blocker is run on the same
+
     // TERRAIN first, and in one read. `walkable` is the dearer of the two tests (bounds,
     // the wpm flag, then both stamp layers) and it is the one that rejects — so asking it
     // n² times per cell, for a cell A* revisits from up to eight neighbours, was the bulk
@@ -42738,11 +42934,11 @@ export class SimWorld {
     // same rule over its own copy of the layers (crates/sim-kernel `Blocker`). Change one, change
     // the other — tools/tests/sim-kernel-path-test.cjs compares them.
     const wall: Blocked = (cx: number, cy: number): boolean => {
-      if (this.grid.footprintClear(cx, cy, n, domain)) return false;
+      if (ground.footprintClear(cx, cy, n, domain)) return false;
       if (Math.abs(cx - sx) >= n || Math.abs(cy - sy) >= n) return true;
       for (let y = cy - half; y < cy - half + n; y++)
         for (let x = cx - half; x < cx - half + n; x++)
-          if (!this.grid.walkable(x, y, domain) && !(x >= ownX0 && x < ownX0 + n && y >= ownY0 && y < ownY0 + n)) return true;
+          if (!ground.walkable(x, y, domain) && !(x >= ownX0 && x < ownX0 + n && y >= ownY0 && y < ownY0 + n)) return true;
       return false;
     };
     // A ghosting worker walks THROUGH the crowd (noCollision), so nobody's body is in its
@@ -42809,6 +43005,7 @@ export class SimWorld {
       if (u.giveWay) continue; // standing still for whoever is walking round it: no step, no mend
       // Proactively reroute around units that have stopped across our path since
       // it was computed (issue #6), before we grind into them (checkStuck backstop).
+      this.groundNews(u); // …and around a building that has come into sight since
       this.repathPoll(u, dt);
       let budget = u.speed * dt;
       // A thing with no turn rate (a structure's "-") has no heading to wait for.
@@ -42948,6 +43145,7 @@ export class SimWorld {
         if (due && !(u.blockedT < BODY_BLOCK_TIME && this.bodyBlocks(u, PATHING_CELL * 2))) {
           if (u.waypoint < u.path.length && !u.flying) {
             simProfile.begin("sim.world.move.walk.blocked");
+            this.meetHidden(u);
             this.makeWay(u); // ask an idle/parked ally standing in the gap to shuffle over
             // A repair that finds nothing is "wait" — and the unit is already waiting: it is
             // standing at the block it could not take, and it asks again in

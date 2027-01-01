@@ -92,6 +92,21 @@ To change the kernel: install rustup (the crate's `rust-toolchain.toml` pins the
 and commit the source and the generated file together. CI's `kernel` job rebuilds and fails if the
 checked-in bytes are not what the source makes (`pnpm kernel:check`).
 
+## A view of the grid
+
+A unit's route is searched over the ground its OWNER knows (docs/multiplayer.md "What a refusal
+gives away"), which is a `GroundView`: a `PathingGrid` with the hidden buildings taken back out. To
+the kernel a view is three more DOMAINS, numbered from `VIEW_DOMAINS` (`VIEW` in lib.rs), three to a
+player. Such a domain has no layers of its own, only a clearance map, which TypeScript makes and
+copies in whole (`GridKernel.putView`) whenever the view has moved on: a cell is open where its
+clearance is not 0. Bodies are the true grid's for everybody. So `PathingGrid.kernelDomain` is the
+one door to a domain's number, and a sliced search asks it again at every slice.
+
+A view is derived and exact: `tools/tests/sim-ground-view-test.cjs` compares it, its regions and the
+routes over it with a grid that never had those buildings. With eight players and 175 buildings
+hidden from each it costs under 2 ms a player at each felled tree (every one of them searching that
+step), and nothing at all where nothing is hidden. Measured before its arrays were flat it was 17.
+
 ## The switches
 
 - `SimKernel.enabled = false` — every search in TypeScript. `OW3_KERNEL=off` does it for a Node run.

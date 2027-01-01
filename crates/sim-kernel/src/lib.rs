@@ -34,6 +34,9 @@ const WATER: i32 = 1;
 const AMPHIBIOUS: i32 = 2;
 const AIR: i32 = 3;
 const GHOST: i32 = 4;
+/// From here up, the ground as ONE PLAYER knows it: a clearance map per (player, domain) that the
+/// page makes and keeps current (src/sim/groundView.ts). A cell is open where its clearance is not 0.
+const VIEW: i32 = 5;
 
 const NEIGHBOR_DX: [i32; 8] = [1, -1, 0, 0, 1, 1, -1, -1];
 const NEIGHBOR_DY: [i32; 8] = [0, 0, 1, -1, 1, -1, 1, -1];
@@ -71,7 +74,8 @@ struct Grid {
     /// Set to 1 by the page whenever a stamp or a terrain flag changes; the clearance maps are
     /// rebuilt on the next question (PathingGrid.regionsDirty's twin).
     dirty: Vec<u8>,
-    clearance: [Vec<u8>; 5],
+    /// By domain; the views after the five.
+    clearance: Vec<Vec<u8>>,
     clearance_ok: [bool; 5],
 }
 
@@ -87,6 +91,9 @@ impl Grid {
             return false;
         }
         let i = (y * self.w + x) as usize;
+        if domain >= VIEW {
+            return self.clearance[domain as usize][i] > 0;
+        }
         if domain == AIR {
             return self.flags[i] & UNFLYABLE == 0;
         }
@@ -106,6 +113,9 @@ impl Grid {
     /// PathingGrid.clearanceMap: the side of the largest all-walkable square with its LOW corner
     /// on each cell, capped at FOOT_MAX. One backward pass.
     fn freshen(&mut self, domain: i32) {
+        if domain >= VIEW {
+            return; // the page's to keep
+        }
         if self.dirty[0] != 0 {
             self.dirty[0] = 0;
             self.clearance_ok = [false; 5];
@@ -755,7 +765,7 @@ pub extern "C" fn init(w: i32, h: i32, origin_x: f64, origin_y: f64) {
         res: vec![0; size],
         claims: vec![0; size],
         dirty: vec![1; 1],
-        clearance: [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+        clearance: vec![Vec::new(); VIEW as usize],
         clearance_ok: [false; 5],
     };
     #[allow(static_mut_refs)]
@@ -783,6 +793,21 @@ pub extern "C" fn ptr_claims() -> *mut u16 {
 #[no_mangle]
 pub extern "C" fn ptr_dirty() -> *mut u8 {
     kernel().grid.dirty.as_mut_ptr()
+}
+
+/// A view's clearance map, for the page to write.
+#[no_mangle]
+pub extern "C" fn ptr_view(domain: i32) -> *mut u8 {
+    let g = &mut kernel().grid;
+    let d = domain as usize;
+    if g.clearance.len() <= d {
+        g.clearance.resize(d + 1, Vec::new());
+    }
+    let size = (g.w * g.h) as usize;
+    if g.clearance[d].len() != size {
+        g.clearance[d] = vec![0; size];
+    }
+    g.clearance[d].as_mut_ptr()
 }
 
 /// The path buffer, with room for `cells` cells.

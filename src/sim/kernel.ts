@@ -1,4 +1,5 @@
 import { KERNEL_WASM_BASE64 } from "./kernelBytes.generated";
+import type { PathDomain } from "./pathing";
 
 // THE SIM KERNEL (issue #499): the pathfinder's inner loop, compiled from Rust to WebAssembly
 // (crates/sim-kernel). Read docs/sim-kernel.md before touching this file, pathfind.ts's dispatch
@@ -39,7 +40,7 @@ export interface BlockSpec {
   /** Its own anchor cell: the cells of its own block are never in its way. */
   sx: number;
   sy: number;
-  domain: string;
+  domain: PathDomain;
 }
 
 /** SimWorld.approachRing as data: the box being walked up to, and the mover's footprint. */
@@ -54,7 +55,10 @@ export interface RingSpec {
 type Cell = [number, number];
 
 /** PathDomain → the kernel's number for it (crates/sim-kernel/src/lib.rs). */
-const DOMAIN: Record<string, number> = { ground: 0, water: 1, amphibious: 2, air: 3, ghost: 4 };
+export const KERNEL_DOMAIN: Record<PathDomain, number> = { ground: 0, water: 1, amphibious: 2, air: 3, ghost: 4 };
+/** …and from here up, the VIEWS: a clearance map per (player, domain) of the ground as that player
+ *  knows it, which the page makes and hands over whole (groundView.ts). */
+export const VIEW_DOMAINS = 5;
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -64,6 +68,7 @@ interface Exports {
   ptr_res(): number;
   ptr_claims(): number;
   ptr_dirty(): number;
+  ptr_view(domain: number): number;
   path_buf(cells: number): number;
   begin(
     ctx: number, fx: number, fy: number, tx: number, ty: number, budget: number, domain: number,
@@ -144,19 +149,34 @@ export class GridKernel {
     this.u8[this.dirtyOff] = 1;
   }
 
+  /** A view's clearance map (`VIEW_DOMAINS`), copied in whole. */
+  putView(domain: number, map: Uint8Array): void {
+    const at = this.ex.ptr_view(domain);
+    this.settle(); // a view's first map is a new allocation
+    this.u8.set(map, at);
+  }
+
+  /** `SimKernel.verify`'s question of a view: is the copy still the map? */
+  checkView(domain: number, map: Uint8Array): void {
+    const at = this.ex.ptr_view(domain);
+    for (let i = 0; i < map.length; i++) if (this.u8[at + i] !== map[i]) throw new Error(`sim kernel: view ${domain} differs at cell ${i}`);
+  }
+
+  /** `domain` and `blockDomain` are the kernel's own numbers (PathingGrid.kernelDomain). */
   begin(
     ctx: number,
     from: Cell,
     to: Cell,
     budget: number,
-    domain: string,
+    domain: number,
     block: BlockSpec | undefined,
+    blockDomain: number,
     ring: RingSpec | undefined,
     floorOn: boolean,
   ): void {
     this.ex.begin(
-      ctx, from[0], from[1], to[0], to[1], budget, DOMAIN[domain],
-      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, block ? DOMAIN[block.domain] : 0,
+      ctx, from[0], from[1], to[0], to[1], budget, domain,
+      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain,
       ring ? 1 : 0, ring ? ring.tx : 0, ring ? ring.ty : 0, ring ? ring.hx : 0, ring ? ring.hy : 0, ring ? ring.n : 0,
       floorOn ? 1 : 0,
     );
@@ -189,7 +209,7 @@ export class GridKernel {
   }
 
   /** pathfind.ts smoothPath: the cells that are real corners. */
-  smooth(cells: Cell[], domain: string, block: BlockSpec | undefined): Cell[] {
+  smooth(cells: Cell[], domain: number, block: BlockSpec | undefined, blockDomain: number): Cell[] {
     const count = cells.length;
     const at = this.ex.path_buf(count) >> 2;
     this.settle();
@@ -199,8 +219,8 @@ export class GridKernel {
       p[at + i * 2 + 1] = cells[i][1];
     }
     const kept = this.ex.smooth(
-      count, DOMAIN[domain],
-      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, block ? DOMAIN[block.domain] : 0,
+      count, domain,
+      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain,
     );
     this.settle();
     // The kernel compacts x,y pairs in place; hand back fresh cells for the ones it kept.
@@ -229,7 +249,9 @@ export function makeGridKernel(w: number, h: number, originX: number, originY: n
  */
 export class KernelSearch {
   private readonly token: number;
-  constructor(private readonly k: GridKernel) {
+  /** `sync` brings the kernel's copies of what this search reads up to date: a sliced search reads
+   *  the ground as it is at each SLICE, and a view of it is the page's to send. */
+  constructor(private readonly k: GridKernel, private readonly sync: () => void) {
     this.token = ++k.jobToken;
   }
   private get live(): boolean {
@@ -239,7 +261,9 @@ export class KernelSearch {
     return this.live ? this.k.expansions(1) : 0;
   }
   run(sliceMax: number): boolean {
-    return this.live ? this.k.run(1, sliceMax) : true;
+    if (!this.live) return true;
+    this.sync();
+    return this.k.run(1, sliceMax);
   }
   arrived(): boolean {
     return this.live ? this.k.arrived(1) : false;
