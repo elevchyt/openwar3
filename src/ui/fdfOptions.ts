@@ -19,6 +19,7 @@ import {
 import { applyVideoOptions } from "../render/videoQuality";
 import { applyHealthBarOptions } from "../render/worldOverlays";
 import { applyHotkeyOptions } from "../data/hotkeys";
+import { applyRangeIndicatorOptions } from "../game/rangeIndicator";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 import { bindMaxZoomRow } from "./maxZoomRow";
@@ -132,7 +133,7 @@ export async function mountOptions(
   // per frame by the world overlays, so a bar changes colour as the pulldown is used — the
   // "Hotkeys:" row (issue #142), which the HUD's key handler asks before every keystroke — and
   // the two scroll sliders, which the camera asks every frame (render/scrollOptions.ts).
-  const applyGameplay = (opts: Options): void => { applyHealthBarOptions(opts); applyHotkeyOptions(opts); applyScrollOptions(opts); applyHudOptions(opts); applyVoiceOptions(opts); };
+  const applyGameplay = (opts: Options): void => { applyHealthBarOptions(opts); applyHotkeyOptions(opts); applyRangeIndicatorOptions(opts); applyScrollOptions(opts); applyHudOptions(opts); applyVoiceOptions(opts); };
 
   const num = (v: unknown, fallback: number): number => (typeof v === "number" ? v : fallback);
   const str = (v: unknown, fallback: string): string => (typeof v === "string" ? v : fallback);

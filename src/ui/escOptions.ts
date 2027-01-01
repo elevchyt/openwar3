@@ -15,6 +15,7 @@ import {
 import { applyVideoOptions } from "../render/videoQuality";
 import { applyHealthBarOptions } from "../render/worldOverlays";
 import { applyHotkeyOptions } from "../data/hotkeys";
+import { applyRangeIndicatorOptions } from "../game/rangeIndicator";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { bindVoiceRow } from "./voiceOptions";
 import { bindMaxZoomRow } from "./maxZoomRow";
@@ -133,6 +134,7 @@ export class EscOptions {
     applyVideoOptions(opts);
     applyHealthBarOptions(opts);
     applyHotkeyOptions(opts);
+    applyRangeIndicatorOptions(opts);
     applyScrollOptions(opts);
     applyHudOptions(opts);
     applyVoiceOptions(opts);
@@ -150,6 +152,7 @@ export class EscOptions {
       if (d.panel === "gameplay") {
         applyHealthBarOptions(this.working);
         applyHotkeyOptions(this.working);
+        applyRangeIndicatorOptions(this.working);
         applyScrollOptions(this.working);
         applyHudOptions(this.working);
         applyVoiceOptions(this.working);

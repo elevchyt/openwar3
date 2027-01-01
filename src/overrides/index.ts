@@ -229,6 +229,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorBackdrop", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    { frame: "RangeIndicatorsCheckBox", into: "GameplayPanel" }, // under it (game/rangeIndicator.ts)
+    { frame: "RangeIndicatorsLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
     // after its anchor.
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
@@ -359,6 +361,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorButton", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    { frame: "RangeIndicatorsCheckBox", into: "GameplayPanel" }, // under it (game/rangeIndicator.ts)
+    { frame: "RangeIndicatorsLabel", into: "GameplayPanel" },
     { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" }, // under it (PR #488)
     { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each

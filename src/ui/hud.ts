@@ -9,6 +9,7 @@ import {
   ALLY_DOT_COLOR, armorDamageReduction, attackSpeedRung, campMarker, ENEMY_DOT_COLOR, gameNum, INFO_PANEL, moveSpeedRung,
   NEUTRAL_DOT_COLOR, SELF_DOT_COLOR, upkeepBandIndex, upkeepBands,
 } from "../data/gameplayConstants";
+import type { AbilityDef } from "../data/abilities";
 import type { MinimapPing } from "../jass/runtime";
 import { escapeHtml, wc3StripMarkup, wc3ToHtml } from "./wc3Text";
 import { DevToolsDrawer } from "./devTools";
@@ -102,6 +103,9 @@ export interface CommandButton {
   mana?: number; // spell mana cost — shown on the cost row with the game's mana icon
   col: number; // 0–3
   row: number; // 0–2
+  /** The ability behind this button and the rank it shows, for "Show range indicators"
+   *  (game/rangeIndicator.ts). Absent on a button that is no ability. */
+  ranged?: { def: AbilityDef; rank: number };
   /** UNAVAILABLE the way WC3 means it: a prerequisite isn't there (no Barracks yet,
    *  three Heroes already, the Hero level the next rank wants), so the engine swaps
    *  in the icon's desaturated `DISBTN*` art and the button stops being a button —
@@ -1711,6 +1715,7 @@ export class GameHud {
    *  cost row reddens and un-reddens with the stash and the "Requires:" line comes and goes
    *  while the cursor sits still, and `pointerenter` fires only when it moves. */
   private cmdHover = -1;
+  private cmdNow: CommandButton[] = []; // the card as last read off the driver
   /** The gamepad's command-card selector (issue #162): the slot it is on (-1 = none), whether
    *  the D-pad currently owns X (`padLive` — the left stick takes it back), what it was last
    *  reset for (the selection and the card page), and what was last painted. */
@@ -4600,6 +4605,7 @@ export class GameHud {
    *  Cheap enough to run each frame; skips work when nothing changed. */
   private refreshCommandCard(): void {
     const cmds = this.driver.commandCard();
+    this.cmdNow = cmds;
     this.updateCooldownOverlays(cmds); // every frame (cheap) — cmdKey ignores cooldown
     // `desc` is part of the key: a button can keep every other property and still have new
     // TEXT — a tavern hero stays greyed while its yellow "Requires:" line goes from "Altar of
@@ -4804,6 +4810,15 @@ export class GameHud {
       btn.classList.toggle("pad-sel", i === this.padSlot);
       btn.classList.toggle("pad-live", i === this.padSlot && this.padLive);
     });
+  }
+
+  /** The ability button or the pocket the player is READING now — under the cursor, or under the
+   *  gamepad's selector while the D-pad has the card — for the range circle (game/rangeIndicator.ts). */
+  hoveredReach(): { def: AbilityDef; rank: number } | { slot: number } | null {
+    if (this.off) return null;
+    if (this.invHover >= 0) return { slot: this.invHover };
+    const slot = this.cmdHover >= 0 ? this.cmdHover : this.padLive ? this.padSlot : -1;
+    return (slot >= 0 && this.cmdNow.find((b) => b.row * 4 + b.col === slot)?.ranged) || null;
   }
 
   /** The tooltip of the button the selector is on — or none, over an empty slot. */

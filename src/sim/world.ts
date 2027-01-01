@@ -40043,13 +40043,18 @@ export class SimWorld {
     let best: SimUnit | null = null;
     let bestDist = Infinity;
     for (const b of this.units.values()) {
-      if (b.hp <= 0 || !b.building || b.building.constructionLeft > 0) continue;
+      if (!this.isStandingHall(b)) continue;
       if (b.owner !== owner && this.alliedPlayers(owner, b.owner) !== true) continue;
-      if (this.unitReg?.get(b.typeId)?.buffType !== STAFF_PICK_CATEGORIES[0]) continue;
       const dist = Math.hypot(b.x - x, b.y - y);
       if (dist < bestDist) { bestDist = dist; best = b; }
     }
     return best;
+  }
+
+  /** A finished town hall, of any race and any tier: what a Town Portal may be read at. */
+  isStandingHall(b: SimUnit): boolean {
+    if (b.hp <= 0 || !b.building || b.building.constructionLeft > 0) return false;
+    return this.unitReg?.get(b.typeId)?.buffType === STAFF_PICK_CATEGORIES[0];
   }
 
   /** SACRIFICIAL SKULL (`Ablp`, "BlightPlacement") — "Creates an area of Blight at a target

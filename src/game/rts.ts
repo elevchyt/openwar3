@@ -4,6 +4,7 @@ import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { jassOwnerOf, SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
+import { TOWN_PORTAL_CODE, abilityReach } from "./rangeIndicator";
 import { AIMS_AT_A_PLACE, DIRECTIONAL_WAVES, FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
 import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
@@ -630,6 +631,16 @@ export const FROST_TINT = [0.7, 0.82, 1.25] as const;
 // AoE spell (issue #20) — the same idea as the dark-blue "about to be built" ghost
 // (PENDING_GHOST_TINT), so a caught unit reads clearly as "this will be hit".
 const AOE_TARGET_TINT = [0.25, 1.0, 0.25] as const;
+
+/** What a range circle is asked for: an ability at a rank, or whatever is in a pocket. */
+type Ranged = { def: AbilityDef; rank: number } | { slot: number };
+
+/** One circle of "Show range indicators": a stable key for the overlay, a centre and a radius. */
+export interface RangeRing { key: string; x: number; y: number; radius: number }
+
+/** How far outside a town hall's own hull its Town Portal circle stands. Ours: room for the ring to
+ *  clear the building's foundation, which is wider than the hull. */
+const PORTAL_RING_MARGIN = 128;
 
 /** A row whose `Rng1` is the table's "anywhere on the map" — 99999 on every one that says it
  *  (Units\AbilityData.slk: the Town Portal, Mass Teleport, Far Sight, Blink, the reveals). */
@@ -10893,6 +10904,68 @@ export class RtsController {
     const e = this.byId.get(id);
     if (!u || !e || isOffField(u)) return null;
     return this.ringRound(e, u);
+  }
+
+  /**
+   * The circles "Show range indicators" lays on the ground (game/rangeIndicator.ts): how far the
+   * ability or the item under the cursor reaches from whoever would use it — or, with nothing
+   * hovered, the one that is ARMED.
+   *
+   * One circle, round the unit the card belongs to. A group's aimed spell goes to whichever of it
+   * is nearest the click (castFromSelection), but a ring round each of eight Sorceresses is a page
+   * of green; the card is the primary's and so is its range.
+   */
+  rangeRings(hovered: Ranged | null): RangeRing[] {
+    const aimed = hovered ?? this.armedReach();
+    // A shop's own ability is measured from the shop, whoever pressed it (armedCast.shopId).
+    const shopId = hovered || this.orderMode !== "cast" ? undefined : this.armedCast?.shopId;
+    const id = shopId ?? this.primary;
+    const u = id !== null ? this.sim.units.get(id) : undefined;
+    // Somebody else's pockets say what a thing does, never where it would land.
+    if (!aimed || !u || (!shopId && !this.controls(u.id))) return [];
+    let defs: Array<{ def: AbilityDef; rank: number }>;
+    let pressed = false;
+    if ("slot" in aimed) {
+      const held = u.inventory[aimed.slot];
+      pressed = !!held && !!this.items.get(held.itemId)?.usable;
+      defs = !held ? [] : this.sim.itemAbilitiesOf(held).flatMap((aid: string) => {
+        const def = this.sim.itemAbilityDefOf(held.id, aid);
+        return def ? [{ def, rank: 1 }] : [];
+      });
+    } else defs = [aimed];
+    if (defs.some((d) => d.def.code === TOWN_PORTAL_CODE)) return this.portalHalls();
+    const bearer = { radius: u.radius, weaponRange: u.weapons.reduce((r: number, w) => (w.enabled ? Math.max(r, w.range) : r), 0) };
+    const reach = defs.reduce((r: number, d) => Math.max(r, abilityReach(d.def, d.rank, bearer, pressed)), 0);
+    const at = reach > 0 ? this.indicatorRing(u.id) : null;
+    return at ? [{ key: `range-${u.id}`, x: at.x, y: at.y, radius: reach }] : [];
+  }
+
+  /** What is being aimed right now, as `rangeRings` takes it: an armed spell or an armed item (not
+   *  one merely picked up to be moved or dropped, which reaches nowhere). */
+  private armedReach(): Ranged | null {
+    if (this.orderMode === "item" && this.armedItem && this.armedItem.mode !== "move") return { slot: this.armedItem.slot };
+    const cast = this.orderMode === "cast" ? this.armedCast : null;
+    if (!cast) return null;
+    if (cast.shopId) {
+      const def = this.abilities.get(cast.abilityId ?? cast.code);
+      return def ? { def, rank: 1 } : null;
+    }
+    const sheet = this.primary !== null ? this.sim.units.get(this.primary)?.abilities : undefined;
+    const ab = sheet?.find((a) => a.id === cast.code && a.level >= 1) ?? sheet?.find((a) => a.code === cast.code && a.level >= 1);
+    const def = ab && (ab.def ?? this.abilities.get(ab.as ?? ab.id));
+    return ab && def ? { def, rank: ab.level } : null;
+  }
+
+  /** A Scroll of Town Portal reaches the whole map, so what it shows is WHERE it may be read: a
+   *  circle round each of the player's own finished town halls, a step outside the walls. */
+  private portalHalls(): RangeRing[] {
+    const out: RangeRing[] = [];
+    for (const b of this.sim.units.values()) {
+      if (b.owner !== this.localPlayer || !this.sim.isStandingHall(b)) continue;
+      const at = this.indicatorRing(b.id);
+      if (at) out.push({ key: `range-${b.id}`, x: at.x, y: at.y, radius: b.radius + PORTAL_RING_MARGIN });
+    }
+    return out;
   }
 
   /** Ground-circles for the units currently inside the live drag-box, so the player previews

@@ -816,6 +816,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   through the install door's own writer (`PickedInstall.saveCustomKeys`). An AUTOCAST button's left
   click and key always CAST (only a stance, `isStance`, toggles on them); the switch is the right
   click alone, as in the original (a double tap of the hotkey was tried and taken back out).
+- **Range indicators:** the optional green circle round a caster (Options → Gameplay, off by default,
+  [`docs/hotkeys.md`](docs/hotkeys.md) "Showing how far a button reaches") takes every distance from
+  [`src/game/rangeIndicator.ts`](src/game/rangeIndicator.ts). A new ability whose reach is not its
+  `Rng1`/`Area1` gets its rule there, and a global one never has a circle.
 - **Tooltips:** read [`docs/tooltips.md`](docs/tooltips.md) before touching the slab a command button raises, the
   world hover slab, or anything that composes a line into either. Do **not** go looking for its FrameDef — there
   isn't one, and `UI\MiscUI.txt` says why in as many words ("not created through the use of FrameDef files"). Its

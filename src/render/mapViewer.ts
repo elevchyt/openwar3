@@ -70,6 +70,7 @@ import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type Co
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
 import { RtsController, ILLUSION_TINT, RAISED_TINT, RAISED_ICON_TINT, MIRRORED_CHEATS, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
+import { rangeIndicatorsOn } from "../game/rangeIndicator";
 import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView } from "../game/mapScreen";
@@ -891,6 +892,10 @@ const AOE_TREE_TINT = [0.2, 2.6, 0.2, 1];
 const INDICATOR_BLINK = 0.35;
 const FLASH_ON = 0.23;
 const RING_TEX_UNIT = "ui\\Feedback\\selectioncircle\\SelectionCircleUnit.blp";
+/** "Show range indicators" (game/rangeIndicator.ts): its green, softer than the selection ring's
+ *  pure one so the two are never taken for each other, and the ms it fades up over. Both ours. */
+const RANGE_TINT: [number, number, number] = [0.42, 1, 0.45];
+const RANGE_FADE_MS = 120;
 const RING_TEX_BUILDING = "ui\\Feedback\\selectioncircle\\SelectionCircleBuilding.blp";
 // selectioncircle.mdx's native half-width in world units — the ring's outer edge sat at
 // scale·38, so half-width = scale·38 keeps a ring the same size it used to draw.
@@ -13646,6 +13651,7 @@ export class MapViewerScene {
     this.showFlags(this.rallyFlagModel, this.rallyFlags, this.rts?.rallyFlags() ?? []);
     this.showFlags(this.queueFlagModel, this.queueFlags, this.rts?.queueMarkers() ?? []);
     this.updateAoeCircle();
+    this.updateRangeRings(live);
     this.tickFlashCircles(dt, live);
     // Prune ring overlay entries that weren't repainted this frame.
     for (const key of this.ringKeys) if (!live.has(key)) this.ringSplats?.remove(key);
@@ -13693,6 +13699,23 @@ export class MapViewerScene {
     // …DOTTED for one of ours an ally is driving under shared control (issue #397).
     this.ringSplats.add(key, info.x, info.y, half, texture, { tint: [vcolor[0], vcolor[1], vcolor[2]], mask: true, dotted: !!info.dashed, floor: info.deck });
     live.add(key);
+  }
+
+  /** "Show range indicators" (Options → Gameplay, off by default): the circle of how far the
+   *  hovered or armed ability or item reaches, round whoever would use it. What to draw and how
+   *  big is rts.rangeRings'; here it is only laid on the ground, fading up over RANGE_FADE_MS so a
+   *  cursor crossing the card on its way elsewhere does not flash one. On the wall clock: a
+   *  paused match's card can still be read. */
+  private rangeSince = 0;
+  private updateRangeRings(live: Set<string>): void {
+    const rings = (rangeIndicatorsOn() && this.ringSplats && this.rts?.rangeRings(this.hud?.hoveredReach() ?? null)) || [];
+    const now = performance.now();
+    this.rangeSince = rings.length ? this.rangeSince || now : 0;
+    const alpha = Math.min(1, (now - this.rangeSince) / RANGE_FADE_MS);
+    for (const r of rings) {
+      this.ringSplats!.add(r.key, r.x, r.y, r.radius + 8, RING_TEX_UNIT, { tint: RANGE_TINT, range: r.radius, alpha });
+      live.add(r.key);
+    }
   }
 
   /** AoE cast indicator at the cursor while a point-target area spell (Blizzard,
@@ -18633,6 +18656,7 @@ export class MapViewerScene {
             tip: maxed ? `${def.name} - [|cffffcc00Level ${def.levels}|r]` : tip,
             desc,
             col, row, disabled: !canLearn,
+            ranged: { def, rank: shown },
             silent: !canLearn, // a skill that cannot be taken now says nothing when pressed
           }));
         }
@@ -19168,6 +19192,7 @@ export class MapViewerScene {
         desc: (reversed ? def.unUberTip || this.abilityDesc(def, ab.level) : formWords ? this.tipText(formWords.description) : this.abilityDesc(def, ab.level)) + this.requirementLine(ab.id),
         mana: manaCost,
         ...(morphPrice ?? {}),
+        ranged: { def, rank: ab.level },
         cantAfford: !!morphPrice && this.rts.stashFor(su.owner).gold < morphPrice.gold || !!morphPrice && this.rts.stashFor(su.owner).lumber < morphPrice.lumber || !!morphPrice && this.rts.foodRefusal(su.owner, morphPrice.food) !== "",
         col, row,
         // Mana is the ONE price WC3 draws: short of it, the icon goes deep blue (see

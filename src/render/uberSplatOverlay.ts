@@ -17,6 +17,7 @@
 // the viewer's cache goes stale and it draws the next frame's world with our shader.
 
 import { CELL, cornerHeight, type TerrainData } from "../world/terrain";
+import { rangeStyle } from "../game/rangeStyle";
 import { pipelineState } from "./glPipelineState";
 
 const VERT_SRC = `
@@ -33,13 +34,19 @@ void main() {
 }`;
 
 const FRAG_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float; // a range circle is measured in world units out to thousands: a phone's mediump is not enough
+#else
 precision mediump float;
+#endif
 uniform sampler2D uTex;
 uniform vec3 uTint;
 uniform float uAlpha; // whole-splat opacity — a temporary spell splat's Birth/Pause/Decay fade
 uniform float uMask;
 uniform float uDotted; // 1 = the DOTTED ring (shared control, issue #397)
 uniform float uHalf; // ring outer radius in WORLD units (the splat half-width) — for mask mode
+uniform float uRange; // a RANGE indicator's radius in world units, 0 = not one (game/rangeIndicator.ts)
+uniform float uRangeStyle; // which of its looks
 uniform float uLit; // 1 = shaded by the hour, exactly as the ground under it is
 uniform vec3 uAmbient;
 uniform vec3 uDiffuse;
@@ -49,6 +56,31 @@ varying vec3 vNormal;
 void main() {
   // Clip to the splat's [0,1] box: cells we tessellated may spill past it.
   if (vUv.x < 0.0 || vUv.x > 1.0 || vUv.y < 0.0 || vUv.y > 1.0) discard;
+  if (uRange > 0.5) {
+    // RANGE INDICATOR: procedural like the selection ring below, and deliberately quieter. Every
+    // width is in WORLD units, so a reach of 200 and one of 1200 are drawn with the same line.
+    vec2 q = (vUv - 0.5) * 2.0 * uHalf;
+    float d = length(q);
+    float in_ = uRange - d;                     // world units INSIDE the edge (negative = outside)
+    float a = 0.0;
+    if (uRangeStyle < 1.5) {                    // 1: a hairline
+      a = 0.62 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(3.0, 6.0, in_));
+    } else if (uRangeStyle < 2.5) {             // 2: fine dashes, the same length at any radius
+      float n = max(12.0, floor(6.2831853 * uRange / 64.0 + 0.5));
+      float s = abs(fract(atan(q.y, q.x) / 6.2831853 * n) - 0.5) * 6.2831853 * uRange / n; // units from the dash's middle
+      a = 0.8 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(4.0, 7.0, in_)) * (1.0 - smoothstep(17.0, 20.0, s));
+    } else if (uRangeStyle < 3.5) {             // 3: a hairline that fades inward
+      float line = 0.5 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(2.5, 5.5, in_));
+      float glow = 0.34 * step(0.0, in_) * pow(1.0 - clamp(in_ / min(130.0, uRange * 0.5), 0.0, 1.0), 2.0);
+      a = max(line, glow);
+    } else {                                    // 4: a faint disc with an edge
+      float line = 0.5 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(2.5, 5.5, in_));
+      a = max(line, 0.12 * smoothstep(-1.5, 1.5, in_));
+    }
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(uTint, a * uAlpha);
+    return;
+  }
   if (uMask > 0.5) {
     // Selection ring — drawn PROCEDURALLY, not from the BLP. WC3's SelectionCircle BLP is
     // a 2px hairline on an opaque black field, authored for additive blend; painted as a
@@ -107,6 +139,7 @@ interface SplatEntry {
   additive: boolean; // ADDITIVE blend vs alpha blend (default)
   mask: boolean; // draw a PROCEDURAL `tint` ring from UV, ignoring the texture (selection rings)
   dotted: boolean; // …broken into the dotted ring's eight arcs (`mask` only)
+  range: number; // a range indicator's radius in world units (0 = this is not one)
   unlit: boolean; // an aiming mark, not ground: the hour does not shade it
   half: number; // the splat half-width in world units (ring outer radius, for `mask`)
   alpha: number; // whole-splat opacity (1 = as-authored); driven by setAlpha for fading splats
@@ -129,6 +162,9 @@ export interface SplatOptions {
   mask?: boolean;
   /** With `mask`: the DOTTED ring — a unit of ours an ally is commanding (issue #397). */
   dotted?: boolean;
+  /** A RANGE INDICATOR of this radius in world units: a procedural circle of its own, quieter than
+   *  the selection ring. `scale` is then only the square it is drawn in, a little wider than it. */
+  range?: number;
   alpha?: number;
   /** An aiming mark (the spell's area circle) keeps its own colours at night; ground does not. */
   unlit?: boolean;
@@ -175,6 +211,8 @@ export class UberSplatOverlay {
   private uMask: WebGLUniformLocation;
   private uDotted: WebGLUniformLocation;
   private uHalf: WebGLUniformLocation;
+  private uRange: WebGLUniformLocation;
+  private uRangeStyle: WebGLUniformLocation;
   private uLit: WebGLUniformLocation;
   private uAmbient: WebGLUniformLocation;
   private uDiffuse: WebGLUniformLocation;
@@ -199,6 +237,8 @@ export class UberSplatOverlay {
     this.uMask = gl.getUniformLocation(this.program, "uMask")!;
     this.uDotted = gl.getUniformLocation(this.program, "uDotted")!;
     this.uHalf = gl.getUniformLocation(this.program, "uHalf")!;
+    this.uRange = gl.getUniformLocation(this.program, "uRange")!;
+    this.uRangeStyle = gl.getUniformLocation(this.program, "uRangeStyle")!;
     this.uLit = gl.getUniformLocation(this.program, "uLit")!;
     this.uAmbient = gl.getUniformLocation(this.program, "uAmbient")!;
     this.uDiffuse = gl.getUniformLocation(this.program, "uDiffuse")!;
@@ -227,6 +267,7 @@ export class UberSplatOverlay {
       prev.additive = opts?.additive ?? false;
       prev.mask = opts?.mask ?? false;
       prev.dotted = opts?.dotted ?? false;
+      prev.range = opts?.range ?? 0;
       prev.unlit = opts?.unlit ?? false;
       prev.half = scale;
       prev.alpha = opts?.alpha ?? 1;
@@ -241,7 +282,7 @@ export class UberSplatOverlay {
     const posBuf = createBuffer(gl, gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
     const uvBuf = createBuffer(gl, gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
     const normalBuf = createBuffer(gl, gl.ARRAY_BUFFER, normal, gl.STATIC_DRAW);
-    this.entries.set(key, { posBuf, uvBuf, normalBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, dotted: opts?.dotted ?? false, unlit: opts?.unlit ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
+    this.entries.set(key, { posBuf, uvBuf, normalBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, dotted: opts?.dotted ?? false, range: opts?.range ?? 0, unlit: opts?.unlit ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
     // Decode the BLP once (synchronous); the GL texture is uploaded lazily in render().
     if (!this.textures.has(texture)) {
       this.textures.set(texture, { canvas: this.loader(texture), tex: null });
@@ -414,6 +455,8 @@ export class UberSplatOverlay {
       gl.uniform1f(this.uMask, e.mask ? 1 : 0);
       gl.uniform1f(this.uDotted, e.dotted ? 1 : 0);
       gl.uniform1f(this.uHalf, e.half);
+      gl.uniform1f(this.uRange, e.range);
+      if (e.range > 0) gl.uniform1f(this.uRangeStyle, rangeStyle());
       gl.uniform1f(this.uLit, light && !e.unlit && !e.additive ? 1 : 0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.bindBuffer(gl.ARRAY_BUFFER, e.posBuf);

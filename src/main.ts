@@ -75,6 +75,7 @@ import { activeProfile, profilePlayerName } from "./data/profiles";
 import { applyVideoOptions } from "./render/videoQuality";
 import { applyHealthBarOptions } from "./render/worldOverlays";
 import { applyHotkeyOptions } from "./data/hotkeys";
+import { applyRangeIndicatorOptions } from "./game/rangeIndicator";
 import { applyScrollOptions } from "./render/scrollOptions";
 import { applyHudOptions } from "./ui/hudLayout";
 import { applyVoiceOptions, setMenuVoiceHost, voiceHear, voicePrerollState, voiceSay } from "./voice/control";
@@ -155,6 +156,8 @@ applyVideoOptions(bootOptions);
 applyHealthBarOptions(bootOptions);
 // …and the panel's "Hotkeys:" row (issue #142), which the HUD's key handler reads live.
 applyHotkeyOptions(bootOptions);
+// …and its "Show range indicators" box, which the match's ground overlay reads every frame.
+applyRangeIndicatorOptions(bootOptions);
 // …and its two scroll sliders, which the camera reads every frame (render/scrollOptions.ts).
 applyScrollOptions(bootOptions);
 // …and the bottom console's two rows, "HUD Sidepanels" and "HUD Scale".

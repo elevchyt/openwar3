@@ -257,6 +257,27 @@ shop's stock, unspent skill points), so the key and a count read as one family.
   `.hud-cmd .hud-count-badge:not(.hud-hotkey-badge)`). That button is
   on every hero's card whether or not there is a point to spend; with none it wears no count.
 
+## Showing how far a button reaches
+
+Options → Gameplay → **"Show range indicators"** (OFF by default), the row under it, is ours as
+well: `RangeIndicatorsCheckBox`, in both panels. While an ability's button or a pocket is hovered,
+and for as long as the order is armed, a soft green circle on the ground shows how far it reaches
+from the unit or building it belongs to. [`src/game/rangeIndicator.ts`](../src/game/rangeIndicator.ts)
+answers how far, `RtsController.rangeRings` round whom, and the ring is drawn by
+`render/uberSplatOverlay.ts` (`SplatOptions.range`).
+
+* **An aimed ability** shows its `Rng1` plus the caster's own radius, because the sim measures a cast
+  from hull to hull (`SimWorld.castGap`): a body the circle touches is in reach. Blink's is its
+  `DataA`, a Moon Well's its `Area1`, and an arrow's (Searing, Cold …) the weapon's range.
+* **A pressed one** shows its `Area1` round the caster when its row says whom it takes (Thunder Clap,
+  Roar, a Scroll of Healing); a summon's `Area1` is only where the bodies are set down. **A passive**
+  shows a circle when it is an aura or a detector.
+* **A global ability has none** (`Rng1` 99999: Far Sight, Mass Teleport, the reveals). The Scroll of
+  Town Portal is global too, and shows a circle round each of the player's own finished town halls.
+* The learn page shows the rank the point would buy. Somebody else's pockets show nothing.
+
+`tools/tests/game-range-indicator-test.cjs` pins the distances.
+
 ## When a change takes effect
 
 The overlay is applied when the registries are built. Grid, being a keyboard scheme rather than

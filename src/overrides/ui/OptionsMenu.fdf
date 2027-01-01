@@ -35,6 +35,7 @@
 //     Healthbars:  [ Default ]                   (ours)
 //     Hotkeys:     [ Legacy  ]                   (ours)
 //     [x] Show hotkeys on command buttons        (ours)
+//     [ ] Show range indicators                  (ours)
 //
 // The SOUND panel loses one row and gains none: "Sound Provider:" and its pulldown GO. In the
 // game it picked the device the engine mixed through (DirectSound, Miles, EAX); a browser has
@@ -187,9 +188,20 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "StandardInfoTextTemplate" {
     Text "SHOW_HOTKEYS_ON_BUTTONS",
 }
 
+// "Show range indicators" (src/game/rangeIndicator.ts) — under it, at the -0.005 the game's own
+// file leaves between two checkboxes.
+Frame "GLUECHECKBOX" "RangeIndicatorsCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, -0.005,
+}
+
+Frame "TEXT" "RangeIndicatorsLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "RangeIndicatorsCheckBox", RIGHT, 0.01, 0.0,
+    Text "SHOW_RANGE_INDICATORS",
+}
+
 // "Maximum Zoom:" — how far OUT the mouse wheel goes, as a camera distance (render/zoomRange.ts;
 // docs/camera.md "Zoom"). Ours: the 1.30.4 client has no player zoom to limit. Under "Show
-// hotkeys on command buttons", and so in the middle of the panel — it pushes Voice Control and
+// range indicators", and so in the middle of the panel — it pushes Voice Control and
 // Detect Gamepad down, past the panel's own bottom rail, which is why the panel now SCROLLS
 // (`GameplayPanelBox` / `GameplayPanelScrollBar` at the end of this section).
 //
@@ -205,7 +217,7 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "StandardInfoTextTemplate" {
 // The caption sits the Disable-checkbox-to-"Keyboard Scroll:" step under the checkbox above it
 // (-0.01), the gap the game's own file leaves where a slider row follows a checkbox row.
 Frame "TEXT" "MaxZoomLabel" INHERITS "StandardInfoTextTemplate" {
-    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, -0.01,
+    SetPoint TOPLEFT, "RangeIndicatorsCheckBox", BOTTOMLEFT, 0.0, -0.01,
     Text "COLON_MAX_ZOOM",
 }
 

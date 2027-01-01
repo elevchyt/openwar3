@@ -310,6 +310,7 @@ export const SUITES = {
     "sim-audio-nostack-test.cjs",
     "sim-audio-loop-reach-test.cjs",
     "sim-options-test.cjs",
+    { file: "game-range-indicator-test.cjs", data: true },
     "custom-keys-test.cjs",
     "custom-keys-editor-test.cjs",
     "general-keys-test.cjs",
