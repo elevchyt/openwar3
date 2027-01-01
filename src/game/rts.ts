@@ -8367,12 +8367,7 @@ export class RtsController {
     // draws YOUR OWN yellow, hand and reticle, inside your own green selection ring.
     if (this.coverGold(u.id) !== null) return { has: true, category: "neutral" };
     if (u.owner === this.localPlayer) return { has: true, category: "friendly" };
-    const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
-    // A WATCHER's cursor reads its OWN diplomacy and never the selection's: it is allied with
-    // every player (`localAlly`), and a unit it has clicked is somebody else's — no click of
-    // its own could do anything to either of them.
-    const hostile = prim && !this.observing ? this.sim.hostile(prim, u) : !this.localAlly(u.owner);
-    return { has: true, category: hostile ? "enemy" : "friendly" };
+    return { has: true, category: this.foeToUs(u) ? "enemy" : "friendly" };
   }
 
   /** The allegiance the armed reticle wears, or null for its resting teal: a reticle is tinted
@@ -13904,7 +13899,16 @@ export class RtsController {
   private enemyUnderCursor(id: number): boolean {
     const u = this.sim.units.get(id);
     if (!u || this.ringAllegiance(u) === "own" || this.guised(u)) return false;
-    const prim = this.primary !== null && this.controls(this.primary) ? this.sim.units.get(this.primary) : undefined;
+    return this.foeToUs(u);
+  }
+
+  /** Is this body an enemy, as the player at THIS screen has it: of the unit their order would go to,
+   *  or of the player when nothing they command is selected. A selection that is somebody else's is
+   *  only being LOOKED at and is never asked: to a creep every creep is a friend and to a shop
+   *  everybody is, so a click on either turned the hand green over the very units whose ring under
+   *  it stayed red (reported with videos). A WATCHER commands nobody, so their own it always is. */
+  private foeToUs(u: SimUnit): boolean {
+    const prim = this.primary !== null && !this.observing && this.controls(this.primary) ? this.sim.units.get(this.primary) : undefined;
     return prim ? this.sim.hostile(prim, u) : this.ringAllegiance(u) === "enemy";
   }
 

@@ -239,6 +239,10 @@ a unit, a building, the minimap and another race's mine are each refused with th
 ("Must target a tree.", "Must haunt gold mine first."), and the command stays armed. The table is
 `SimWorld.gatherRefusal` and `tools/tests/sim-gather-target-test.cjs`.
 
+Whose enemy is asked in one place, `RtsController.foeToUs`: of the selected unit when we COMMAND it,
+else of the player at the screen. A creep, a critter, a shop or an opponent's unit that is selected is
+only being looked at, and asking who ITS enemies are turned the hand green over our own.
+
 The hover HAND (no order armed) reads the same three allegiances. Its tint keeps the art's own
 channels and zeroes the rest: `(127,140,212)` reads `(x,0,0)` on an enemy, `(0,y,0)` on a friend
 and `(x,y,0)` on a neutral. Everything tinted PULSES, teal never does: a triangle over 500 ms in

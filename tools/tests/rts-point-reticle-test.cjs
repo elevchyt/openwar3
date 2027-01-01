@@ -111,6 +111,26 @@ for (const id of ["ANhs", "AOfs", "AEbl", "AEfn", "ANto", "Aeye", "Asta"]) check
 console.log("an item aimed the same way");
 check("Staff of Silence", red("AIse", (def) => { rts.orderMode = "item"; rts.armedCast = null; rts.armedItem = { slot: 0, mode: "usepoint", abilityId: def.id, area: aoeCursorRadius(def) }; }), "grunt flyer");
 
+console.log("the hand with somebody ELSE's unit selected, which is only being looked at");
+{
+  const creep = add(-1, { team: -1 }), other = add(-1, { team: -1 }), shop = add(-1, { team: -1, typeId: "ngme", targetedAs: "structure", moveType: "none" });
+  const pig = add(-1, { team: -1 });
+  shop.neutralPassive = pig.neutralPassive = true;
+  shop.building = { constructionLeft: 0, queue: [] };
+  Object.assign(rts, { orderMode: null, armedCast: null, armedItem: null });
+  const hand = (u) => { rts.hovered = u.id; return rts.hoverInfo().category; };
+  const looks = () => [who.grunt, other, who.ours, shop, pig].map(hand).join(" ");
+  const want = "enemy enemy friendly neutral neutral";
+  for (const [name, u] of Object.entries({ "nothing": null, "our own unit": caster, "a creep": creep, "an opponent's unit": who.flyer, "a shop": shop, "a critter": pig })) {
+    rts.primary = u?.id ?? null;
+    check(`${name}: an enemy and a creep are red, ours green, a shop and a critter yellow`, looks(), want);
+  }
+  rts.observing = true;
+  rts.localAlly = (o) => o >= 0;
+  rts.primary = creep.id;
+  check("a watcher reads every player as a friend and a creep as an enemy, whatever is selected", [hand(who.grunt), hand(other)], ["friendly", "enemy"]);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);
 })();
