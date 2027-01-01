@@ -1,5 +1,5 @@
 // What is drawn ON or BESIDE a body — its health bar, its selection circle, its hover and drag-box
-// rings, its voice tag — is drawn where the BODY is (src/game/simRate.ts, "bodies are drawn BETWEEN
+// rings, its voice tag, a camera riding it — is drawn where the BODY is (src/game/simRate.ts, "bodies are drawn BETWEEN
 // steps"; RtsController.drawnX).
 //
 // The bug this pins: a match played alone draws between steps while it loads (20 steps a second),
@@ -66,6 +66,12 @@ for (const [name, lerpOn, drawn, want] of [
   at("the health bar", bars[0]);
   rts.updateVoiceLabels();
   at("the voice tag", tags[0]);
+  // …and a camera that rides a body: one that does not glide with it shakes the whole picture.
+  rts.primary = 7;
+  rts.orderedSelection = () => [7];
+  const point = (p) => p && { x: p[0], y: p[1] };
+  at("the camera, its portrait held", point(rts.selectedPosition()));
+  at("the camera, its hero key held", point(rts.selectionAnchor()));
 }
 console.log(failed ? `\n${failed} check(s) failed` : "\neverything stands on its unit");
 process.exit(failed ? 1 : 0);

@@ -11327,7 +11327,9 @@ export class RtsController {
     }
   }
 
-  /** World position of the primary selected unit / mine (portrait-click focus). */
+  /** Where the primary selected unit / mine is DRAWN: what a portrait click centres the camera on and
+   *  a HELD portrait rides. Asked of the sim instead, the camera moved 20 times a second under a body
+   *  that glides between, and the picture shook: in a campaign, whose rules run on the page. */
   selectedPosition(): [number, number] | null {
     if (this.selectedMine !== null) {
       const m = this.sim.mines.get(this.selectedMine);
@@ -11335,7 +11337,7 @@ export class RtsController {
     }
     if (this.primary === null) return null;
     const u = this.sim.units.get(this.primary);
-    return u ? [u.x, u.y] : null;
+    return u ? [this.drawnX(u), this.drawnY(u)] : null;
   }
 
   /** Direct access to the headless sim (map wiring: trees/mines/stash). */
