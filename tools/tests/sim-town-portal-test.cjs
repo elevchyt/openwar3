@@ -323,6 +323,20 @@ console.log("\n-- where it goes ------------------------------------------------
   check("…and KEEPS the scroll — it took nobody anywhere", h.inventory[0]?.charges, 1);
 }
 {
+  // …but with ANOTHER hall standing the army goes on to that one, and the scroll is spent. OURS, kept
+  // on purpose: the 1.30.4 client ends the cast there and then and keeps the scroll (docs/items.md).
+  world = newWorld();
+  const h = give(heroAt(6000, 6000), "stwp");
+  const home = hall(1000, 1000);
+  hall(3000, 3000);
+  world.useItem(h.id, 0, home.id, home.x, home.y);
+  step(1);
+  home.hp = 0;
+  step(4.2);
+  at("the hall died with another standing: on to that one", h, 3000, 3000);
+  check("…and the scroll is spent", h.inventory[0], null);
+}
+{
   // …and a scroll with charges to spare keeps every one of them, then spends exactly one when
   // a second press does arrive.
   world = newWorld();

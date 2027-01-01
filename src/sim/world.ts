@@ -39827,7 +39827,8 @@ export class SimWorld {
       if (def) this.spendItemCharge(u, slot, def);
     }
     // A scroll lands on the SPOT it was aimed at (itemTownPortal), unless the hall that spot belonged
-    // to has fallen and the one that takes its place is nowhere near it.
+    // to has fallen and the one that takes its place is nowhere near it. Going on to another hall at
+    // all is OURS, on purpose: the 1.30.4 client ends the cast and keeps the scroll (docs/items.md).
     const aim = !u.portalDestId && Math.hypot(dest.x - u.portalX, dest.y - u.portalY) <= TOWN_PORTAL_AIM ? { x: u.portalX, y: u.portalY } : dest;
     const lvl = ad.levelData[0] ?? emptyAbilityLevel();
     // `Area1` / `DataA "Maximum Number of Units"`: 1100 and 90 on the scroll, 800 and 24 on

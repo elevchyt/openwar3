@@ -419,7 +419,9 @@ this. Two things differ, and only two:
 
 The destination is a **unit** there rather than a point, so it is remembered by id
 (`portalDestId`) and needs no re-resolution; the scroll's is 0 and re-asks `nearestHall` every
-frame, because its hall may be knocked down inside the five seconds.
+frame, because its hall may be knocked down inside the five seconds. **Going on to the nearest hall
+left is OURS, and deliberate** (the developer's call, 2027-01-01): on the 1.30.4 client the cast ends
+the moment that hall falls and the scroll is kept, even with another hall near (`tools/items-lab` K).
 
 ## Charges, cooldowns and refusals
 

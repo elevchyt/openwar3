@@ -69,7 +69,8 @@ stand in the code (`grep -rn items-lab src`).
 - **A Scroll of Town Portal lands where it was aimed**, the hero exactly on the spot, and the spot may be
   1000 from the middle of a friendly hall and no more: one at 1001 is no order at all. The swirl hangs
   over the HALL meanwhile. If that hall falls the cast ends there and then, even with another hall near
-  the spot (ours still goes on to the other one).
+  the spot (ours goes on to the other one, and
+  stays that way: the developer's call).
 - **It does not stop** the Raider's net, the web, Devour and Finger of Death, nor a wave rolling over him.
   A Chain Lightning blocked on one body jumps on; an Acid Bomb's or a Drunken Haze's splash still takes
   the others.
