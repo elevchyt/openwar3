@@ -1,12 +1,15 @@
-// The ground as one player knows it (src/sim/groundView.ts): the pathing grid less the buildings
-// hidden from them, which is what their units' routes are planned on.
+// The ground as one player knows it (src/sim/groundView.ts): the pathing grid less the buildings and
+// the bodies hidden from them, and with what came down out of their sight still standing, which is
+// what their units' routes are planned on.
 //
-// A view is the true grid's answers PATCHED, and the grid without those buildings on it is easy to
-// make outright: a second grid that never had them stamped. So that is the test. Random ground,
+// A view is the true grid's answers PATCHED, and the grid as they think it is is easy to make
+// outright: a second grid that never had those buildings on it, or that still does. So that is the
+// test. Random ground,
 // bodies, other stamps and hidden buildings (overlapping each other and the trees), everything
 // changing between questions, and the view has to answer as the second grid does: every cell, every
 // footprint, the regions, and the routes themselves, through the TypeScript pathfinder and through
-// the sim kernel, whole and sliced.
+// the sim kernel, whole and sliced. (One thing is let off: a remembered wall may leave two regions
+// called one that it would have parted, so there a region need only never be split.)
 //
 // Run: pnpm test sim-ground-view
 const { join } = require("node:path");
@@ -67,14 +70,14 @@ function blocker(g, n, [sx, sy], mode, domain) {
 }
 
 /** Same partition into regions? The ids may differ; who shares one may not. */
-function sameRegions(a, b, W, H, domain, n) {
+function sameRegions(a, b, W, H, domain, n, coarser = false) {
   const ab = new Map(), ba = new Map();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = a.regionAt(x, y, domain, n), q = b.regionAt(x, y, domain, n);
     if (p < 0 !== q < 0) return `region at ${x},${y}: ${p} against ${q}`;
     if (p < 0) continue;
-    if ((ab.get(p) ?? q) !== q || (ba.get(q) ?? p) !== p) return `regions differ at ${x},${y}`;
-    if (!ab.has(p) && a.regionSize(x, y, domain, n) !== b.regionSize(x, y, domain, n)) return `region size at ${x},${y}`;
+    if ((!coarser && (ab.get(p) ?? q) !== q) || (ba.get(q) ?? p) !== p) return `regions differ at ${x},${y}`;
+    if (!coarser && !ab.has(p) && a.regionSize(x, y, domain, n) !== b.regionSize(x, y, domain, n)) return `region size at ${x},${y}`;
     ab.set(p, q);
     ba.set(q, p);
   }
@@ -83,7 +86,7 @@ function sameRegions(a, b, W, H, domain, n) {
 
 SimKernel.verify = true;
 const first = { cells: "", regions: "", routes: "", sliced: "" };
-let searches = 0, through = 0, sliced = 0, opened = 0;
+let searches = 0, through = 0, sliced = 0, opened = 0, shut = 0, unseen = 0;
 const scratch = new PathScratch();
 for (let round = 0; round < 60; round++) {
   const W = int(40, 110), H = int(40, 110);
@@ -94,22 +97,47 @@ for (let round = 0; round < 60; round++) {
   const views = [new GroundView(truth, 0), new GroundView(truth, int(1, 23))];
   const view = views[1];
   let hidden = [];
+  let gone = [];
   const open = []; // stamps and bodies on both
   const spot = () => truth.cellToWorld(int(0, W - 1), int(0, H - 1));
   const change = () => {
     const r = rnd();
-    if (r < 0.3) {
+    if (r < 0.06) {
+      // A body only the truth has: standing, or walking.
+      const x = int(0, W - 1), y = int(0, H - 1), n = int(1, 4), claim = rnd() < 0.4;
+      claim ? truth.claim(x, y, n) : truth.reserve(x, y, n);
+      view.body(x, y, n, claim, 1);
+      unseen++;
+      open.push((g) => {
+        if (g !== truth) return;
+        claim ? g.unclaim(x, y, n) : g.release(x, y, n);
+        view.body(x, y, n, claim, -1);
+      });
+    } else if (r < 0.3) {
       const [x, y] = spot();
       const s = { fp: footprint(), x, y };
       stampFootprint(truth, s.fp, x, y);
       hidden = [...hidden, s];
-      view.hide(hidden);
+      view.hide(hidden, gone);
     } else if (r < 0.42 && hidden.length) {
       const s = pick(hidden); // seen at last: the other grid learns of it, or it falls and neither has it
       hidden = hidden.filter((o) => o !== s);
       if (rnd() < 0.5) unstampFootprint(truth, s.fp, s.x, s.y);
       else { stampFootprint(plain, s.fp, s.x, s.y); open.push((g) => unstampFootprint(g, s.fp, s.x, s.y)); }
-      view.hide(hidden);
+      view.hide(hidden, gone);
+    } else if (r < 0.5 && round % 2) {
+      // Something comes down that only the truth hears of, or is seen to have gone.
+      if (gone.length && rnd() < 0.4) {
+        const s = pick(gone);
+        gone = gone.filter((o) => o !== s);
+        unstampFootprint(plain, s.fp, s.x, s.y);
+      } else {
+        const [x, y] = spot();
+        const s = { fp: footprint(), x, y };
+        stampFootprint(plain, s.fp, x, y);
+        gone = [...gone, s];
+      }
+      view.hide(hidden, gone);
     } else if (r < 0.6) {
       const [x, y] = spot();
       const fp = footprint();
@@ -137,8 +165,9 @@ for (let round = 0; round < 60; round++) {
         if (view.walkable(x, y, domain) !== plain.walkable(x, y, domain)) first.cells ||= `round ${round} ${domain} walkable ${x},${y}`;
         if (view.footprintClear(x, y, n, domain) !== plain.footprintClear(x, y, n, domain)) first.cells ||= `round ${round} ${domain} footprint ${n} at ${x},${y}`;
         if (view.walkable(x, y, domain) && !truth.walkable(x, y, domain)) opened++;
+        if (!view.walkable(x, y, domain) && truth.walkable(x, y, domain)) shut++;
       }
-      const d = sameRegions(view, plain, W, H, domain, n);
+      const d = sameRegions(view, plain, W, H, domain, n, gone.length > 0);
       if (d) first.regions ||= `round ${round} ${domain}/${n}: ${d}`;
     }
     const start = [int(0, W - 1), int(0, H - 1)], goal = [int(-2, W + 1), int(-2, H + 1)];
@@ -151,7 +180,10 @@ for (let round = 0; round < 60; round++) {
       const spent = pathExpansionsSpent(), arrived = pathArrived();
       return JSON.stringify([cells, cells && smoothPath(g, cells, blocked, domain), spent, arrived]);
     };
-    const want = route(plain, true);
+    // Where the regions are not the other grid's, its routes are no yardstick: the two pathfinders
+    // are held to each other instead.
+    const parted = gone.length > 0 && !!sameRegions(view, plain, W, H, domain, n);
+    const want = route(parted ? view : plain, true);
     searches++;
     if (route(truth, true) !== want) through++;
     for (const on of [false, true]) if (route(view, on) !== want) first.routes ||= `round ${round} q ${q} ${on ? "kernel" : "typescript"}: ${domain}/${n} mode ${mode}`;
@@ -159,7 +191,7 @@ for (let round = 0; round < 60; round++) {
     views[0].hide(hidden.slice(0, hidden.length >> 1));
     route(views[0], true);
     if (q % 4) continue;
-    const handles = [[plain, false], [view, false], [view, true]].map(([g, on]) => {
+    const handles = [[gone.length ? view : plain, false], [view, false], [view, true]].map(([g, on]) => {
       SimKernel.enabled = on;
       return beginPath(on ? scratch : new PathScratch(), g, start, goal, blocker(g, n, start, mode, domain), budget, domain, undefined, n);
     });
@@ -176,11 +208,11 @@ for (let round = 0; round < 60; round++) {
   }
 }
 const said = (what, why) => check(why ? `${what} — first difference: ${why}` : what, !why);
-console.log(`  ${searches} searches, ${through} of which the true grid answers otherwise, ${sliced} sliced; ${opened} cells opened`);
+console.log(`  ${searches} searches, ${through} of which the true grid answers otherwise, ${sliced} sliced; ${opened} cells opened, ${shut} shut, ${unseen} bodies unseen`);
 said("every cell and every footprint is as on the ground without them", first.cells);
 said("…and so is what joins up with what", first.regions);
 said("a route over the view is the route over that ground, in TypeScript and in the kernel", first.routes);
 said("…and a sliced one, with the ground changing between slices", first.sliced);
-check("the hidden buildings were in the way often enough to mean it", through > searches / 10 && opened > 1000);
+check("what is hidden was in the way often enough to mean it", through > searches / 10 && opened > 1000 && shut > 1000 && unseen > 100);
 
 process.exit(failures ? 1 : 0);

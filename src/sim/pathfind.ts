@@ -415,7 +415,7 @@ export function findPath(
   const kernel = kernelFor(grid, blocked, ring);
   if (kernel) {
     const d = grid.kernelDomain(kernel, domain);
-    kernel.begin(0, from, to, budget, d, blocked?.spec, blockDomain(grid, kernel, blocked), ring?.box, PathFloor.enabled);
+    kernel.begin(0, from, to, budget, d, blocked?.spec, blockDomain(grid, kernel, blocked), grid.kernelSeer(kernel), ring?.box, PathFloor.enabled);
     kernel.run(0, Infinity);
     lastExpansions = kernel.expansions(0);
     lastArrived = kernel.arrived(0);
@@ -451,8 +451,9 @@ export function beginPath(
     const search = new KernelSearch(kernel, () => {
       grid.kernelDomain(kernel, domain);
       blockDomain(grid, kernel, blocked);
+      grid.kernelSeer(kernel);
     });
-    kernel.begin(1, prep.from, prep.to, prep.budget, d, blocked?.spec, bd, ring?.box, PathFloor.enabled);
+    kernel.begin(1, prep.from, prep.to, prep.budget, d, blocked?.spec, bd, grid.kernelSeer(kernel), ring?.box, PathFloor.enabled);
     return search;
   }
   return new PathSearch(scratch, grid, prep.from, prep.to, blocked, domain, ring, prep.budget);
@@ -761,7 +762,7 @@ export function smoothPath(
 ): Cell[] {
   if (cells.length <= 2) return cells;
   const kernel = kernelFor(grid, blocked, undefined);
-  if (kernel) return kernel.smooth(cells, grid.kernelDomain(kernel, domain), blocked?.spec, blockDomain(grid, kernel, blocked));
+  if (kernel) return kernel.smooth(cells, grid.kernelDomain(kernel, domain), blocked?.spec, blockDomain(grid, kernel, blocked), grid.kernelSeer(kernel));
   const out: Cell[] = [cells[0]];
   let anchor = 0;
   for (let i = 1; i < cells.length - 1; i++) {

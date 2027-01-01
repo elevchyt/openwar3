@@ -687,18 +687,31 @@ tree stood (`SimWorld.onUprooting` → `GhostMemory`) until that ground, or the 
 
 **Routes.** A route bent round a base in the fog says where the base is, as surely as a refusal.
 So every search of the sim's is run on a `GroundView` ([`src/sim/groundView.ts`](../src/sim/groundView.ts)):
-the pathing grid less the other players' buildings the unit's owner does not know of (a shop or a
-creep hut belongs to the map, as its trees do, and is always there). A player with nothing hidden
-from them is handed the true grid itself. What each player does not know (`SimWorld.known`) is
+the pathing grid as the unit's owner knows it. The route goes straight, and bends where something is
+found in the way. Three things differ from the truth:
+
+- **A building never seen is not there.** Only another player's: a shop or a creep hut belongs to the
+  map, as its trees do, and is always there.
+- **A body out of sight is not there**, anybody's, a creep's asleep in its camp included. Once it is
+  in sight it is treated as any body standing on a route is, which is to say walked up to and round
+  (`repathPoll`), and not seen coming from afar as a building is.
+- **What came down out of sight still stands**: a felled tree, a destroyed building, an Ancient that
+  got up (`SimWorld.cameDown`). Their images stand on the screen too, until somebody looks, and the
+  route goes by the picture. A GATE that opens is not one of these, since the screen shows it open,
+  nor is a building a script removes.
+
+A player with nothing hidden from them is handed the true grid itself. What each player does not know (`SimWorld.known`) is
 looked at every 0.2 s and whenever a stamp goes down or comes up, and it is match state: it decides
 routes, so a save keeps it. When it changes, each walker reads the rest of its route against the new
 ground and plans again only if something is in the way. A building a unit walks into without ever
-seeing it (an invisible one, or a unit with no sight) is known from then on (`meetHidden`).
+seeing it (an invisible one, or a unit with no sight) is known from then on (`meetHidden`); a body
+walked into is, for as long as it stays there.
 
 Three rules for whoever adds a search: the blocker and the search must be given the SAME ground
 (`clearanceBlocker` already takes `groundFor`), nothing may be written to a view, and where a body
-may STAND or step is the true grid's to say. Still to be read off a route: units standing still in
-the fog, and a tree that fell or a building that died out of sight.
+may STAND or step is the true grid's to say. Cells are taken and given up
+through `SimWorld.hold` and `letGo` alone, never on the grid directly: they keep each player's count
+of the bodies unseen.
 
 `tools/tests/sim-fog-build-test.cjs` and `sim-fog-route-test.cjs` hold all of it. A new refusal the
 sim can make about ground or a body at a distance belongs in this table.

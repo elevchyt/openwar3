@@ -326,7 +326,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   asked when it arrives. "Unable to build there." from across the map over a base in the fog was a
   free scout. So is a ROUTE bent round one: a unit's searches run over the ground its owner knows
   (`SimWorld.groundFor`, a `GroundView`), its steps over the true grid, and it is planned again when
-  the building is seen. A new search takes `groundFor(u)`, blocker and all, never `this.grid`.
+  the building is seen. A body out of sight is not in the way either, and a tree or building that
+  came down unseen still is. A new search takes `groundFor(u)`, blocker and all, never `this.grid`,
+  and a body takes its cells through `SimWorld.hold`/`letGo`.
 - **Terrain culling:** read [`docs/terrain-culling.md`](docs/terrain-culling.md) before touching
   [`src/render/terrainCull.ts`](src/render/terrainCull.ts) or the `ow3Runs`/`ow3DrawCells` hunks in
   the viewer patch. mdx-m3-viewer drew EVERY terrain cell every frame whatever the camera was

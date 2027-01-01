@@ -69,17 +69,18 @@ interface Exports {
   ptr_claims(): number;
   ptr_dirty(): number;
   ptr_view(domain: number): number;
+  ptr_unseen(player: number): number;
   path_buf(cells: number): number;
   begin(
     ctx: number, fx: number, fy: number, tx: number, ty: number, budget: number, domain: number,
-    mode: number, n: number, sx: number, sy: number, bdomain: number,
+    mode: number, n: number, sx: number, sy: number, bdomain: number, seer: number,
     ringOn: number, rtx: number, rty: number, rhx: number, rhy: number, rn: number, floorOn: number,
   ): void;
   run(ctx: number, sliceMax: number): number;
   expansions(ctx: number): number;
   arrived(ctx: number): number;
   result(ctx: number): number;
-  smooth(count: number, domain: number, mode: number, n: number, sx: number, sy: number, bdomain: number): number;
+  smooth(count: number, domain: number, mode: number, n: number, sx: number, sy: number, bdomain: number, seer: number): number;
 }
 
 /** The compiled module: undefined before the first try, null where this machine will not have it. */
@@ -107,6 +108,7 @@ export class GridKernel {
   u8!: Uint8Array;
   u16!: Uint16Array;
   private i32!: Int32Array;
+  private u32!: Uint32Array;
   /** Where each mirrored layer starts, as an INDEX into the view of its own width. */
   flagsOff = 0;
   blockOff = 0;
@@ -131,6 +133,7 @@ export class GridKernel {
     this.u8 = new Uint8Array(this.buf);
     this.u16 = new Uint16Array(this.buf);
     this.i32 = new Int32Array(this.buf);
+    this.u32 = new Uint32Array(this.buf);
     this.flagsOff = this.ex.ptr_flags();
     this.blockOff = this.ex.ptr_block() >> 1;
     this.resOff = this.ex.ptr_res() >> 1;
@@ -162,7 +165,29 @@ export class GridKernel {
     for (let i = 0; i < map.length; i++) if (this.u8[at + i] !== map[i]) throw new Error(`sim kernel: view ${domain} differs at cell ${i}`);
   }
 
-  /** `domain` and `blockDomain` are the kernel's own numbers (PathingGrid.kernelDomain). */
+  /** A player's layer of unseen bodies, copied in whole… */
+  putUnseen(player: number, layer: Uint32Array): void {
+    const at = this.ex.ptr_unseen(player) >> 2;
+    this.settle();
+    this.u32.set(layer, at);
+    this.unseenOff[player] = at;
+  }
+
+  /** …and one cell of it, as it changes. */
+  setUnseen(player: number, cell: number, v: number): void {
+    this.u32[this.unseenOff[player] + cell] = v;
+  }
+  /** Where each player's layer starts. An allocation never moves, however the memory grows. */
+  private readonly unseenOff: number[] = [];
+
+  /** `SimKernel.verify`'s question of it. */
+  checkUnseen(player: number, layer: Uint32Array): void {
+    const at = this.unseenOff[player];
+    for (let i = 0; i < layer.length; i++) if (this.u32[at + i] !== layer[i]) throw new Error(`sim kernel: player ${player}'s unseen bodies differ at cell ${i}`);
+  }
+
+  /** `domain` and `blockDomain` are the kernel's own numbers (PathingGrid.kernelDomain), and `seer`
+   *  the player whose unseen bodies do not count (PathingGrid.kernelSeer). */
   begin(
     ctx: number,
     from: Cell,
@@ -171,12 +196,13 @@ export class GridKernel {
     domain: number,
     block: BlockSpec | undefined,
     blockDomain: number,
+    seer: number,
     ring: RingSpec | undefined,
     floorOn: boolean,
   ): void {
     this.ex.begin(
       ctx, from[0], from[1], to[0], to[1], budget, domain,
-      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain,
+      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain, seer,
       ring ? 1 : 0, ring ? ring.tx : 0, ring ? ring.ty : 0, ring ? ring.hx : 0, ring ? ring.hy : 0, ring ? ring.n : 0,
       floorOn ? 1 : 0,
     );
@@ -209,7 +235,7 @@ export class GridKernel {
   }
 
   /** pathfind.ts smoothPath: the cells that are real corners. */
-  smooth(cells: Cell[], domain: number, block: BlockSpec | undefined, blockDomain: number): Cell[] {
+  smooth(cells: Cell[], domain: number, block: BlockSpec | undefined, blockDomain: number, seer: number): Cell[] {
     const count = cells.length;
     const at = this.ex.path_buf(count) >> 2;
     this.settle();
@@ -220,7 +246,7 @@ export class GridKernel {
     }
     const kept = this.ex.smooth(
       count, domain,
-      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain,
+      block ? block.mode : 0, block ? block.n : 0, block ? block.sx : 0, block ? block.sy : 0, blockDomain, seer,
     );
     this.settle();
     // The kernel compacts x,y pairs in place; hand back fresh cells for the ones it kept.

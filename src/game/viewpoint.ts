@@ -644,8 +644,8 @@ export class VisionSet {
 
   /** …and is anybody looking at this spot for them (SimWorld.spotSeenBy)? Same rule for a player
    *  with no eyes. */
-  looksAt(player: number, x: number, y: number): boolean {
-    return !this.byPlayer.get(player)?.fogBlocksAt({ x, y });
+  looksAt(player: number, x: number, y: number, blockRadius?: number): boolean {
+    return !this.byPlayer.get(player)?.fogBlocksAt({ x, y, blockRadius });
   }
 
   /** Take `player`'s viewpoint out of the set; the answer puts it back (RtsController.asPlayer). */

@@ -95,17 +95,26 @@ checked-in bytes are not what the source makes (`pnpm kernel:check`).
 ## A view of the grid
 
 A unit's route is searched over the ground its OWNER knows (docs/multiplayer.md "What a refusal
-gives away"), which is a `GroundView`: a `PathingGrid` with the hidden buildings taken back out. To
+gives away"), which is a `GroundView`: a `PathingGrid` with the hidden buildings taken out and
+what fell unseen put back. To
 the kernel a view is three more DOMAINS, numbered from `VIEW_DOMAINS` (`VIEW` in lib.rs), three to a
 player. Such a domain has no layers of its own, only a clearance map, which TypeScript makes and
 copies in whole (`GridKernel.putView`) whenever the view has moved on: a cell is open where its
-clearance is not 0. Bodies are the true grid's for everybody. So `PathingGrid.kernelDomain` is the
-one door to a domain's number, and a sliced search asks it again at every slice.
+clearance is not 0. So `PathingGrid.kernelDomain` is the one door to a domain's number, and a sliced
+search asks it again at every slice. A view with no buildings to differ over is the true domain.
+
+Bodies are a second matter, because nearly every player has some unseen and they move all the time. A
+view keeps a COUNT per cell of the bodies its player does not know of (stopped in the low 16 bits,
+walking in the high), written through to the kernel cell by cell (`setUnseen`), and a search is told
+whose count to read (`seer`, -1 for the truth): a cell is held if the true layer has more on it than
+that.
 
 A view is derived and exact: `tools/tests/sim-ground-view-test.cjs` compares it, its regions and the
-routes over it with a grid that never had those buildings. With eight players and 175 buildings
+routes over it with a grid laid out as the player thinks it is. With eight players and 175 buildings
 hidden from each it costs under 2 ms a player at each felled tree (every one of them searching that
 step), and nothing at all where nothing is hidden. Measured before its arrays were flat it was 17.
+Twelve players with 600 units spread over a 480-cell map: 0.1 ms a step to keep up what each knows,
+and with five trees a second falling unseen, 1.4 ms a step more in all.
 
 ## The switches
 

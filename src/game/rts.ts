@@ -1193,7 +1193,7 @@ export class RtsController {
     // What a player may be TOLD about ground they are not looking at. A frozen client's world
     // holds nothing its player was not sent, so there everything in it is known.
     this.sim.knownTo = (player, u) => this.frozenClient || this.viewpoints.knows(player, u);
-    this.sim.spotSeenBy = (player, x, y) => this.frozenClient || this.viewpoints.looksAt(player, x, y);
+    this.sim.spotSeenBy = (player, x, y, blockRadius) => this.frozenClient || this.viewpoints.looksAt(player, x, y, blockRadius);
     this.sim.onUprooting = (u) => this.ghosts.noteDestroyed(u, this.viewpoints.viewerSeats());
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on

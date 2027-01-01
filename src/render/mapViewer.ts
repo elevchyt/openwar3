@@ -12913,9 +12913,12 @@ export class MapViewerScene {
    * time they look — see `flushPendingFells`, which finishes the job without the fall, because
    * a fall nobody watched is not a fall they get to watch late.
    */
-  private fellTreeVisual(nodeId: number, x: number, y: number, doodads: HideableWidget[]): void {
+  private fellTreeVisual(nodeId: number, x: number, y: number, blockRadius: number, doodads: HideableWidget[]): void {
     const meta = this.nodeFootprints.get(nodeId);
     if (meta && this.grid) {
+      // …to everybody but a ROUTE planned for a player who did not see it fall: that one goes by
+      // the picture, as the player does.
+      this.rts?.simWorld.cameDown(meta, blockRadius);
       unstampFootprint(this.grid, meta.fp, meta.x, meta.y);
       this.nodeFootprints.delete(nodeId);
     }
@@ -20800,7 +20803,7 @@ export class MapViewerScene {
     const map = this.viewer.map;
     if (map) {
       for (const tree of world.drainFelledTrees()) {
-        this.fellTreeVisual(tree.id, tree.x, tree.y, map.doodads); // "death" fall + leave the stump
+        this.fellTreeVisual(tree.id, tree.x, tree.y, tree.blockRadius, map.doodads); // "death" fall + leave the stump
         this.rts?.onTreeFelled(tree.x, tree.y, tree.blockRadius); // stop blocking fog line-of-sight
       }
     }

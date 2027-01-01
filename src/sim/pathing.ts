@@ -517,6 +517,11 @@ export class PathingGrid {
     return KERNEL_DOMAIN[domain];
   }
 
+  /** …and whose unseen bodies a search on this grid leaves out of account: nobody's, on the true one. */
+  kernelSeer(_k: GridKernel): number {
+    return -1;
+  }
+
   /** The layers were written from outside the methods above (a save loaded into this grid):
    *  copy them all across again before the kernel's next search. */
   kernelStale(): void {
@@ -534,6 +539,11 @@ export class PathingGrid {
   opensWithout(i: number, taken: number, domain: PathDomain): boolean {
     if (this.blockStamps && this.blockStamps[i] > taken) return false;
     return this.terrainOpen(i, domain);
+  }
+
+  /** How many stopped bodies hold cell `i`, and how many walkers, as the kernel packs its unseen ones. */
+  holders(i: number): number {
+    return ((this.reservations ? this.reservations[i] : 0) | ((this.claims ? this.claims[i] : 0) << 16)) >>> 0;
   }
 
   /** How many cells each region of a (domain, footprint) holds, by region id. `n` is clamped already. */

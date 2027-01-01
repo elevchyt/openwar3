@@ -77,6 +77,9 @@ struct Grid {
     /// By domain; the views after the five.
     clearance: Vec<Vec<u8>>,
     clearance_ok: [bool; 5],
+    /// By player: how many of the bodies holding each cell that player does not know of, stopped
+    /// ones in the low half and walkers in the high (src/sim/groundView.ts). Empty until asked for.
+    unseen: Vec<Vec<u32>>,
 }
 
 impl Grid {
@@ -173,9 +176,15 @@ impl Grid {
         self.clearance[domain as usize][(y0 * self.w + x0) as usize] as i32 >= n.max(1)
     }
 
-    /// PathingGrid.footprintHeldOutside.
+    /// GroundView.heldTo: is a cell somebody holds held by anybody this player knows of?
+    fn held_to(&self, seer: i32, i: usize, occupied: bool) -> bool {
+        let u = self.unseen[seer as usize][i];
+        self.res[i] as u32 > (u & 0xffff) || (occupied && self.claims[i] as u32 > (u >> 16))
+    }
+
+    /// PathingGrid.footprintHeldOutside. `seer`: the player whose knowledge decides, or -1.
     #[inline(always)]
-    fn held_outside(&self, x0: i32, y0: i32, n: i32, own_x0: i32, own_y0: i32, occupied: bool) -> bool {
+    fn held_outside(&self, x0: i32, y0: i32, n: i32, own_x0: i32, own_y0: i32, occupied: bool, seer: i32) -> bool {
         let w = self.w;
         let ys = if y0 < 0 { 0 } else { y0 };
         let ye = (y0 + n).min(self.h);
@@ -190,6 +199,7 @@ impl Grid {
                 let i = (row + x) as usize;
                 if (self.res[i] > 0 || (occupied && self.claims[i] > 0))
                     && !(own_row && x >= own_x0 && x < own_x0 + n)
+                    && (seer < 0 || self.held_to(seer, i, occupied))
                 {
                     return true;
                 }
@@ -210,6 +220,8 @@ struct Blocker {
     sx: i32,
     sy: i32,
     domain: i32,
+    /// Whose unseen bodies are left out of account, or -1 (PathingGrid.kernelSeer).
+    seer: i32,
 }
 
 impl Blocker {
@@ -241,7 +253,7 @@ impl Blocker {
         if self.mode == 1 {
             return false;
         }
-        g.held_outside(cx - half, cy - half, n, own_x0, own_y0, self.mode == 3)
+        g.held_outside(cx - half, cy - half, n, own_x0, own_y0, self.mode == 3, self.seer)
     }
 }
 
@@ -349,7 +361,7 @@ impl Search {
             floor: -1.0,
             floor_on: true,
             domain: 0,
-            blocker: Blocker { mode: 0, n: 0, sx: 0, sy: 0, domain: 0 },
+            blocker: Blocker { mode: 0, n: 0, sx: 0, sy: 0, domain: 0, seer: -1 },
             ring: Ring { on: false, tx: 0.0, ty: 0.0, hx: 0.0, hy: 0.0, n: 0 },
         }
     }
@@ -766,6 +778,7 @@ pub extern "C" fn init(w: i32, h: i32, origin_x: f64, origin_y: f64) {
         claims: vec![0; size],
         dirty: vec![1; 1],
         clearance: vec![Vec::new(); VIEW as usize],
+            unseen: Vec::new(),
         clearance_ok: [false; 5],
     };
     #[allow(static_mut_refs)]
@@ -810,6 +823,21 @@ pub extern "C" fn ptr_view(domain: i32) -> *mut u8 {
     g.clearance[d].as_mut_ptr()
 }
 
+/// A player's layer of unseen bodies, for the page to write.
+#[no_mangle]
+pub extern "C" fn ptr_unseen(player: i32) -> *mut u32 {
+    let g = &mut kernel().grid;
+    let p = player as usize;
+    if g.unseen.len() <= p {
+        g.unseen.resize(p + 1, Vec::new());
+    }
+    let size = (g.w * g.h) as usize;
+    if g.unseen[p].len() != size {
+        g.unseen[p] = vec![0; size];
+    }
+    g.unseen[p].as_mut_ptr()
+}
+
 /// The path buffer, with room for `cells` cells.
 #[no_mangle]
 pub extern "C" fn path_buf(cells: i32) -> *mut i32 {
@@ -825,11 +853,11 @@ pub extern "C" fn path_buf(cells: i32) -> *mut i32 {
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn begin(
     ctx: i32, fx: i32, fy: i32, tx: i32, ty: i32, budget: f64, domain: i32,
-    mode: i32, n: i32, sx: i32, sy: i32, bdomain: i32,
+    mode: i32, n: i32, sx: i32, sy: i32, bdomain: i32, seer: i32,
     ring_on: i32, rtx: f64, rty: f64, rhx: f64, rhy: f64, rn: i32, floor_on: i32,
 ) {
     let k = kernel();
-    let blocker = Blocker { mode, n, sx, sy, domain: bdomain };
+    let blocker = Blocker { mode, n, sx, sy, domain: bdomain, seer };
     let ring = Ring { on: ring_on != 0, tx: rtx, ty: rty, hx: rhx, hy: rhy, n: rn };
     k.search[ctx as usize].begin(&mut k.grid, fx, fy, tx, ty, budget, domain, blocker, ring, floor_on != 0);
 }
@@ -860,7 +888,7 @@ pub extern "C" fn result(ctx: i32) -> i32 {
 /// pathfind.ts smoothPath over the first `count` cells of the path buffer, in place; the number
 /// of cells kept.
 #[no_mangle]
-pub extern "C" fn smooth(count: i32, domain: i32, mode: i32, n: i32, sx: i32, sy: i32, bdomain: i32) -> i32 {
+pub extern "C" fn smooth(count: i32, domain: i32, mode: i32, n: i32, sx: i32, sy: i32, bdomain: i32, seer: i32) -> i32 {
     let k = kernel();
     let count = count as usize;
     if count <= 2 {
@@ -870,7 +898,7 @@ pub extern "C" fn smooth(count: i32, domain: i32, mode: i32, n: i32, sx: i32, sy
     if mode != 0 {
         k.grid.freshen(bdomain);
     }
-    let b = Blocker { mode, n, sx, sy, domain: bdomain };
+    let b = Blocker { mode, n, sx, sy, domain: bdomain, seer };
     let p = &mut k.path;
     let g = &k.grid;
     let mut out = 1usize; // cell 0 stays where it is

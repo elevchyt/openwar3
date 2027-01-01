@@ -2554,6 +2554,9 @@ export interface SimUnit {
   /** What its owner knew of the ground when this route was planned (SimWorld.groundNews): once they
    *  know more, the route is read again against it. */
   routeKnow: number;
+  /** The players who do not know this body is where it is, a bit a slot (SimWorld.knownGround): what
+   *  their units' routes take no notice of. */
+  unseenBy: number;
   // Follow-formation offset from the leader's centre (0,0 = a lone follower that
   // just trails). A group told to follow one unit is fanned into distinct slots
   // so they hold a spread instead of stacking on the leader's centre and shoving.
@@ -4326,12 +4329,20 @@ interface KnownGround {
   /** `elapsed`, and the grid's stampVersion, when it was last looked at. */
   at: number;
   stamps: number;
-  /** Moves on every time `hidden` changes; what a route is dated by (SimUnit.routeKnow). */
+  /** Moves on every time `hidden` or `gone` changes; what a route is dated by (SimUnit.routeKnow). */
   news: number;
   hidden: Stamp[];
   /** Buildings they cannot see that one of their units has walked into all the same. */
   met: Stamp[];
+  /** …and bodies, each by where it stood at the time: somewhere else, it is unseen again. */
+  bumped: Array<{ id: number; x: number; y: number }>;
+  /** How many bodies there are they do not know of (SimUnit.unseenBy). */
+  dark: number;
+  /** What came down out of their sight, and so still stands as far as they know. */
+  gone: RememberedStamp[];
 }
+/** `r` is the tree's own sight block: it is in sight when any part of it is (VisionSet.looksAt). */
+type RememberedStamp = Stamp & { r?: number };
 /** Game seconds between two looks at what a player can see. OURS: two of the fog's own rebuilds
  *  (viewpoint.ts REBUILD_INTERVAL), in which the fastest unit there is walks about a hundred units. */
 const KNOWN_GROUND_EVERY = 0.2;
@@ -5958,7 +5969,7 @@ export class SimWorld {
    */
   knownTo: (player: number, u: SimUnit) => boolean = () => true;
   /** …and the same of bare ground: are this player's eyes on the spot right now? */
-  spotSeenBy: (player: number, x: number, y: number) => boolean = () => true;
+  spotSeenBy: (player: number, x: number, y: number, blockRadius?: number) => boolean = () => true;
   /** An Ancient is about to pull itself up: whoever only REMEMBERS it goes on seeing it where it
    *  stood (GhostMemory), instead of watching the memory walk. Injected by rts. */
   onUprooting: (u: SimUnit) => void = () => {};
@@ -13107,6 +13118,7 @@ export class SimWorld {
       | "chaseWaitT"
       | "waitT"
       | "routeKnow"
+      | "unseenBy"
       | "amFoughtAt"
       | "amFloods"
       | "amFloodX"
@@ -13406,6 +13418,7 @@ export class SimWorld {
       chaseHX: 0,
       chaseHY: 0,
       routeKnow: 0,
+      unseenBy: 0, // settled as it enters the world, below
       followOffX: 0,
       followOffY: 0,
       followPush: 0,
@@ -13701,6 +13714,7 @@ export class SimWorld {
     };
     u.altModel = this.bornAlternate(u);
     this.units.set(u.id, u);
+    for (const [player, k] of this.known) if (this.unknownBody(player, k, u)) this.setUnseen(player, k, u, true);
     this.birthRally(u);
     this.unitsVersion++; // see unitsInOrder
     this.settle(u);
@@ -13786,7 +13800,7 @@ export class SimWorld {
             [ccx0, ccy0] = this.grid.footprintOrigin(u.x, u.y, n);
           }
         }
-        this.grid.reserve(ccx0, ccy0, n);
+        this.hold(u, ccx0, ccy0, false);
         u.resX = ccx0;
         u.resY = ccy0;
         u.hasReservation = true;
@@ -13810,7 +13824,7 @@ export class SimWorld {
       }
       u.x = sx;
       u.y = sy;
-      this.grid.reserve(cx0, cy0, n);
+      this.hold(u, cx0, cy0, false);
       u.resX = cx0;
       u.resY = cy0;
       u.hasReservation = true;
@@ -13818,7 +13832,7 @@ export class SimWorld {
     }
     // snap=false: reserve exactly where the unit stands (worker parked at a resource).
     const [cx0, cy0] = this.grid.footprintOrigin(sx, sy, n);
-    this.grid.reserve(cx0, cy0, n);
+    this.hold(u, cx0, cy0, false);
     u.resX = cx0;
     u.resY = cy0;
     u.hasReservation = true;
@@ -14036,7 +14050,7 @@ export class SimWorld {
     }
     u.x = sx;
     u.y = sy;
-    this.grid.reserve(cx0, cy0, n);
+    this.hold(u, cx0, cy0, false);
     u.resX = cx0;
     u.resY = cy0;
     u.hasReservation = true;
@@ -14075,10 +14089,27 @@ export class SimWorld {
     return null;
   }
 
+  /** Take the block of cells at a low corner: RESERVED by a body that stands, CLAIMED by one that
+   *  walks. The one door to the grid's two body layers, because every player who does not know of
+   *  the body has a count of it to keep as well (GroundView.body). */
+  private hold(u: SimUnit, x0: number, y0: number, walking: boolean): void {
+    if (walking) this.grid.claim(x0, y0, u.footprint);
+    else this.grid.reserve(x0, y0, u.footprint);
+    if (u.unseenBy) this.countUnseen(u, x0, y0, walking, 1);
+  }
+  private letGo(u: SimUnit, x0: number, y0: number, walking: boolean): void {
+    if (walking) this.grid.unclaim(x0, y0, u.footprint);
+    else this.grid.release(x0, y0, u.footprint);
+    if (u.unseenBy) this.countUnseen(u, x0, y0, walking, -1);
+  }
+  private countUnseen(u: SimUnit, x0: number, y0: number, walking: boolean, by: 1 | -1): void {
+    for (const [player, view] of this.groundViews) if (u.unseenBy & (1 << player)) view.body(x0, y0, u.footprint, walking, by);
+  }
+
   /** A unit is about to move: give its reserved cells back. */
   private unsettle(u: SimUnit): void {
     if (u.hasReservation) {
-      this.grid.release(u.resX, u.resY, u.footprint);
+      this.letGo(u, u.resX, u.resY, false);
       u.hasReservation = false;
     }
     u.giveWay = undefined; // …and whoever is off somewhere is not standing for anybody (tickGiveWay)
@@ -14111,9 +14142,9 @@ export class SimWorld {
     const [cx0, cy0] = this.grid.footprintOrigin(u.x, u.y, n);
     if (u.hasClaim) {
       if (u.claimX === cx0 && u.claimY === cy0) return;
-      this.grid.unclaim(u.claimX, u.claimY, n);
+      this.letGo(u, u.claimX, u.claimY, true);
     }
-    this.grid.claim(cx0, cy0, n);
+    this.hold(u, cx0, cy0, true);
     u.claimX = cx0;
     u.claimY = cy0;
     u.hasClaim = true;
@@ -14121,7 +14152,7 @@ export class SimWorld {
 
   private releaseClaim(u: SimUnit): void {
     if (!u.hasClaim) return;
-    this.grid.unclaim(u.claimX, u.claimY, u.footprint);
+    this.letGo(u, u.claimX, u.claimY, true);
     u.hasClaim = false;
     u.blockedT = 0;
   }
@@ -14166,8 +14197,8 @@ export class SimWorld {
       return true;
     }
     if (!this.blockClaimable(u, cx0, cy0)) return false;
-    if (u.hasClaim) this.grid.unclaim(u.claimX, u.claimY, n);
-    this.grid.claim(cx0, cy0, n);
+    if (u.hasClaim) this.letGo(u, u.claimX, u.claimY, true);
+    this.hold(u, cx0, cy0, true);
     u.claimX = cx0;
     u.claimY = cy0;
     u.hasClaim = true;
@@ -14246,9 +14277,14 @@ export class SimWorld {
   // is run over the ground as the unit's OWNER knows it (GroundView), the route goes straight at
   // what they have not seen, and it is planned again the moment they do (`groundNews`).
   //
-  // Only PLAYERS' buildings are hidden. What the map itself stands on the ground for nobody in
-  // particular — a shop, a creep hut — is the lie of the land, as its trees and cliffs are, and
-  // tells no one where an opponent is.
+  // Three things, then, are as the owner knows them and not as they are:
+  //   · a BUILDING never seen is not there. Only a player's: what the map itself stands on the ground
+  //     for nobody in particular — a shop, a creep hut — is the lie of the land, as its trees and
+  //     cliffs are, and tells no one where an opponent is;
+  //   · a BODY out of sight is not there, anybody's, a creep's in its camp included;
+  //   · what came DOWN out of sight still stands: a tree, a building destroyed, an Ancient that got
+  //     up. Its image is on the screen all the same (ghosts.ts, mapViewer fellTreeVisual), and a
+  //     route through the gap would say that somebody has been chopping there.
 
   /** What each player's units do not know is there. Match state: it decides routes, and it is asked
    *  for on a clock, so a save keeps it. */
@@ -14273,10 +14309,11 @@ export class SimWorld {
    *  worked out afresh and `known` is left alone: WHEN that is looked at decides routes, and a replay
    *  has no record of a screen having asked. */
   groundKnownTo(player: number): PathingGrid {
-    const { hidden } = this.hiddenFrom(player, this.known.get(player)?.met ?? []);
-    if (!this.grid || !hidden.length) return this.grid;
+    const k = this.known.get(player);
+    const { hidden } = this.hiddenFrom(player, k?.met ?? []);
+    if (!this.grid || (!hidden.length && !k?.gone.length)) return this.grid;
     this.screenView ??= new GroundView(this.grid, -1); // no slot: nothing is ever searched on it
-    this.screenView.hide(hidden);
+    this.screenView.hide(hidden, k?.gone);
     return this.screenView;
   }
   private screenView: GroundView | null = null;
@@ -14287,18 +14324,50 @@ export class SimWorld {
   }
 
   private groundThrough(player: number, k: KnownGround): PathingGrid {
-    if (!k.hidden.length) return this.grid;
+    if (!k.hidden.length && !k.gone.length && !k.dark) return this.grid;
     let view = this.groundViews.get(player);
-    if (!view) this.groundViews.set(player, (view = new GroundView(this.grid, player)));
-    view.hide(k.hidden);
+    if (!view) {
+      this.groundViews.set(player, (view = new GroundView(this.grid, player)));
+      for (const u of this.units.values()) if (u.unseenBy & (1 << player)) this.countBody(view, u, 1);
+    }
+    view.hide(k.hidden, k.gone);
     return view;
   }
 
-  /** This player's hidden buildings, looked at again every KNOWN_GROUND_EVERY and whenever a stamp
+  /** Everything a body holds, on or off one player's count of the unseen. */
+  private countBody(view: GroundView, u: SimUnit, by: 1 | -1): void {
+    if (u.hasReservation) view.body(u.resX, u.resY, u.footprint, false, by);
+    if (u.hasClaim) view.body(u.claimX, u.claimY, u.footprint, true, by);
+  }
+
+  private setUnseen(player: number, k: KnownGround, u: SimUnit, on: boolean): void {
+    u.unseenBy ^= 1 << player;
+    k.dark += on ? 1 : -1;
+    const view = this.groundViews.get(player);
+    if (view) this.countBody(view, u, on ? 1 : -1);
+  }
+
+  /** Is this a body on the ground that `player` does not know is there? */
+  private unknownBody(player: number, k: KnownGround, u: SimUnit): boolean {
+    return u.footprint > 0 && u.owner !== player && u.hp > 0 && !this.knownTo(player, u) && !k.bumped.some((b) => b.id === u.id);
+  }
+
+  /** Something that stood on the grid has come down: to a player with nobody looking at it, it has
+   *  not. Call it BEFORE a building's stamp goes, so as to know who knew of it. */
+  cameDown(st: Stamp, r?: number, building?: SimUnit): void {
+    for (const [player, k] of this.known) {
+      if (building && (building.owner === player || (building.owner >= 0 && !this.knownTo(player, building) && !k.met.includes(st)))) continue;
+      if (this.spotSeenBy(player, st.x, st.y, r)) continue;
+      k.gone = [...k.gone, { fp: st.fp, x: st.x, y: st.y, r }];
+      k.news++;
+    }
+  }
+
+  /** What this player does not know, looked at again every KNOWN_GROUND_EVERY and whenever a stamp
    *  has gone down or come up (so a base started in the fog is never, for a moment, in the way). */
   private knownGround(player: number): KnownGround {
     let k = this.known.get(player);
-    if (!k) this.known.set(player, (k = { at: -1, stamps: -1, news: 0, hidden: [], met: [] }));
+    if (!k) this.known.set(player, (k = { at: -1, stamps: -1, news: 0, hidden: [], met: [], bumped: [], dark: 0, gone: [] }));
     if (k.stamps === this.grid.stampVersion && this.elapsed - k.at < KNOWN_GROUND_EVERY) return k;
     k.at = this.elapsed;
     k.stamps = this.grid.stampVersion;
@@ -14307,6 +14376,22 @@ export class SimWorld {
     if (hidden.length !== k.hidden.length || hidden.some((st, i) => st !== k.hidden[i])) {
       k.hidden = hidden;
       k.news++;
+    }
+    const gone = k.gone.filter((st) => !this.spotSeenBy(player, st.x, st.y, st.r));
+    if (gone.length !== k.gone.length) {
+      k.gone = gone;
+      k.news++;
+    }
+    if (k.bumped.length)
+      k.bumped = k.bumped.filter((b) => {
+        const u = this.units.get(b.id);
+        return !!u && Math.abs(u.x - b.x) < PATHING_CELL && Math.abs(u.y - b.y) < PATHING_CELL;
+      });
+    k.dark = 0;
+    for (const u of this.units.values()) {
+      const was = (u.unseenBy & (1 << player)) !== 0;
+      if (was) k.dark++; // …those that have left the world since the last look are not counted again
+      if (this.unknownBody(player, k, u) !== was) this.setUnseen(player, k, u, !was);
     }
     return k;
   }
@@ -14363,14 +14448,14 @@ export class SimWorld {
   }
 
   /**
-   * Stopped dead by a building its owner still does not know of: an invisible one, or any at all to
-   * a unit with no sight of its own. Walking into it is how they find out, and without that the same
+   * Stopped dead by a building or a body its owner still does not know of: an invisible one, or any at
+   * all to a unit with no sight of its own. Walking into it is how they find out, and without that the same
    * straight route would come back for ever. Known from here on, to their units' routes alone.
    */
   private meetHidden(u: SimUnit): void {
     if (u.owner < 0 || u.waypoint >= u.path.length || !this.claimsCells(u)) return;
     const k = this.knownGround(u.owner);
-    if (!k.hidden.length) return;
+    if (!k.hidden.length && !k.dark) return;
     const n = u.footprint;
     const [wx, wy] = u.path[u.waypoint];
     const d = Math.hypot(wx - u.x, wy - u.y) || 1;
@@ -14379,6 +14464,16 @@ export class SimWorld {
     const y = u.y + ((wy - u.y) / d) * reach;
     const near = (st: Stamp): boolean =>
       Math.abs(st.x - x) < ((st.fp.w + n) * PATHING_CELL) / 2 && Math.abs(st.y - y) < ((st.fp.h + n) * PATHING_CELL) / 2;
+    if (k.dark) {
+      const [x0, y0] = this.grid.footprintOrigin(x, y, n);
+      const over = (vx: number, vy: number, vn: number): boolean => x0 < vx + vn && vx < x0 + n && y0 < vy + vn && vy < y0 + n;
+      for (const v of this.units.values()) {
+        if (!(v.unseenBy & (1 << u.owner))) continue;
+        if (!(v.hasReservation && over(v.resX, v.resY, v.footprint)) && !(v.hasClaim && over(v.claimX, v.claimY, v.footprint))) continue;
+        k.bumped.push({ id: v.id, x: v.x, y: v.y });
+        this.setUnseen(u.owner, k, v, false);
+      }
+    }
     const met = k.hidden.filter(near);
     if (!met.length) return;
     k.met = [...k.met, ...met];
@@ -19505,6 +19600,7 @@ export class SimWorld {
       // wall — every path out failed, and planting again was refused by the hole it had left.
       if (u.pathStamp) {
         u.rootedStamp = u.pathStamp.fp;
+        this.cameDown(u.pathStamp, undefined, u);
         this.releasePathStamp(u);
       }
       // Put the building footprint away for the walk. A stamped n×n block is an obstacle the
@@ -30812,7 +30908,7 @@ export class SimWorld {
     // RESERVED ground, as a stopped unit's is, and not a walker's claim: the claim is what every
     // plan but a crowd one walks straight through.
     this.ensureClaim(u);
-    this.grid.reserve(u.claimX, u.claimY, u.footprint);
+    this.hold(u, u.claimX, u.claimY, false);
     u.resX = u.claimX;
     u.resY = u.claimY;
     u.hasReservation = true;
@@ -37544,6 +37640,7 @@ export class SimWorld {
     // builds go with it: a corpse holding shift-queued orders kept their silhouettes standing
     this.unsettle(u); // corpses don't block cells
     this.releaseClaim(u); // …nor does a tile the dead unit was walking onto
+    if (u.pathStamp) this.cameDown(u.pathStamp, undefined, u); // …to whoever saw it go…
     this.releasePathStamp(u); // …and neither does a collapsed building's footprint
     if (u.inMine) {
       const mine = this.mines.get(u.inMineId ?? u.resId);
@@ -41888,14 +41985,14 @@ export class SimWorld {
       for (const o of this.units.values()) {
         if (!o.hasReservation || !this.mayMakeWay(o, u)) continue;
         if (Math.hypot(o.x - u.x, o.y - u.y) > LIFT_OWN_RADIUS) continue;
-        this.grid.release(o.resX, o.resY, o.footprint);
+        this.letGo(o, o.resX, o.resY, false);
         lifted.push(o);
       }
       if (lifted.length) {
         cells = findPath(ground, start, goal, blocked, first, domain, ring, u.footprint);
         arrived = pathArrived();
         searchedGoal = pathGoal();
-        for (const o of lifted) this.grid.reserve(o.resX, o.resY, o.footprint);
+        for (const o of lifted) this.hold(o, o.resX, o.resY, false);
         liftedOwn = !!cells && cells.length > 1;
       }
     }
@@ -42881,9 +42978,10 @@ export class SimWorld {
       const [sx, sy] = this.grid.snapForFootprint(u.chaseX, u.chaseY, n);
       const [cx0, cy0] = this.grid.footprintOrigin(sx, sy, n);
       const domain = pathDomain(u);
+      const ground = this.groundFor(u); // it is a route that is being decided: as its owner knows it
       for (let y = cy0; y < cy0 + n; y++) {
         for (let x = cx0; x < cx0 + n; x++) {
-          if (!this.grid.walkable(x, y, domain) || this.grid.isOccupied(x, y)) return false;
+          if (!ground.walkable(x, y, domain) || ground.isOccupied(x, y)) return false;
         }
       }
     }
@@ -42954,8 +43052,9 @@ export class SimWorld {
       if (wall(cx, cy)) return true;
       // …then BODIES: any held cell of the block that is not one of the unit's own. Normally only
       // STOPPED units are walls (see pathTo's `avoidMovers`); a blocked unit's reroute widens it
-      // to everyone currently holding ground, walkers included.
-      return this.grid.footprintHeldOutside(cx - half, cy - half, n, ownX0, ownY0, avoidMovers);
+      // to everyone currently holding ground, walkers included. Never one the unit's owner does not
+      // know of: he is walked up to (meetHidden).
+      return ground.footprintHeldOutside(cx - half, cy - half, n, ownX0, ownY0, avoidMovers);
     };
     bodies.spec = { mode: avoidMovers ? 3 : 2, n, sx, sy, domain };
     return bodies;
