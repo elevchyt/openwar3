@@ -18539,7 +18539,7 @@ export class MapViewerScene {
         const active = this.activeCommandId();
         out.push(this.cmd({
           id: "attack", icon: cmdArt("CommandAttack"), name: "Attack", hotkey: "A",
-          col: 3, row: 0, active: active === "attack",
+          col: 3, row: 0, active: active === "attack", ranged: { attack: "attack" },
           ...this.cmdSection("CmdAttack", "|cffffcc00A|rttack",
             "Orders your units to move to the target area and attack any enemy units they see on the way. If you order them to attack a specific unit, your units will ignore other enemy units and will attack the targeted unit until it is destroyed."),
         }));
@@ -18715,7 +18715,7 @@ export class MapViewerScene {
     // Footmen it is about to carry still lets the group attack-move.
     if (canAttack) {
       out.push(this.cmd({
-        id: "attack", icon: cmdArt("CommandAttack"), name: "Attack", hotkey: "A", col: 3, row: 0, active: active === "attack",
+        id: "attack", icon: cmdArt("CommandAttack"), name: "Attack", hotkey: "A", col: 3, row: 0, active: active === "attack", ranged: { attack: "attack" },
         ...this.cmdSection("CmdAttack", "|cffffcc00A|rttack",
           "Orders your units to move to the target area and attack any enemy units they see on the way. If you order them to attack a specific unit, your units will ignore other enemy units and will attack the targeted unit until it is destroyed."),
       }));
@@ -18725,7 +18725,7 @@ export class MapViewerScene {
     // the data's: [CmdAttackGround] Art=CommandAttackGround (war3skins [Default] →
     // BTNAttackGround.blp — the four race twins are commented out) Buttonpos=3,1, Hotkey=G.
     if (canMove && this.rts?.selectionCanAttackGround()) out.push(this.cmd({
-      id: "attackground", icon: cmdArt("CommandAttackGround"), name: "Attack Ground", hotkey: "G", col: 3, row: 1, active: active === "attackground",
+      id: "attackground", icon: cmdArt("CommandAttackGround"), name: "Attack Ground", hotkey: "G", col: 3, row: 1, active: active === "attackground", ranged: { attack: "attackground" },
       ...this.cmdSection("CmdAttackGround", "Attack |cffffcc00G|rround",
         "Orders your units to fire at the targeted area of ground until they are told to stop or are given another order."),
     }));

@@ -38,7 +38,7 @@ A log is only readable with the `.jobs.json` of the map that wrote it (`--jobs`)
 
 ## What it tests
 
-81 arenas side by side, 1,209 tests, each a list of timed steps (`tests.mjs`). A few that need the
+81 arenas side by side, 1,266 tests, each a list of timed steps (`tests.mjs`). A few that need the
 whole map to themselves (the hour of the day, a global reveal) run alone at the end.
 
 | Group | What |
@@ -66,6 +66,10 @@ stand in the code (`grep -rn items-lab src`).
   same amulet blocks at once. A block is a spell of its own (`ANss`, all five spell events) cast by the
   wearer on himself. It is asked where the spell LANDS, so an amulet dropped with the bolt in the air
   stops nothing. The Rune of Shielding's is a buff (`BNss`), blocks once and goes first.
+- **A Scroll of Town Portal lands where it was aimed**, the hero exactly on the spot, and the spot may be
+  1000 from the middle of a friendly hall and no more: one at 1001 is no order at all. The swirl hangs
+  over the HALL meanwhile. If that hall falls the cast ends there and then, even with another hall near
+  the spot (ours still goes on to the other one).
 - **It does not stop** the Raider's net, the web, Devour and Finger of Death, nor a wave rolling over him.
   A Chain Lightning blocked on one body jumps on; an Acid Bomb's or a Drunken Haze's splash still takes
   the others.

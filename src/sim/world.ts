@@ -3222,8 +3222,8 @@ export interface SimUnit {
    * that takes no orders (`castLocked`) and does not move (`recomputeStats` zeroes the speed).
    */
   portalLeft: number;
-  /** Where the scroll was aimed, kept for the resolve: the destination hall is the one nearest
-   *  THIS point, not the one nearest wherever the hero has ended up. */
+  /** Where the scroll was aimed, kept for the resolve: the party lands HERE, and the destination
+   *  hall is the one nearest this point, not the one nearest wherever the hero has ended up. */
   portalX: number;
   portalY: number;
   /** The ability id behind the channel, so the party rules (`Area1`, `DataA`) are read off the
@@ -3749,6 +3749,11 @@ const SILENT_REFUSAL = "";
  *  128 world units — one ring out is a body's width for most things, and it is the spacing
  *  Mass Teleport's arrival has used here since it was written. */
 const TELEPORT_RING_GAP = 128;
+
+/** How far from the middle of a friendly town hall a Scroll of Town Portal may be aimed. No data
+ *  column states it (`[AItp] Rng1` is the whole map): the 1.30.4 client takes a spot 1000 from a Town
+ *  Hall, a Castle or a Tree of Life and refuses one 1001 away (tools/items-lab K). */
+export const TOWN_PORTAL_AIM = 1000;
 
 const ARRIVE_EPS = 8; // world units — "close enough" to a waypoint
 // Hero inventory reach, straight from the Gameplay Constants. Note that picking an
@@ -22253,6 +22258,13 @@ export class SimWorld {
     const u = this.units.get(unitId);
     const held = u?.inventory[slot];
     if (!u || !held) return null;
+    // A Town Portal wants a friendly hall by the spot (TOWN_PORTAL_AIM). `Nottownhall` is the line the
+    // file keeps for it: "Must target friendly Town Hall.", a "Great Hall" for an orc.
+    if (this.itemAbilitiesOf(held).some((id) => this.itemAbilityDefOf(held.id, id)?.code === "AItp")) {
+      const hall = this.nearestHall(u.owner, x, y);
+      if (!hall) return "Notownportalhalls";
+      return Math.hypot(hall.x - x, hall.y - y) > TOWN_PORTAL_AIM ? "Nottownhall" : null;
+    }
     const blink = this.itemAbilitiesOf(held).map((id) => this.itemAbilityDefOf(held.id, id)).find((d) => d?.code === "AEbl");
     return blink ? this.blinkRefusal(u, "AEbl", x, y, blink.levelData[0]) : null;
   }
@@ -29078,6 +29090,13 @@ export class SimWorld {
     const out = this.ownerChanges;
     this.ownerChanges = [];
     return out;
+  }
+
+  /** Would `teleportUnit` find this unit ground to stand on by the spot? A flyer needs none. */
+  private roomNear(u: SimUnit, x: number, y: number): boolean {
+    if (!this.grid || u.flying) return true;
+    const [cx, cy] = this.grid.footprintAnchor(x, y, u.footprint);
+    return this.grid.nearestFit(cx, cy, u.footprint, 12, undefined, pathDomain(u)) !== null;
   }
 
   /** Relocate a unit instantly and re-settle it onto the pathing grid (Blink,
@@ -39139,7 +39158,7 @@ export class SimWorld {
           break;
         }
         case "AIct": fired = this.itemArtificialNight(ad); break; // Moonstone
-        case "AItp": fired = this.itemTownPortal(u, ad, x, y, held); break; // Scroll of Town Portal
+        case "AItp": fired = this.itemTownPortal(u, ad, targetId, x, y, held); break; // Scroll of Town Portal
         case "AIrt": // Amulet of Recall …
         case "AUds": fired = this.itemRecall(u, ad, x, y); break; // …and the Diamond of Summoning
         case "Ablp": fired = this.itemBlight(u, ad, x, y); break; // Sacrificial Skull
@@ -39548,9 +39567,12 @@ export class SimWorld {
   /** SCROLL OF TOWN PORTAL (`AItp`) — "Teleports the Hero and any of its nearby troops to a
    *  target friendly town hall."
    *
-   *  Aimed at a POINT (Rng1 99999 — anywhere on the map, minimap included) and resolved to
-   *  the owner's nearest finished HALL, which is what its `targs1 = structure,vuln,invu`
-   *  describes. `Area1` 1100 is the circle of troops that come along and `DataA "Maximum
+   *  Aimed at a HALL (`targs1 = structure,vuln,invu`; a double-click and the minimap name one
+   *  too) or at a SPOT within TOWN_PORTAL_AIM of one, his own or an ally's, and the party lands on
+   *  that spot: "You can aim where you appear when you Teleport into a town. Just click around the
+   *  Town Hall where you want to land" (classic.battle.net/war3/basics/townportalscrolls.shtml),
+   *  the hero exactly there on the 1.30.4 client (tools/items-lab K). Further out the client takes
+   *  no order at all. `Area1` 1100 is the circle of troops that come along and `DataA "Maximum
    *  Number of Units"` 90 the cap on them. Nothing to arrive at = no teleport and no charge.
    *
    *  `Cast1` = 5. The scroll is the one item in the game that is not instant, and those five
@@ -39560,8 +39582,11 @@ export class SimWorld {
    *  (with no other hall near the point to take its place) teleports nobody, and the scroll is
    *  then not used up. So the press starts the cooldown and the CHARGE waits for the arrival
    *  (SimUnit.portalItem, spent in resolveTeleport); useItem is told not to spend it. */
-  private itemTownPortal(u: SimUnit, ad: AbilityDef, x: number, y: number, held: HeldItem | null): boolean {
-    if (!this.nearestHall(u.owner, x, y)) return false;
+  private itemTownPortal(u: SimUnit, ad: AbilityDef, targetId: number, x: number, y: number, held: HeldItem | null): boolean {
+    const t = targetId ? this.units.get(targetId) : undefined;
+    const hall = this.nearestHall(u.owner, t?.x ?? x, t?.y ?? y);
+    if (!hall || (!t && Math.hypot(hall.x - x, hall.y - y) > TOWN_PORTAL_AIM)) return false;
+    if (t) { x = hall.x; y = hall.y; }
     const lvl = ad.levelData[0] ?? emptyAbilityLevel();
     u.portalItem = held?.id ?? 0;
     this.beginTeleport(u, ad, lvl.castTime, 0, x, y);
@@ -39801,6 +39826,9 @@ export class SimWorld {
       const def = held ? this.itemReg?.get(held.itemId) : undefined;
       if (def) this.spendItemCharge(u, slot, def);
     }
+    // A scroll lands on the SPOT it was aimed at (itemTownPortal), unless the hall that spot belonged
+    // to has fallen and the one that takes its place is nowhere near it.
+    const aim = !u.portalDestId && Math.hypot(dest.x - u.portalX, dest.y - u.portalY) <= TOWN_PORTAL_AIM ? { x: u.portalX, y: u.portalY } : dest;
     const lvl = ad.levelData[0] ?? emptyAbilityLevel();
     // `Area1` / `DataA "Maximum Number of Units"`: 1100 and 90 on the scroll, 800 and 24 on
     // the Archmage's ultimate. The fallbacks are each row's own shipped value, for a map that
@@ -39827,7 +39855,12 @@ export class SimWorld {
       // One hero alone, arriving at a UNIT, stands at its lower left ("Everything about Staff of
       // Teleportation", 7:56-9:22, every time).
       const aside = party.length === 1 && !dest.building ? -((dest.footprint + t.footprint + 1) / 2) * PATHING_CELL : 0;
-      this.teleportUnit(t, dest.x + Math.cos(a) * r + aside, dest.y + Math.sin(a) * r + aside);
+      const dx = Math.cos(a) * r + aside;
+      const dy = Math.sin(a) * r + aside;
+      // "If no valid location can be found, the units will be teleported to an area around the town
+      // hall" (the same page): a spot in the middle of a lake or a cliff has no room near it.
+      const at = aim === dest || this.roomNear(t, aim.x + dx, aim.y + dy) ? aim : dest;
+      this.teleportUnit(t, at.x + dx, at.y + dy);
       t.portalJumps = (t.portalJumps ?? 0) + 1;
       this.stop(t.id); // it arrives idle, not still walking the errand it was pulled off
       // The caster's own mark is `MassTeleportCaster.mdx`, which is authored as a STAND and
@@ -40039,7 +40072,7 @@ export class SimWorld {
    * the matrix's, not the team's, and `alliedPlayers` is null only in a headless sim with no
    * matrix installed, where this stays own-halls-only exactly as it was.
    */
-  private nearestHall(owner: number, x: number, y: number): SimUnit | null {
+  nearestHall(owner: number, x: number, y: number): SimUnit | null {
     let best: SimUnit | null = null;
     let bestDist = Infinity;
     for (const b of this.units.values()) {
@@ -40722,9 +40755,9 @@ export class SimWorld {
     const row = aim && this.itemAbilitiesOf(u.inventory[slot]!)
       .map((id) => this.itemAbilityDefOf(itemId, id))
       .find((a) => a?.target === "unit" || a?.target === "point");
-    if (aim && row?.code !== "AItp" && row?.code !== "ANcl") {
+    if (aim && row?.code !== "ANcl") {
       if (row && aim === "none") return true;
-      if ((row?.target ?? "none") !== aim) return false;
+      if (row?.code !== "AItp" && (row?.target ?? "none") !== aim) return false;
     }
     if (u.pauseFlag) return false;
     if (this.holdItemWhileStunned(u, itemId, targetId, x, y)) return true;

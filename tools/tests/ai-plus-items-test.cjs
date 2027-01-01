@@ -297,6 +297,8 @@ const regenBuff = () => ({ kind: "hot", group: "item:regen", timeLeft: 40, buffI
 const hero = (o = {}) => unit({ isHero: true, typeId: "Hamg", inventory: [null, null, null, null, null, null], ...o });
 const belt = (h, ...ids) => { ids.forEach((id, i) => { h.inventory[i] = { itemId: id, charges: 1 }; }); return h; };
 
+const HALL = { id: 7777, x: 0, y: 0 };
+
 /** Drive one pass and report the `useitem` command it produced, if any. */
 function pressed(units, profile, ctx, opts = {}) {
   const orders = [];
@@ -308,6 +310,7 @@ function pressed(units, profile, ctx, opts = {}) {
     items: new Map((opts.ground ?? []).map((it) => [it.id, it])),
     itemReadyError: () => opts.notReady ?? null,
     itemUseError: () => opts.badTarget ?? null,
+    nearestHall: () => HALL, // the sim's own pick of where a Town Portal goes
     // A pressed item breaks the presser's own channel in the sim (SimWorld.useItem).
     holdsChannel: (id) => (opts.channelling ?? []).includes(id),
     shopReaches: () => false,
@@ -423,11 +426,9 @@ const itemOf = (cmd) => (cmd ? cmd.slot : null);
   const h = belt(hero({ hp: 200, x: 4000, y: 4000 }), "phea", "stwp");
   const cmd = pressed([h, enemy({ x: 4200, y: 4000 })], PLUS_INSANE, { ...AWAY, losing: true });
   check("with no potion, a lost fight: it scrolls out before it drinks anything", itemOf(cmd), 1);
-  // THE DOUBLE-CLICK. `itemTownPortal` resolves nearestHall(owner, x, y), so aiming at the hero
-  // itself IS "the user's nearest hall" — which is what double-clicking the scroll does in the
-  // real game, and the only aim that cannot go out of date while the hero runs.
-  check("…aimed at the hero itself, which is the double-click", cmd && cmd.x === 4000 && cmd.y === 4000, true);
-  check("…and with no target unit", cmd && cmd.targetId, 0);
+  // THE DOUBLE-CLICK, which is a scroll read at the hall nearest the hero: a spot further than
+  // 1000 from one is no aim at all (SimWorld.itemTownPortal).
+  check("…at the nearest hall, which is the double-click", cmd && cmd.targetId, HALL.id);
 }
 {
   // …BUT NOT TO LEAVE A CREEP CAMP. `portalWorthIt` is the army manager's answer to "what are

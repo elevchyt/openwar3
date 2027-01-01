@@ -2309,21 +2309,26 @@ export class PlusItems {
       if (!t) return false;
       targetId = t.id;
     }
-    // Note what is NOT done for a `point` item, and specifically for the Town Portal: the aim
-    // is left at the hero's own position.
+    // A `point` item's aim is left at the hero's own position, and a TOWN PORTAL is aimed at the
+    // hall nearest him.
     //
     // That is the DOUBLE-CLICK, which is how a player uses a scroll to escape and is the whole
     // reason it works as one. Blizzard's own page: *"You can also double click on the Town
     // Portal Scroll which will automatically select the highest (allied) Town Hall as a
     // transport destination"*, and *"Don't double click on your Town Portal unless you want to
-    // go back to your Hall."* `SimWorld.itemTownPortal` resolves to `nearestHall(owner, x, y)`,
-    // so aiming at the hero IS "the nearest hall of the user" — no destination to choose, no
-    // hall to pick wrong, and nothing to get out of date while the hero runs.
+    // go back to your Hall."* There is no spot to choose and no hall to pick wrong.
     //
     // Aiming at the main base instead (which is what this used to do) is the one-click form,
     // and it is worse for an escape in the case that matters: a hero fleeing a fight beside its
     // own expansion would run PAST the hall that could save it to reach a hall across the map.
     //
+    if (def.abilities.some((aid) => this.view.def(aid)?.code === PORTAL_ABILITY)) {
+      const hall = this.view.world.nearestHall(u.owner, u.x, u.y);
+      if (!hall) return false;
+      targetId = hall.id;
+      x = hall.x;
+      y = hall.y;
+    }
     // Legality is the sim's, at the same door: `itemUseError` is what the HUD asks before it
     // spends a click, so this can never be more permissive than a player's press.
     if (this.view.world.itemUseError(u.id, slot, targetId) !== null) return false;
@@ -3278,21 +3283,24 @@ export class PlusItems {
    * Spend the Scroll of Town Portal on ARRIVING somewhere, rather than on leaving.
    *
    * The belt's own `escape` rung is a retreat: the aim is left at the hero's own feet, which is
-   * the DOUBLE-CLICK, and it resolves to the nearest hall it can reach (see `aim`). This is the
-   * other press — the ONE-CLICK, aimed at a spot — and it is called by the army manager rather
+   * the DOUBLE-CLICK, and it takes the nearest hall (see `aim`). This is the
+   * other press — the ONE-CLICK, at the hall nearest a spot — and it is called by the army manager rather
    * than reached from the ladder, because it is not a reading of this hero's danger at all: it
    * is a decision about where the whole army needs to be, and only the manager knows that
    * (src/ai/plus/teamchat.ts — an ally's call for help from across the map).
    *
-   * `SimWorld.nearestHall` resolves the aim to the nearest hall to that spot that this player
-   * may travel to, ALLIES INCLUDED, which is the item's stated behaviour and is what makes the
-   * trip land in the ally's base rather than back in ours.
+   * `SimWorld.nearestHall` is the nearest hall to that spot that this player may travel to,
+   * ALLIES INCLUDED, which is what makes the trip land in the ally's base rather than back in
+   * ours. The HALL is named rather than the spot, which the sim refuses further than
+   * TOWN_PORTAL_AIM from one: the army lands by the building and walks the rest together.
    *
    * Legality is the sim's at the same two doors a press from the ladder uses, so this can never
    * be more permissive than a player's click.
    */
   portalTo(u: SimUnit, x: number, y: number): boolean {
     if (!this.canAct(u)) return false;
+    const hall = this.view.world.nearestHall(u.owner, x, y);
+    if (!hall) return false;
     for (let slot = 0; slot < u.inventory.length; slot++) {
       const held = u.inventory[slot];
       if (!held) continue;
@@ -3300,8 +3308,8 @@ export class PlusItems {
       if (!def?.usable) continue;
       if (!def.abilities.some((aid) => this.view.def(aid)?.code === PORTAL_ABILITY)) continue;
       if (this.view.world.itemReadyError(u.id, slot) !== null) continue;
-      if (this.view.world.itemUseError(u.id, slot, 0) !== null) continue;
-      return this.view.order({ c: "useitem", unitId: u.id, slot, targetId: 0, x, y });
+      if (this.view.world.itemUseError(u.id, slot, hall.id) !== null) continue;
+      return this.view.order({ c: "useitem", unitId: u.id, slot, targetId: hall.id, x: hall.x, y: hall.y });
     }
     return false;
   }

@@ -105,7 +105,7 @@ for (const [type, id] of [["Hmkg", "AHav"], ["Edem", "AEme"], ["Nalc", "ANcr"], 
   const mk = hero(w, "Hmkg", 1000, 1000);
   run(w, 0.1);
   give(am, "stwp");
-  w.useItem(am.id, 0, 0, am.x, am.y);
+  w.useItem(am.id, 0, am.id, am.x, am.y);
   run(w, 2.6);
   staff(w, mk, pal);
   run(w, 2.7);
@@ -219,7 +219,7 @@ for (const id of ["earc", "ucry"]) {
   spawn(w, "htow", 1000, 5400, 0, IDLE);
   const am = hero(w, "Hamg", 3000, 1000);
   give(am, "stwp"); give(am, "pnvu");
-  w.useItem(am.id, am.inventory.findIndex((h) => h?.itemId === "stwp"), 0, am.x, am.y);
+  w.useItem(am.id, am.inventory.findIndex((h) => h?.itemId === "stwp"), am.id, am.x, am.y);
   run(w, 1);
   check("under a Town Portal nothing may be pressed", !w.useItem(am.id, am.inventory.findIndex((h) => h?.itemId === "pnvu"), 0, am.x, am.y) && am.portalLeft > 0);
 }

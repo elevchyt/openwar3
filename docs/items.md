@@ -318,7 +318,15 @@ Blizzard's own page spells out what those five seconds are
 > units are not invulnerable so they can still be destroyed. After a short casting period (5 sec.
 > cast time) the Hero will then transport with the surviving units.
 
-Four things follow, and an instant teleport gets all four wrong:
+**Where it lands** is the spot it was aimed at. The same page: "You can aim where you appear when you
+Teleport into a town. Just click around the Town Hall where you want to land." How far round is in no
+data column, so it was measured on the 1.30.4 client (`tools/items-lab` K): a spot 1000 from the middle
+of a friendly hall is taken and one at 1001 is refused (`TOWN_PORTAL_AIM`), for a Town Hall, a Castle and
+a Tree of Life alike, an ally's included. The hero stands exactly on the spot and his men round him. A
+double-click, the minimap and the computers name the HALL instead, and land by it. A spot with no ground
+near it lands them by the hall too.
+
+Four things follow from the wait, and an instant teleport gets all four wrong:
 
 * **The hero is invulnerable** for the whole channel — folded into `invulnerable` by
   `recomputeStats`, beside `vanished` and `insideBuild`. It is still *on the field* and visible;

@@ -3,7 +3,7 @@ import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
-import { jassOwnerOf, SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
+import { jassOwnerOf, SimWorld, TOWN_PORTAL_AIM, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
 import { TOWN_PORTAL_CODE, abilityReach } from "./rangeIndicator";
 import { AIMS_AT_A_PLACE, DIRECTIONAL_WAVES, FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
 import type { Command } from "./commands";
@@ -632,15 +632,11 @@ export const FROST_TINT = [0.7, 0.82, 1.25] as const;
 // (PENDING_GHOST_TINT), so a caught unit reads clearly as "this will be hit".
 const AOE_TARGET_TINT = [0.25, 1.0, 0.25] as const;
 
-/** What a range circle is asked for: an ability at a rank, or whatever is in a pocket. */
-type Ranged = { def: AbilityDef; rank: number } | { slot: number };
+/** What a range circle is asked for: an ability at a rank, whatever is in a pocket, or a blow. */
+export type Ranged = { def: AbilityDef; rank: number } | { slot: number } | { attack: "attack" | "attackground" };
 
 /** One circle of "Show range indicators": a stable key for the overlay, a centre and a radius. */
 export interface RangeRing { key: string; x: number; y: number; radius: number }
-
-/** How far outside a town hall's own hull its Town Portal circle stands. Ours: room for the ring to
- *  clear the building's foundation, which is wider than the hull. */
-const PORTAL_RING_MARGIN = 128;
 
 /** A row whose `Rng1` is the table's "anywhere on the map" — 99999 on every one that says it
  *  (Units\AbilityData.slk: the Town Portal, Mass Teleport, Far Sight, Blink, the reveals). */
@@ -9034,6 +9030,8 @@ export class RtsController {
       // (issue #117). Same line the spells get — a Dagger of Escape aimed past the edge is
       // "Targeted location is outside of the map boundary.", and keeps its charge.
       if (hit && !this.sim.inPlayableArea(hit[0], hit[1])) return this.refuseOrder("Outofbounds");
+      const spot = hit ? this.sim.itemPointRefusal(id, aimedItem.slot, hit[0], hit[1]) : null;
+      if (spot !== null) return this.refuseOrder(spot); // too far from a town hall for a Town Portal, …
       this.orderMode = null;
       this.armedItem = null;
       this.execute(this.localPlayer, {
@@ -9337,8 +9335,9 @@ export class RtsController {
   /** A SCROLL OF TOWN PORTAL or a MASS TELEPORT aimed on the minimap — or null when what is
    *  armed is neither, and the minimap's ordinary rules apply.
    *
-   *  The scroll is a point order already (`Rng1` 99999, resolved to the nearest finished hall
-   *  — SimWorld.itemTownPortal), so the minimap's point is simply its point. Mass Teleport
+   *  The scroll goes to the finished hall nearest the click, and lands by the hall itself: aiming
+   *  the landing is for the world alone ("You have to scroll your screen to the right location for
+   *  this to work rather than clicking on the minimap", Blizzard's page on it). Mass Teleport
    *  wants "a friendly ground unit or structure" (`[AHmt]` Ubertip), and a spot on the minimap
    *  names none, so it is handed the one nearest the spot (teleportDestNear) — the same
    *  reading its world click takes when it lands on the ground beside a town hall. A refusal
@@ -9364,14 +9363,15 @@ export class RtsController {
         this.armedItem = null;
         return "ordered";
       }
-      const err = this.sim.itemReadyError(id, item.slot) ?? (this.sim.inPlayableArea(wx, wy) ? this.sim.itemPointRefusal(id, item.slot, wx, wy) : "Outofbounds");
-      if (err !== null) {
-        this.refuseOrder(err);
+      const hall = this.sim.nearestHall(this.localPlayer, wx, wy);
+      const err = this.sim.itemReadyError(id, item.slot) ?? (!this.sim.inPlayableArea(wx, wy) ? "Outofbounds" : hall ? null : "Notownportalhalls");
+      if (err !== null || !hall) {
+        this.refuseOrder(err ?? "Notownportalhalls");
         return "ignored";
       }
       this.orderMode = null;
       this.armedItem = null;
-      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: 0, x: wx, y: wy });
+      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: hall.id, x: hall.x, y: hall.y });
       return "ordered";
     }
     return null;
@@ -9909,15 +9909,16 @@ export class RtsController {
     // *"You can also double click on the Town Portal Scroll which will automatically select the
     // highest (allied) Town Hall as a transport destination"* — and, more plainly, *"Don't
     // double click on your Town Portal unless you want to go back to your Hall."*
-    // (classic.battle.net/war3/basics/townportalscrolls.shtml). `itemTownPortal` resolves to the
-    // hall nearest the clicked point, so clicking the hero IS "your own nearest hall".
+    // (classic.battle.net/war3/basics/townportalscrolls.shtml). Ours takes the hall nearest the hero,
+    // and the order names that hall, as the original's does.
     //
     // A UNIT-aimed item self-casts instead, which is the same gesture doing the same thing; if
     // the item may not be aimed at its own bearer the sim says so and the cursor stays armed,
     // so nothing is spent on a click that was never going to fire.
     if (this.orderMode === "item" && this.armedItem?.slot === slot &&
         (this.armedItem.mode === "usepoint" || this.armedItem.mode === "useunit")) {
-      const selfTarget = this.armedItem.mode === "useunit" ? id : 0;
+      const portal = this.abilities.get(this.armedItem.abilityId ?? "")?.code === TOWN_PORTAL_CODE;
+      const selfTarget = this.armedItem.mode === "useunit" ? id : portal ? this.sim.nearestHall(u.owner, u.x, u.y)?.id ?? 0 : 0;
       const err = this.sim.itemUseError(id, slot, selfTarget);
       if (err !== null) {
         this.refuseOrder(err);
@@ -10923,6 +10924,17 @@ export class RtsController {
     const u = id !== null ? this.sim.units.get(id) : undefined;
     // Somebody else's pockets say what a thing does, never where it would land.
     if (!aimed || !u || (!shopId && !this.controls(u.id))) return [];
+    const weaponRange = u.weapons.reduce((r: number, w) => (w.enabled ? Math.max(r, w.range) : r), 0);
+    const ring = (radius: number): RangeRing[] => {
+      const at = radius > 0 ? this.indicatorRing(u.id) : null;
+      return at ? [{ key: `range-${u.id}`, x: at.x, y: at.y, radius }] : [];
+    };
+    if ("attack" in aimed) {
+      // The weapon's own range, researches in it (Long Rifles), from the hull as the sim measures a
+      // blow. With a slot for the ground and one for the air, the longer; Attack Ground is the gun's.
+      const range = aimed.attack === "attackground" ? this.sim.groundWeapon(u)?.range ?? 0 : weaponRange;
+      return ring(range > 0 ? range + u.radius : 0);
+    }
     let defs: Array<{ def: AbilityDef; rank: number }>;
     let pressed = false;
     if ("slot" in aimed) {
@@ -10934,15 +10946,14 @@ export class RtsController {
       });
     } else defs = [aimed];
     if (defs.some((d) => d.def.code === TOWN_PORTAL_CODE)) return this.portalHalls();
-    const bearer = { radius: u.radius, weaponRange: u.weapons.reduce((r: number, w) => (w.enabled ? Math.max(r, w.range) : r), 0) };
-    const reach = defs.reduce((r: number, d) => Math.max(r, abilityReach(d.def, d.rank, bearer, pressed)), 0);
-    const at = reach > 0 ? this.indicatorRing(u.id) : null;
-    return at ? [{ key: `range-${u.id}`, x: at.x, y: at.y, radius: reach }] : [];
+    const bearer = { radius: u.radius, weaponRange };
+    return ring(defs.reduce((r: number, d) => Math.max(r, abilityReach(d.def, d.rank, bearer, pressed)), 0));
   }
 
-  /** What is being aimed right now, as `rangeRings` takes it: an armed spell or an armed item (not
-   *  one merely picked up to be moved or dropped, which reaches nowhere). */
+  /** What is being aimed right now, as `rangeRings` takes it: an armed Attack, an armed spell or an
+   *  armed item (not one merely picked up to be moved or dropped, which reaches nowhere). */
   private armedReach(): Ranged | null {
+    if (this.orderMode === "attack" || this.orderMode === "attackground") return { attack: this.orderMode };
     if (this.orderMode === "item" && this.armedItem && this.armedItem.mode !== "move") return { slot: this.armedItem.slot };
     const cast = this.orderMode === "cast" ? this.armedCast : null;
     if (!cast) return null;
@@ -10956,14 +10967,14 @@ export class RtsController {
     return ab && def ? { def, rank: ab.level } : null;
   }
 
-  /** A Scroll of Town Portal reaches the whole map, so what it shows is WHERE it may be read: a
-   *  circle round each of the player's own finished town halls, a step outside the walls. */
+  /** A Scroll of Town Portal reaches the whole map, so what it shows is WHERE it may be aimed, and so
+   *  where the army can land: a circle round each of the player's own finished town halls. */
   private portalHalls(): RangeRing[] {
     const out: RangeRing[] = [];
     for (const b of this.sim.units.values()) {
       if (b.owner !== this.localPlayer || !this.sim.isStandingHall(b)) continue;
       const at = this.indicatorRing(b.id);
-      if (at) out.push({ key: `range-${b.id}`, x: at.x, y: at.y, radius: b.radius + PORTAL_RING_MARGIN });
+      if (at) out.push({ key: `range-${b.id}`, x: at.x, y: at.y, radius: TOWN_PORTAL_AIM });
     }
     return out;
   }

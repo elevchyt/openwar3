@@ -17,7 +17,6 @@
 // the viewer's cache goes stale and it draws the next frame's world with our shader.
 
 import { CELL, cornerHeight, type TerrainData } from "../world/terrain";
-import { rangeStyle } from "../game/rangeStyle";
 import { pipelineState } from "./glPipelineState";
 
 const VERT_SRC = `
@@ -46,7 +45,6 @@ uniform float uMask;
 uniform float uDotted; // 1 = the DOTTED ring (shared control, issue #397)
 uniform float uHalf; // ring outer radius in WORLD units (the splat half-width) — for mask mode
 uniform float uRange; // a RANGE indicator's radius in world units, 0 = not one (game/rangeIndicator.ts)
-uniform float uRangeStyle; // which of its looks
 uniform float uLit; // 1 = shaded by the hour, exactly as the ground under it is
 uniform vec3 uAmbient;
 uniform vec3 uDiffuse;
@@ -62,21 +60,10 @@ void main() {
     vec2 q = (vUv - 0.5) * 2.0 * uHalf;
     float d = length(q);
     float in_ = uRange - d;                     // world units INSIDE the edge (negative = outside)
-    float a = 0.0;
-    if (uRangeStyle < 1.5) {                    // 1: a hairline
-      a = 0.62 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(3.0, 6.0, in_));
-    } else if (uRangeStyle < 2.5) {             // 2: fine dashes, the same length at any radius
-      float n = max(12.0, floor(6.2831853 * uRange / 64.0 + 0.5));
-      float s = abs(fract(atan(q.y, q.x) / 6.2831853 * n) - 0.5) * 6.2831853 * uRange / n; // units from the dash's middle
-      a = 0.8 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(4.0, 7.0, in_)) * (1.0 - smoothstep(17.0, 20.0, s));
-    } else if (uRangeStyle < 3.5) {             // 3: a hairline that fades inward
-      float line = 0.5 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(2.5, 5.5, in_));
-      float glow = 0.34 * step(0.0, in_) * pow(1.0 - clamp(in_ / min(130.0, uRange * 0.5), 0.0, 1.0), 2.0);
-      a = max(line, glow);
-    } else {                                    // 4: a faint disc with an edge
-      float line = 0.5 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(2.5, 5.5, in_));
-      a = max(line, 0.12 * smoothstep(-1.5, 1.5, in_));
-    }
+    // A fine line on the edge, and a glow that fades inward from it (the developer's pick of four).
+    float line = 0.5 * smoothstep(-1.5, 1.5, in_) * (1.0 - smoothstep(2.5, 5.5, in_));
+    float glow = 0.34 * step(0.0, in_) * pow(1.0 - clamp(in_ / min(130.0, uRange * 0.5), 0.0, 1.0), 2.0);
+    float a = max(line, glow);
     if (a < 0.004) discard;
     gl_FragColor = vec4(uTint, a * uAlpha);
     return;
@@ -212,7 +199,6 @@ export class UberSplatOverlay {
   private uDotted: WebGLUniformLocation;
   private uHalf: WebGLUniformLocation;
   private uRange: WebGLUniformLocation;
-  private uRangeStyle: WebGLUniformLocation;
   private uLit: WebGLUniformLocation;
   private uAmbient: WebGLUniformLocation;
   private uDiffuse: WebGLUniformLocation;
@@ -238,7 +224,6 @@ export class UberSplatOverlay {
     this.uDotted = gl.getUniformLocation(this.program, "uDotted")!;
     this.uHalf = gl.getUniformLocation(this.program, "uHalf")!;
     this.uRange = gl.getUniformLocation(this.program, "uRange")!;
-    this.uRangeStyle = gl.getUniformLocation(this.program, "uRangeStyle")!;
     this.uLit = gl.getUniformLocation(this.program, "uLit")!;
     this.uAmbient = gl.getUniformLocation(this.program, "uAmbient")!;
     this.uDiffuse = gl.getUniformLocation(this.program, "uDiffuse")!;
@@ -456,7 +441,6 @@ export class UberSplatOverlay {
       gl.uniform1f(this.uDotted, e.dotted ? 1 : 0);
       gl.uniform1f(this.uHalf, e.half);
       gl.uniform1f(this.uRange, e.range);
-      if (e.range > 0) gl.uniform1f(this.uRangeStyle, rangeStyle());
       gl.uniform1f(this.uLit, light && !e.unlit && !e.additive ? 1 : 0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.bindBuffer(gl.ARRAY_BUFFER, e.posBuf);

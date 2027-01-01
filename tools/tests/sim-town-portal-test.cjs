@@ -158,9 +158,8 @@ console.log("\n-- the five seconds ---------------------------------------------
   world = newWorld();
   const h = give(heroAt(6000, 6000), "stwp");
   hall(1000, 1000);
-  // Aimed at the HERO'S OWN position — the double-click, which is how the AI uses it and what
-  // "the nearest hall of the user" means: itemTownPortal resolves nearestHall(owner, x, y).
-  check("the scroll is accepted", world.useItem(h.id, 0, 0, h.x, h.y), true);
+  // Used on the HERO HIMSELF: the nearest hall of the user, as a double-click takes.
+  check("the scroll is accepted", world.useItem(h.id, 0, h.id, h.x, h.y), true);
   at("…and it does NOT teleport on the press", h, 6000, 6000);
   check("…it starts a five-second channel", h.portalLeft, 5);
   // The charge waits for the ARRIVAL: the portal cannot be aborted, but it can fail (its hall
@@ -198,7 +197,7 @@ console.log("\n-- nothing else, while it is channelling ------------------------
   h.inventory[0] = { id: nextId++, itemId: "stwp", charges: 1, cooldownLeft: 0 };
   h.inventory[1] = { id: nextId++, itemId: "stwp", charges: 1, cooldownLeft: 0 }; // a second scroll
   hall(1000, 1000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   check("it is channelling", h.portalLeft, 5);
   check("a second item cannot be pressed", world.useItem(h.id, 1, 0, h.x, h.y), false);
   check("…and the card is told so, silently", world.itemReadyError(h.id, 1), "");
@@ -215,7 +214,7 @@ console.log("\n-- it takes the SURVIVING units ---------------------------------
   hall(1000, 1000);
   const lives = soldier(6200, 6000);
   const dies = soldier(6300, 6000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(1);
   // "Any nearby units are not invulnerable so they can still be destroyed."
   check("a soldier standing beside the channelling hero is NOT invulnerable", dies.invulnerable, false);
@@ -235,7 +234,7 @@ console.log("\n-- where it goes ------------------------------------------------
   const h = give(heroAt(6000, 6000), "stwp");
   hall(1000, 1000); // main base, far away
   hall(5200, 6000); // the expansion it is standing next to
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(5.2);
   at("double-clicked, it goes to the user's NEAREST hall", h, 5200, 6000);
 }
@@ -250,12 +249,56 @@ console.log("\n-- where it goes ------------------------------------------------
   at("clicked on a hall, it goes to THAT one", h, 1000, 1000);
 }
 {
+  // WHERE round the hall: the spot itself, up to 1000 from its middle and no further (the 1.30.4
+  // client, tools/items-lab K "aimed").
+  const near = (what, u, x, y, by) => check(what, Math.hypot(u.x - x, u.y - y) <= by, true);
+  const portal = (x, y, more = () => {}) => {
+    world = newWorld();
+    const h = give(heroAt(8000, 8000), "stwp");
+    hall(4000, 4000);
+    more();
+    return { h, ok: world.useItem(h.id, 0, 0, x, y) };
+  };
+  for (const [x, y] of [[4700, 4000], [4000, 3200], [4999, 4000], [3300, 4700]]) {
+    const { h, ok } = portal(x, y);
+    check(`aimed ${Math.round(Math.hypot(x - 4000, y - 4000))} from the hall, it is taken`, ok, true);
+    step(5.2);
+    near("…and he stands on that very spot", h, x, y, 48);
+  }
+  let men;
+  const { h } = portal(4700, 4000, () => { men = [soldier(8100, 8000), soldier(8000, 8100), soldier(7900, 8000)]; });
+  step(5.2);
+  near("his men land round the spot too, not round the hall", men[0], 4700, 4000, 200);
+  near("…every one", men[2], 4700, 4000, 200);
+  near("…with him in the middle", h, 4700, 4000, 48);
+  const far = portal(5001, 4000);
+  check("aimed 1001 from the hall, it is refused", far.ok, false);
+  check("…with nothing started", far.h.portalLeft, 0);
+  check("…the scroll kept", far.h.inventory[0]?.itemId, "stwp");
+  check("…and the line said", world.itemPointRefusal(far.h.id, 0, 5001, 4000), "Nottownhall");
+  check("…which a spot in reach does not draw", world.itemPointRefusal(far.h.id, 0, 4999, 4000), null);
+  const own = portal(8000, 8000);
+  check("aimed at the ground under his own feet, far from any hall, it is refused too", own.ok, false);
+}
+{
+  // "If no valid location can be found, the units will be teleported to an area around the town hall."
+  world = newWorld();
+  const h = give(heroAt(8000, 8000), "stwp");
+  hall(4000, 4000);
+  const [cx, cy] = world.grid.worldToCell(4900, 4000);
+  for (let y = cy - 24; y <= cy + 24; y++) for (let x = cx - 24; x <= cx + 24; x++) world.grid.flags[y * world.grid.width + x] |= 0x02;
+  world.useItem(h.id, 0, 0, 4900, 4000);
+  step(5.2);
+  at("aimed at a spot with no ground near it, he lands by the hall", h, 4000, 4000);
+  check("…and not on the cliff", Math.hypot(h.x - 4900, h.y - 4000) > 500, true);
+}
+{
   // A hall of somebody else's is not a destination.
   world = newWorld();
   const h = give(heroAt(6000, 6000), "stwp");
   hall(5200, 6000, 1); // the ENEMY's, and much nearer
   hall(1000, 1000, 0);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(5.2);
   at("it never ports to somebody else's hall", h, 1000, 1000);
 }
@@ -271,7 +314,7 @@ console.log("\n-- where it goes ------------------------------------------------
   world = newWorld();
   const h = give(heroAt(6000, 6000), "stwp");
   const home = hall(1000, 1000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(1);
   home.hp = 0;
   step(4.2);
@@ -286,7 +329,7 @@ console.log("\n-- where it goes ------------------------------------------------
   const h = give(heroAt(6000, 6000), "stwp");
   h.inventory[0].charges = 2;
   const home = hall(1000, 1000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(1);
   home.hp = 0;
   step(4.2);
@@ -294,7 +337,7 @@ console.log("\n-- where it goes ------------------------------------------------
   hall(1500, 1500);
   h.inventory[0].cooldownLeft = 0;
   if (h.itemCooldowns) h.itemCooldowns.clear();
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(5.2);
   at("a portal that arrives…", h, 1500, 1500);
   check("…spends one", h.inventory[0]?.charges, 1);
@@ -337,7 +380,7 @@ console.log("\n-- a gatherer on the job is left on the job ---------------------
   check("the shredder is on the trees", working.order, "harvest");
   check("…and the peasant sets off home with its load", runUntil(() => hauling.order === "return", 20), true);
 
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(5.2);
   at("the hero went", h, 1000, 1000);
   at("…and the idle shredder went with it, like any other troop", spare, 1000, 1000);
@@ -359,7 +402,7 @@ console.log("\n-- a ward stays where it was planted (issue #208) ---------------
   const troop = soldier(6200, 6000);
   const ward = soldier(6100, 6100, { typeId: "oeye", name: "Sentry Ward", speed: 0 });
   ward.ward = true; // UnitBalance `type` = "ward" — what the unit registry sets in a real match
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(5.2);
   at("the hero went", h, 1000, 1000);
   at("…and the soldier with it", troop, 1000, 1000);
@@ -415,7 +458,7 @@ console.log("\n-- a Staff of Teleportation holds its target, and is broken by a 
   world = newWorld();
   const h = give(heroAt(6000, 6000), "stwp");
   hall(1000, 1000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   step(1);
   h.buffs.push({ kind: "stun", group: "stun", timeLeft: 2, total: 2, sourceId: 0, value: 0, value2: 0, art: "", fx: [], buffId: "BPSE", delay: 0 });
   step(4.2);
@@ -503,7 +546,7 @@ console.log("\n-- a map that edits the cast away -------------------------------
   world = newWorld();
   const h = give(heroAt(6000, 6000), "stwq");
   hall(1000, 1000);
-  world.useItem(h.id, 0, 0, h.x, h.y);
+  world.useItem(h.id, 0, h.id, h.x, h.y);
   at("with Cast1 = 0 it teleports on the press", h, 1000, 1000);
   check("…with no channel", h.portalLeft, 0);
   check("…and the scroll is spent by the arrival", h.inventory[0], null);

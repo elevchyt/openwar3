@@ -389,6 +389,26 @@ export function programme() {
   home(odd("Scroll of Town Portal: struck, stunned and ordered off", 20)).unit(2, "Hblm", RED, 400, 0, { dry: true, abils: ["AHtb"] }).at(1).give(0, "stwp").at(2).useAt(0, -1100, 0).at(3).castOn(2, "AHtb", 0);
   home(odd("Scroll of Town Portal: walks off himself", 20, { hold: false })).at(1).give(0, "stwp").at(2).useAt(0, -1100, 0).at(4).orderAt(0, "move", 600, 0);
   home(odd("Scroll of Town Portal: the hall as the target", 14)).at(1).give(0, "stwp").at(2).useOn(0, 1);
+  // WHERE it lands: aimed at a point so far from the middle of the hall, which stands in the middle of the
+  // arena. The hero waits at a corner, or the portal of the next arena takes along the one who has just landed.
+  const aim = (x, y, hall = "htow", more = "") => test("K", `Scroll of Town Portal aimed ${x}, ${y} off a ${hall}${more}`, 11).unit(0, "Hpal", BLUE, -900, -900, { face: 0 }).unit(1, hall, BLUE, 0, 0);
+  const go = (s, x, y) => s.at(1).give(0, "stwp").at(2).useAt(0, x, y);
+  for (const x of [0, 150, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1500]) go(aim(x, 0), x, 0);
+  for (const [x, y] of [[0, 800], [0, -800], [-700, 0], [700, 700], [-1000, -1000], [-900, -900]]) go(aim(x, y), x, y); // the last is his own spot: the double-click
+  for (const hall of ["ogre", "unpl", "etol", "hcas"]) { go(aim(500, 0, hall), 500, 0); go(aim(1500, 0, hall), 1500, 0); }
+  for (const x of [500, 1500]) go(aim(x, 0, "htow", ", with five men").unit(2, "hfoo", BLUE, -900, -750).unit(3, "hfoo", BLUE, -900, -1050).unit(4, "hfoo", BLUE, -1050, -900).unit(5, "hfoo", BLUE, -1050, -750).unit(6, "hgry", BLUE, -1050, -1100), x, 0);
+  go(aim(600, 0, "htow", ", a farm on the spot").unit(2, "hhou", BLUE, 600, 0), 600, 0);
+  // (the grid sets a hall down at 0, 36 here)
+  for (const hall of ["htow", "hcas", "etol"]) for (const x of [970, 985, 995, 999, 1001, 1005, 1020]) go(aim(x, 36, hall), x, 36);
+  go(aim(500, 0, "htow", ", with a big army").unit(2, "hfoo", BLUE, -900, -750).unit(3, "hfoo", BLUE, -900, -1050).unit(4, "hfoo", BLUE, -1050, -900).unit(5, "hfoo", BLUE, -1050, -750).unit(6, "hkni", BLUE, -1050, -1100)
+    .unit(7, "hkni", BLUE, -900, -600).unit(8, "hgry", BLUE, -1050, -600).unit(9, "hgry", BLUE, -900, -1200).unit(10, "hgry", BLUE, -1050, -1250).unit(11, "hmtm", BLUE, -1150, -900), 500, 0);
+  const two = (s, k, x) => s.unit(k, "hcas", BLUE, x, 900);
+  two(aim(0, 0, "htow", " and a Castle further off, used at nothing"), 2, 1000).at(1).give(0, "stwp").at(2).use(0);
+  aim(0, 0, "htow", ", used at nothing").at(1).give(0, "stwp").at(2).use(0);
+  aim(0, 0, "htow", ", used on the hall").at(1).give(0, "stwp").at(2).useOn(0, 1);
+  go(test("K", "Scroll of Town Portal aimed beside an ally's hall", 11).unit(0, "Hpal", BLUE, -900, -900, { face: 0 }).unit(1, "htow", ALLY, 0, 0), 500, 0);
+  go(aim(400, 0, "htow", ", which falls on the way").unit(2, "htow", BLUE, 900, 900), 400, 0).at(4).step("KILL", 1); // the other is 1000 and more from the spot
+  go(aim(400, 0, "htow", ", which falls on the way, another near").unit(2, "htow", BLUE, 900, 300), 400, 0).at(4).step("KILL", 1);
   home(odd("Staff of Teleportation: to a hall, to a footman", 40)).unit(2, "hfoo", BLUE, 1100, 0).at(1).give(0, "stel").at(2).useOn(0, 1).at(9).step("COOL", 0, "AImt");
   odd("Staff of Teleportation: to a footman", 16).unit(2, "hfoo", BLUE, 1100, 0).unit(3, "hfoo", BLUE, 100, 0).at(1).give(0, "stel").at(2).useOn(0, 2);
   odd("Staff of Teleportation: the footman dies meanwhile", 16).unit(2, "hfoo", BLUE, 1100, 0).at(1).give(0, "stel").at(2).useOn(0, 2).at(3.5).step("KILL", 2);

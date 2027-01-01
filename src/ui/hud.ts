@@ -103,9 +103,9 @@ export interface CommandButton {
   mana?: number; // spell mana cost — shown on the cost row with the game's mana icon
   col: number; // 0–3
   row: number; // 0–2
-  /** The ability behind this button and the rank it shows, for "Show range indicators"
-   *  (game/rangeIndicator.ts). Absent on a button that is no ability. */
-  ranged?: { def: AbilityDef; rank: number };
+  /** What this button reaches with, for "Show range indicators" (game/rangeIndicator.ts): the
+   *  ability and the rank it shows, or the weapon of an Attack. Absent on any other button. */
+  ranged?: { def: AbilityDef; rank: number } | { attack: "attack" | "attackground" };
   /** UNAVAILABLE the way WC3 means it: a prerequisite isn't there (no Barracks yet,
    *  three Heroes already, the Hero level the next rank wants), so the engine swaps
    *  in the icon's desaturated `DISBTN*` art and the button stops being a button —
@@ -4814,7 +4814,7 @@ export class GameHud {
 
   /** The ability button or the pocket the player is READING now — under the cursor, or under the
    *  gamepad's selector while the D-pad has the card — for the range circle (game/rangeIndicator.ts). */
-  hoveredReach(): { def: AbilityDef; rank: number } | { slot: number } | null {
+  hoveredReach(): NonNullable<CommandButton["ranged"]> | { slot: number } | null {
     if (this.off) return null;
     if (this.invHover >= 0) return { slot: this.invHover };
     const slot = this.cmdHover >= 0 ? this.cmdHover : this.padLive ? this.padSlot : -1;
