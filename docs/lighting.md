@@ -156,6 +156,18 @@ bright block standing in the grey (Founders of the North). Its model is flagged 
 `sd.frag` then gives it `cliffs.frag`'s wall fit, the terrain's day/night light and the fog mask, per
 fragment. `mapViewer.fogSpawnedInstances` leaves them alone for the same reason.
 
+The same list holds the ruined FLOORS (`YCx1`…), flat pieces laid on open ground, (2)MeltingValley's under
+its lake. So three things hold for every piece in it:
+
+- **It is the tile's ground.** Every one of these models covers its whole footprint, so neither a cliff
+  nor the painted ground is drawn there (`ow3DoodadCovers`), and blight does not paint it back. A floor's
+  broken slabs lie up to 18 units below the ground, which buried them and fought the rest for the depth.
+- **It is drawn with the ground** (`Scene.ow3RenderTerrain`, straight after the cliffs), its blended
+  layer too. In the translucent pass the cracks were drawn dry on top of the lake.
+- **Its fog mask has texture unit 12 to itself.** 13 is the clips' (`ow3clips.js`), 14 the boundary's, 15
+  the bones'. The mask shared 13 for a while and the crowd binds its clips last, so the floors were lit by
+  animation matrices: black squares and moving stripes. `render-crowd-test.cjs` pins it.
+
 Its BORDER is its own as well. The caves are CITY pieces, whose edge drops square, and a map may set one
 in NATURAL cliffs, whose pieces turn the corner early; between the two profiles was a hole at the lip and
 another at the foot, on both sides of the mouth (Founders of the North's dungeon exit, `YCc3`). A border

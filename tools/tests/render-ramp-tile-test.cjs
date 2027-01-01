@@ -36,5 +36,23 @@ check("a blighted ramp corner is blight", make((m) => { ramp(m); m.corners[3][4]
 check("under a ramp model: the cliff's ground again", make((m) => { ramp(m); m.rompFlags[3 * 7 + 4] = 1; }).cornerTexture(4, 3), GRASS);
 check("a plain corner beside a ramp's cliff edge still takes the cliff's", make((m) => { ramp(m); m.corners[3][4].ramp = 0; }).cornerTexture(4, 3), GRASS);
 
+// A cliff DOODAD (a cave, a ruined floor) is the terrain of every tile it stands on: no ground is
+// drawn there, not even when blight reaches the tile later (docs/wc3-data-formats.md).
+{
+  const sent = [];
+  const map = make((m) => { m.corners = m.corners.map((row) => row.map((c) => ({ ...c, layerHeight: 2, groundVariation: 0 }))); });
+  map.viewer = { gl: { ARRAY_BUFFER: 1, bindBuffer() {}, bufferSubData: (_t, at) => sent.push(at / 4) } };
+  map.getVariation = () => 0;
+  Object.assign(map, { terrainReady: true, blightDirty: new Set(), cornerTextures: new Uint8Array(49 * 4), cornerVariations: new Uint8Array(49 * 4) });
+  map.ow3DoodadTiles = new Uint8Array(49);
+  map.ow3DoodadTiles[3 * 7 + 3] = 1;
+  check("the tile under a cliff doodad is the doodad's", map.ow3DoodadCovers(3 * 7 + 3), true);
+  check("the one beside it is not", map.ow3DoodadCovers(3 * 7 + 2), false);
+  map.setBlight(3, 3, true);
+  map.flushBlight();
+  check("blight on its corner repaints the tiles beside it", [...new Set(sent)].sort((a, b) => a - b).join(), "16,17,23");
+  check("and leaves it without ground", map.cornerTextures[(3 * 7 + 3) * 4], 0);
+}
+
 if (failed) process.exit(1);
 console.log("\nALL CHECKS PASSED");

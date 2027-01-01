@@ -2051,10 +2051,10 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d24a4fd27d 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..b34941caa88aab72574ce43fd067fc1febfcf17e 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-@@ -2,6 +2,189 @@
+@@ -2,6 +2,191 @@
  Object.defineProperty(exports, "__esModule", { value: true });
  const handler_1 = require("./handler");
  const batch_1 = require("./batch");
@@ -2165,11 +2165,13 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
 +        gl.uniform1f(uniforms['u_dncEnabled'], 0);
 +    }
 +    // OpenWar3: a piece of the terrain dims by the FOG OF WAR as the cliff it stands in does,
-+    // fragment by fragment off the same mask (sd.frag). Unit 13 is free here (14 is the
-+    // boundary mask, 15 the bones).
++    // fragment by fragment off the same mask (sd.frag). On unit 12: 14 is the boundary mask,
++    // 15 the bones and 13 the CLIPS (ow3clips.js, bound by the crowd after this). The two
++    // shared 13 once, and a floor or a cave was then lit by animation matrices: black squares
++    // and moving stripes under (2)MeltingValley's water.
 +    gl.uniform1f(uniforms['u_terrain'], terrain ? 1 : 0);
 +    if (terrain) {
-+        terrain.setFogOfWarUniforms(uniforms, 13);
++        terrain.setFogOfWarUniforms(uniforms, 12);
 +        gl.activeTexture(gl.TEXTURE0);
 +    }
 +    // OpenWar3: the fixed-function lighting path (scene.ffp; see sd.vert).
@@ -2244,7 +2246,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
  /**
   * A group of batches that are going to be rendered together.
   */
-@@ -12,7 +195,7 @@ class BatchGroup {
+@@ -12,7 +197,7 @@ class BatchGroup {
          this.skinningType = skinningType;
          this.isHd = isHd;
      }
@@ -2253,7 +2255,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
          const scene = instance.scene;
          const camera = scene.camera;
          const textureOverrides = instance.textureOverrides;
-@@ -21,6 +204,13 @@ class BatchGroup {
+@@ -21,6 +206,13 @@ class BatchGroup {
          const textures = model.textures;
          const batches = model.batches;
          const viewer = model.viewer;
@@ -2267,7 +2269,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
          const mdxCache = viewer.sharedCache.get('mdx');
          const gl = viewer.gl;
          const webgl = viewer.webgl;
-@@ -31,11 +221,48 @@ class BatchGroup {
+@@ -31,11 +223,48 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
@@ -2318,7 +2320,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +271,14 @@ class BatchGroup {
+@@ -44,24 +273,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -2345,7 +2347,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +332,19 @@ class BatchGroup {
+@@ -115,6 +334,19 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
@@ -2365,7 +2367,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -123,6 +353,10 @@ class BatchGroup {
+@@ -123,6 +355,10 @@ class BatchGroup {
                  const layerIndex = layer.index;
                  const geosetColor = geosetColors[geosetIndex];
                  const layerAlpha = layerAlphas[layerIndex];
@@ -2376,7 +2378,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
                  if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
                      const textureIndex = layerTextures[layerIndex];
                      const layerTexture = textures[textureIndex];
-@@ -133,7 +367,7 @@ class BatchGroup {
+@@ -133,7 +369,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -2385,7 +2387,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..6023c7a0cd0f064ff26ab8bb0a35d7d2
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
-@@ -158,9 +392,17 @@ class BatchGroup {
+@@ -158,9 +394,17 @@ class BatchGroup {
                      else {
                          geoset.bind(shader, layer.coordId);
                      }
@@ -2645,7 +2647,7 @@ index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189
          this.dontInheritTranslation = (flags & 1 /* DontInheritTranslation */) > 0;
          this.dontInheritRotation = (flags & 4 /* DontInheritRotation */) > 0;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..9e2c9b6f7d02ff933b239b47834ec5f1dcaaf3b4 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3f5c2b82aa2203f06dcdda23e3cc28604c41d4c2 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 @@ -49,7 +49,13 @@ exports.EMITTER_EVENT_TEXTURE_OFFSET = 10000;
@@ -5554,10 +5556,10 @@ index 0000000000000000000000000000000000000000..b315b0f4579d7d1928c29c49db95ffae
 +}
 diff --git a/dist/cjs/viewer/handlers/mdx/ow3crowd.js b/dist/cjs/viewer/handlers/mdx/ow3crowd.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..13d737ee2c534beb55f26b8cece20bc89f8b836b
+index 0000000000000000000000000000000000000000..b71c01f1bd3f0be0949baf9c478a861f1ded72b8
 --- /dev/null
 +++ b/dist/cjs/viewer/handlers/mdx/ow3crowd.js
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,587 @@
 +"use strict";
 +Object.defineProperty(exports, "__esModule", { value: true });
 +exports.ow3CrowdScene = exports.ow3CrowdHolds = exports.ow3CrowdOn = void 0;
@@ -5706,7 +5708,8 @@ index 0000000000000000000000000000000000000000..13d737ee2c534beb55f26b8cece20bc8
 +        this.models = [];
 +        this.draws = [];
 +        this.drawCount = 0;
-+        /** Where the skins' draws begin. */
++        /** Where the terrain's own draws end (ow3RenderTerrain), and where the skins' begin. */
++        this.terrainTo = 0;
 +        this.skinsAt = 0;
 +        this.buckets = [];
 +    }
@@ -5760,12 +5763,24 @@ index 0000000000000000000000000000000000000000..13d737ee2c534beb55f26b8cece20bc8
 +        if (clips !== null) {
 +            clips.held = false;
 +        }
++        // The pieces of the terrain, whole: solid layer and blended (Scene.ow3RenderTerrain).
 +        for (let i = 0; i < models.length; i++) {
-+            this.gather(models[i], ow3Plan(models[i]).opaque);
++            if (models[i].ow3Terrain) {
++                this.gather(models[i], ow3Plan(models[i]).opaque);
++                this.gather(models[i], ow3Plan(models[i]).skins);
++            }
++        }
++        this.terrainTo = this.drawCount;
++        for (let i = 0; i < models.length; i++) {
++            if (!models[i].ow3Terrain) {
++                this.gather(models[i], ow3Plan(models[i]).opaque);
++            }
 +        }
 +        this.skinsAt = this.drawCount;
 +        for (let i = 0; i < models.length; i++) {
-+            this.gather(models[i], ow3Plan(models[i]).skins);
++            if (!models[i].ow3Terrain) {
++                this.gather(models[i], ow3Plan(models[i]).skins);
++            }
 +            models[i].ow3CrowdList.length = 0;
 +        }
 +        this.send();
@@ -6002,8 +6017,11 @@ index 0000000000000000000000000000000000000000..13d737ee2c534beb55f26b8cece20bc8
 +            batch.geoset.bind(shader, batch.layer.coordId);
 +        }
 +    }
++    drawTerrain() {
++        this.drawAll(0, this.terrainTo);
++    }
 +    drawOpaque() {
-+        this.drawAll(0, this.skinsAt);
++        this.drawAll(this.terrainTo, this.skinsAt);
 +        // What no crowd can hold (an HD model) draws itself, as ever.
 +        const instances = this.scene.instances;
 +        for (let i = 0, l = instances.length; i < l; i++) {
@@ -6142,7 +6160,7 @@ index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..6cd2b5990eca69f9563a5733a06269b2
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter2.js b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
-index 34686902ea449513570fad17cecbb6938ad9547a..1dedcfacae316e633fb36b2f2a4d5a681b667a21 100644
+index 34686902ea449513570fad17cecbb6938ad9547a..1326422c4587f00b0700a5b3ded74d0d11495771 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 +++ b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 @@ -3,6 +3,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
@@ -6190,7 +6208,7 @@ index 34686902ea449513570fad17cecbb6938ad9547a..1dedcfacae316e633fb36b2f2a4d5a68
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter2object.js b/dist/cjs/viewer/handlers/mdx/particleemitter2object.js
-index 86f9b942bde23d1f97252ef5b457b65aa6e1cbcf..5e6f4f0445179a6f7d39f1de8d4b917d610cb3cc 100644
+index 86f9b942bde23d1f97252ef5b457b65aa6e1cbcf..822f53fb9a05987f0f9104a1326594d0c8cd073d 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter2object.js
 +++ b/dist/cjs/viewer/handlers/mdx/particleemitter2object.js
 @@ -26,7 +26,7 @@ class ParticleEmitter2Object extends genericobject_1.default {
@@ -6510,7 +6528,7 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..96c903636657ef343a0c5059c13824c3
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgroups.js b/dist/cjs/viewer/handlers/mdx/setupgroups.js
-index e7068f49b2ae760aaca2586e79c88bbbbc6ce8a2..1b80544b0835a819e6d9fe379bbb8864e4201216 100644
+index e7068f49b2ae760aaca2586e79c88bbbbc6ce8a2..d61dcddacc858e595405c719865159c4e3177cc7 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgroups.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgroups.js
 @@ -34,6 +34,20 @@ function createMatchingGroup(model, object) {
@@ -7043,7 +7061,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..0675fc982c0b31228fe743e6e1b42a1a
  }
  exports.default = Doodad;
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a918e60933 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..681c327725dd4cfa1e288ab3e30a3169921a38b8 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -7111,7 +7129,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.terrainDoodads = [];
          this.doodadsReady = false;
          this.units = [];
-@@ -44,6 +82,13 @@ class War3MapViewerMap {
+@@ -44,6 +82,14 @@ class War3MapViewerMap {
          this.mapSize = new Int32Array(2);
          this.tilesets = [];
          this.blightTextureIndex = -1;
@@ -7121,11 +7139,12 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +        this.cornerTextures = null;
 +        this.cornerVariations = null;
 +        this.rompFlags = null;
++        this.ow3DoodadTiles = null; // the tiles a cliff doodad stands on (ow3DoodadCovers)
 +        this.blightDirty = null;
          this.cliffTilesets = [];
          this.columns = 0;
          this.rows = 0;
-@@ -53,6 +98,10 @@ class War3MapViewerMap {
+@@ -53,6 +99,10 @@ class War3MapViewerMap {
          this.textureBuffer = null;
          this.variationBuffer = null;
          this.waterBuffer = null;
@@ -7136,7 +7155,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.heightMap = null;
          this.waterHeightMap = null;
          this.cliffHeightMap = null;
-@@ -85,6 +134,13 @@ class War3MapViewerMap {
+@@ -85,6 +135,13 @@ class War3MapViewerMap {
          this.applyModificationFile(viewer.doodadsData, viewer.destructableMetaData, modifications.w3b);
          this.applyModificationFile(viewer.unitsData, viewer.unitMetaData, modifications.w3u);
          this.applyModificationFile(viewer.unitsData, viewer.unitMetaData, modifications.w3t);
@@ -7150,7 +7169,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.loadDoodadsAndDestructibles();
          this.loadUnitsAndItems();
      }
-@@ -109,9 +165,15 @@ class War3MapViewerMap {
+@@ -109,9 +166,15 @@ class War3MapViewerMap {
          }
          this.solverParams.tileset = parser.tileset.toLowerCase();
          this.buildVersion = parser.getBuildVersion();
@@ -7169,7 +7188,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      }
      async loadTerrainCliffsAndWater() {
          const mpqFile = this.map.get('war3map.w3e');
-@@ -134,14 +196,37 @@ class War3MapViewerMap {
+@@ -134,14 +197,37 @@ class War3MapViewerMap {
          this.centerOffset.set(centerOffset);
          this.mapSize.set(mapSize);
          // Override the grid based on the map.
@@ -7210,7 +7229,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              this.tilesets.push(row);
              tilesetTextures.push(this.load(`${row.string('dir')}\\${row.string('file')}${texturesExt}`));
          }
-@@ -165,16 +250,33 @@ class War3MapViewerMap {
+@@ -165,16 +251,33 @@ class War3MapViewerMap {
              Y: 'Village',
              Z: 'Ruins',
          };
@@ -7247,7 +7266,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.waterTextures.length = 0;
          this.maxDeepColor.set([waterRow.number('Dmax_R'), waterRow.number('Dmax_G'), waterRow.number('Dmax_B'), waterRow.number('Dmax_A')]);
          this.minDeepColor.set([waterRow.number('Dmin_R'), waterRow.number('Dmin_G'), waterRow.number('Dmin_B'), waterRow.number('Dmin_A')]);
-@@ -199,6 +301,103 @@ class War3MapViewerMap {
+@@ -199,6 +302,103 @@ class War3MapViewerMap {
          const cliffs = {};
          this.columns = columns - 1;
          this.rows = rows - 1;
@@ -7265,9 +7284,9 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +        // ramp. The host provides viewer.terrainModelExists to check which ramp
 +        // pieces exist (only certain letter combos ship in the MPQs).
 +        const romp = new Uint8Array(instanceCount);
-+        // OpenWar3: the tiles a CLIFF DOODAD stands on (ow3PlaceCliffDoodads) — a cave is the
-+        // cliff there, so the tile's own cliff model is not drawn under it.
-+        const cliffDoodadTiles = await this.ow3PlaceCliffDoodads(corners, columns, rows, centerOffset);
++        // OpenWar3: the tiles a CLIFF DOODAD stands on (ow3PlaceCliffDoodads) — it is the
++        // terrain there, so neither the tile's own cliff model nor its ground is drawn under it.
++        this.ow3DoodadTiles = await this.ow3PlaceCliffDoodads(corners, columns, rows, centerOffset);
 +        const modelExists = viewer.terrainModelExists;
 +        if (modelExists) {
 +            const rampChar = (corner, base, rise) => corner.ramp
@@ -7351,7 +7370,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          for (let y = 0; y < rows; y++) {
              for (let x = 0; x < columns; x++) {
                  const bottomLeft = corners[y][x];
-@@ -209,8 +408,15 @@ class War3MapViewerMap {
+@@ -209,8 +409,15 @@ class War3MapViewerMap {
                  if (y < rows - 1 && x < columns - 1) {
                      // Water can be used with cliffs and normal corners, so store water state regardless.
                      waterFlags[instance] = this.isWater(x, y);
@@ -7362,14 +7381,14 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +                    if (romp[instance]) {
 +                        // Covered by a ramp model.
 +                    }
-+                    else if (cliffDoodadTiles[instance] && this.isCliff(x, y) && !this.isRampEntrance(x, y)) {
-+                        // OpenWar3: covered by a cliff doodad (a cave), which is this tile's cliff.
++                    else if (this.ow3DoodadCovers(instance)) {
++                        // OpenWar3: covered by a cliff doodad, which is this tile's terrain.
 +                    }
 +                    else if (this.isCliff(x, y) && !this.isRampEntrance(x, y)) {
                          const bottomLeftLayer = bottomLeft.layerHeight;
                          const bottomRightLayer = corners[y][x + 1].layerHeight;
                          const topLeftLayer = corners[y + 1][x].layerHeight;
-@@ -234,38 +440,30 @@ class War3MapViewerMap {
+@@ -234,38 +441,30 @@ class War3MapViewerMap {
                          }
                      }
                      else {
@@ -7427,7 +7446,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          const gl = this.viewer.gl;
          const webgl = this.viewer.webgl;
          this.vertexBuffer = gl.createBuffer();
-@@ -278,10 +476,42 @@ class War3MapViewerMap {
+@@ -278,10 +477,42 @@ class War3MapViewerMap {
          gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
          gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cliffHeights);
@@ -7471,7 +7490,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.waterHeightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.waterHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
-@@ -291,10 +521,16 @@ class War3MapViewerMap {
+@@ -291,10 +522,16 @@ class War3MapViewerMap {
          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instanceCount).map((currentValue, index) => index), gl.STATIC_DRAW);
          this.textureBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.textureBuffer);
@@ -7490,7 +7509,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +551,259 @@ class War3MapViewerMap {
+@@ -315,6 +552,269 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -7517,7 +7536,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +     * here, once: a cliff doodad never moves. Its replaceable texture 11 is the CLIFF it was cut
 +     * into (the tile's own cliff type, as for a cliff tile), not ReplaceableTextures\Cliff\Cliff0.
 +     *
-+     * Returns the tiles the doodads cover, so the cliff tiles under a cave draw no cliff model.
++     * Returns the tiles the doodads cover, which draw no terrain of their own (ow3DoodadCovers).
 +     */
 +    async ow3PlaceCliffDoodads(corners, columns, rows, centerOffset) {
 +        const tiles = new Uint8Array((columns - 1) * (rows - 1));
@@ -7689,6 +7708,16 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +        return tiles;
 +    }
 +    /**
++     * OpenWar3: does a cliff doodad stand on this tile (`instance`, row-major over the tiles)? Then
++     * IT is the terrain there and the tile's own ground is not drawn. Every category-C model in
++     * the install covers the whole of its footprint seen from above (measured, all of them), a
++     * ruined floor with broken slabs up to 18 units BELOW the ground: drawn as well, the ground
++     * buried the cracks and fought the rest of the floor for the same depth, tile by tile.
++     */
++    ow3DoodadCovers(instance) {
++        return !!this.ow3DoodadTiles && this.ow3DoodadTiles[instance] === 1;
++    }
++    /**
 +     * OpenWar3: the sides of a cliff doodad's footprint that another cliff piece stands against,
 +     * and that piece's own vertices along each -- in the doodad's TURNED model space, z above its
 +     * base layer (ow3PlaceCliffDoodads). `axis` 1 is a side of constant y, 0 one of constant x.
@@ -7750,7 +7779,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +843,34 @@ class War3MapViewerMap {
+@@ -354,11 +854,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -7787,7 +7816,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
                              }
                          });
                      }
-@@ -371,32 +883,8 @@ class War3MapViewerMap {
+@@ -371,32 +894,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -7822,7 +7851,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,18 +947,26 @@ class War3MapViewerMap {
+@@ -459,18 +958,26 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -7855,7 +7884,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      /**
       * Render the map.
       */
-@@ -485,6 +981,31 @@ class War3MapViewerMap {
+@@ -485,6 +992,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -7887,7 +7916,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +1024,8 @@ class War3MapViewerMap {
+@@ -503,6 +1035,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -7896,7 +7925,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +1050,32 @@ class War3MapViewerMap {
+@@ -527,15 +1061,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -7936,7 +7965,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +1098,19 @@ class War3MapViewerMap {
+@@ -558,11 +1109,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -7956,7 +7985,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1130,14 @@ class War3MapViewerMap {
+@@ -582,7 +1141,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -7972,7 +8001,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,19 +1154,40 @@ class War3MapViewerMap {
+@@ -599,19 +1165,40 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -8014,7 +8043,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1247,86 @@ class War3MapViewerMap {
+@@ -671,6 +1258,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -8101,7 +8130,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1348,108 @@ class War3MapViewerMap {
+@@ -692,6 +1359,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -8191,9 +8220,9 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
 +        for (const instance of this.blightDirty) {
 +            const x = instance % this.columns;
 +            const y = (instance / this.columns) | 0;
-+            // A tile under a cliff or a ramp model draws no ground; leave its slots zeroed,
++            // A tile under a cliff, a ramp model or a cliff doodad draws no ground; leave its slots zeroed,
 +            // exactly as the load pass left them.
-+            if (romp && romp[instance]) {
++            if ((romp && romp[instance]) || this.ow3DoodadCovers(instance)) {
 +                continue;
 +            }
 +            if (this.isCliff(x, y) && !this.isRampEntrance(x, y)) {
@@ -8210,7 +8239,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -699,11 +1457,20 @@ class War3MapViewerMap {
+@@ -699,11 +1468,20 @@ class War3MapViewerMap {
          const corners = this.corners;
          const columns = this.columns;
          const rows = this.rows;
@@ -8234,7 +8263,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
                          if (texture === 15) {
                              texture = 1;
                          }
-@@ -712,7 +1479,6 @@ class War3MapViewerMap {
+@@ -712,7 +1490,6 @@ class War3MapViewerMap {
                  }
              }
          }
@@ -8242,7 +8271,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..c75f2819949be16d5281d71738c565a9
          // Is this corner blighted?
          if (corner.blight) {
              return this.blightTextureIndex;
-@@ -730,17 +1496,37 @@ class War3MapViewerMap {
+@@ -730,17 +1507,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;
@@ -8870,7 +8899,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..c5fce56724a37a77790128ed5784f3d7
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76cee95f798 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..4c107cacf455cdaf9cc5fe3d5abd0e1a362bb6ae 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,9 @@ const gl_matrix_1 = require("gl-matrix");
@@ -8966,10 +8995,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +                        }
 +                        const owed = ow3Owed(instance, frame, ow3Clock, dt, this.ow3HiddenStride ?? 1);
 +                        instance.update(owed);
-                     }
-                 }
-             }
-         }
++                    }
++                }
++            }
++        }
 +        // OpenWar3: …and everything the camera cannot see still KEEPS TIME. Stock, an instance
 +        // outside the frustum was simply not updated: its clip stood still, `sequenceEnded`
 +        // never came, and an animation EVENT (a spawned model, a splat, an ubersplat) keyed
@@ -8999,10 +9028,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +                    const owed = ow3Owed(instance, frame, ow3Clock, dt, stride);
 +                    if (instance.ow3TickHidden) {
 +                        instance.ow3TickHidden(owed * instance.timeScale);
-+                    }
-+                }
-+            }
-+        }
+                     }
+                 }
+             }
+         }
 +        ow3Hidden.length = 0;
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
@@ -9033,15 +9062,54 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
      /**
       * Use the scene's viewport.
       *
-@@ -221,7 +329,46 @@ class Scene {
+@@ -215,15 +323,92 @@ class Scene {
+             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+         }
+     }
++    /**
++     * OpenWar3: draws the pieces of the TERRAIN (`model.ow3Terrain`: the caves and ruined floors of
++     * w3x/map.js ow3PlaceCliffDoodads) whole, blended layers and all. They are ground, so the host
++     * calls this with the ground, and whatever lies on ground goes over them: shadows, rings, the
++     * water. In the scene's own passes a floor buried the shadow of who stood on it, and its cracks
++     * were drawn dry on top of the lake it is the bed of. `renderOpaque` calls it for a host that did not.
++     */
++    ow3RenderTerrain() {
++        this.ow3DropDetached();
++        this.ow3TerrainDrawn = true;
++        const crowd = (0, ow3crowd_1.ow3CrowdOn)(this.viewer) ? (0, ow3crowd_1.ow3CrowdScene)(this) : null;
++        if (crowd !== null) {
++            crowd.drawTerrain();
++        }
++        else {
++            const instances = this.instances;
++            for (let i = 0, l = instances.length; i < l; i++) {
++                if (instances[i].model.ow3Terrain) {
++                    instances[i].renderOpaque();
++                    instances[i].renderTranslucent();
++                }
++            }
++        }
++        // A blended layer leaves its state behind (Layer.bind), and solid things are drawn next.
++        const gl = this.viewer.gl;
++        gl.depthMask(true);
++        gl.disable(gl.BLEND);
++    }
+     /**
+      * Render opaque things in this scene.
+      *
       * They are rendered front to back.
       */
      renderOpaque() {
++        if (!this.ow3TerrainDrawn) {
++            this.ow3RenderTerrain();
++        }
++        this.ow3TerrainDrawn = false;
 +        this.ow3DropDetached();
          const instances = this.instances;
-+        // OpenWar3: every body in view together, one draw per part of a model (mdx/ow3crowd.js).
++        // OpenWar3: every body in view together, one draw per part of a model (mdx/ow3crowd.js),
++        // packed by ow3RenderTerrain.
 +        if ((0, ow3crowd_1.ow3CrowdOn)(this.viewer)) {
-+            (0, ow3crowd_1.ow3CrowdScene)(this).drawOpaque();
++            this.viewer.ow3CrowdState.drawOpaque();
 +            return;
 +        }
 +        // OpenWar3: a phone draws the instances that differ only in where they stand (mostly the
@@ -9053,6 +9121,9 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +            groups.clear();
 +            for (let i = 0, l = instances.length; i < l; i++) {
 +                const instance = instances[i];
++                if (instance.model.ow3Terrain) {
++                    continue; // ow3RenderTerrain
++                }
 +                const key = instance.ow3BatchKey ? instance.ow3BatchKey() : null;
 +                if (key === null) {
 +                    instance.renderOpaque();
@@ -9078,20 +9149,26 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +            return;
 +        }
          for (let i = 0, l = instances.length; i < l; i++) {
-             instances[i].renderOpaque();
+-            instances[i].renderOpaque();
++            if (!instances[i].model.ow3Terrain) {
++                instances[i].renderOpaque();
++            }
          }
-@@ -232,9 +379,111 @@ class Scene {
+     }
+     /**
+@@ -232,9 +417,115 @@ class Scene {
       * They are rendered back to front.
       */
      renderTranslucent() {
 +        this.ow3DropDetached();
-+        const instances = this.instances;
+         const instances = this.instances;
 +        // OpenWar3: the emitters every copy of a model shares are collected while the instances
 +        // draw (mdx/emittergroup.js, geometryemitterfuncs.js ow3Batchable) and drawn here, one
 +        // call per emitter for all of its copies. Open only for this loop, so an emitter group
 +        // drawn anywhere else draws itself.
 +        const crowd = this.viewer.ow3CrowdState;
-+        if (crowd !== undefined && crowd.scene === this && (0, ow3crowd_1.ow3CrowdOn)(this.viewer)) {
++        const crowded = crowd !== undefined && crowd.scene === this && (0, ow3crowd_1.ow3CrowdOn)(this.viewer);
++        if (crowded) {
 +            crowd.drawSkins();
 +        }
 +        const batches = this.ow3Batches || (this.ow3Batches = new Map());
@@ -9099,6 +9176,9 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +        this.ow3BatchesOpen = true;
 +        try {
 +            for (let i = instances.length - 1; i >= 0; i--) {
++                if (!crowded && instances[i].model.ow3Terrain) {
++                    continue; // ow3RenderTerrain
++                }
 +                instances[i].renderTranslucent();
 +            }
 +        }
@@ -9134,7 +9214,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..cf8be27c2ad899a93533900d041cb76c
 +        if (viewer.ow3EmitterBatch === false) {
 +            return;
 +        }
-         const instances = this.instances;
++        const instances = this.instances;
 +        const splats = this.ow3Splats || (this.ow3Splats = new Map());
          for (let i = instances.length - 1; i >= 0; i--) {
 -            instances[i].renderTranslucent();

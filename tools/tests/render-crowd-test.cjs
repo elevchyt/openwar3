@@ -67,6 +67,7 @@ function stubGl() {
     const bones = u("u_hasBones") ? units[u("u_boneMap")] : null;
     for (let n = 0; n < instances; n++) {
       const d = { elements: elements.name, offset, count, texture: units[0]?.name ?? "none", filter: u("u_filterMode"), unshaded: u("u_unshaded"),
+        fogMask: u("u_terrain") ? units[u("u_fogTexture")]?.name ?? "none" : null,
         state: `${on.has(C.BLEND) ? "blend" : ""} ${on.has(C.CULL_FACE) ? "cull" : ""} ${on.has(C.DEPTH_TEST) ? "test" : ""} ${gl.mask}` };
       let base = 0;
       if (crowd) {
@@ -202,6 +203,34 @@ check("skins come first, then everything else in the order it had", skins === 38
 check("in far fewer draws", crowd.calls < alone.calls / 2, `${crowd.calls} for ${alone.calls}`);
 check("a second frame is the first again", set(again.opaque) === set(crowd.opaque) && set(again.rest) === set(crowd.rest));
 check("and the bodies can go back to drawing themselves", set(back.opaque) === set(alone.opaque) && set(back.rest) === set(alone.rest));
+
+// A piece of the TERRAIN (a cave, a ruined floor: `ow3Terrain`) is dimmed by the map's fog mask, and
+// its clip comes off the card in the same draw. Both textures sat on unit 13 once, the clips bound
+// last, so (2)MeltingValley's floors were lit by animation matrices: black squares and moving stripes.
+const War3MapViewerMap = require(join(CJS, "viewer", "handlers", "w3x", "map")).default;
+const ground = Object.create(War3MapViewerMap.prototype);
+Object.assign(ground, { viewer, fogTexture: { name: "the fog mask" }, fogParams: new Float32Array(4) });
+const DataTexture = require(join(CJS, "viewer", "gl", "datatexture")).default;
+const card = new DataTexture(gl, 4, 64, 1);
+card.texture.name = "the clips";
+viewer.ow3Clips = { texture: card, rows: 1 };
+for (const m of models) m.ow3Terrain = ground;
+for (const on of [true, false]) {
+  const { opaque, rest } = draw(on), seen = new Set([...opaque, ...rest].map((d) => d.fogMask));
+  check(`a piece of the terrain reads the fog mask, drawn ${on ? "as a crowd" : "alone"}`, seen.size === 1 && seen.has("the fog mask"), [...seen].join());
+}
+
+// …and it is GROUND: the host draws it whole, blended layers too, before the water and the shadows
+// that lie on it (Scene.ow3RenderTerrain), and neither of the scene's own passes draws it again.
+for (const on of [true, false]) {
+  models[1].ow3Terrain = null;
+  const whole = draw(on), all = whole.opaque.length + whole.rest.length;
+  viewer.frame++;
+  const passes = ["ow3RenderTerrain", "renderOpaque", "renderTranslucent"].map((pass) => { gl.draws.length = 0; scene[pass](); return gl.draws.map((d) => d.fogMask); });
+  const solid = passes[1].filter((m) => m).length, skins = passes[0].filter((m) => m).length;
+  check(`the terrain's pieces are drawn with the ground, ${on ? "as a crowd" : "alone"}`, skins > 0 && solid === 0 && passes[0].every((m) => m), `${skins} then ${solid}`);
+  check("and everything is drawn once", passes.flat().length === all, `${passes.flat().length} of ${all}`);
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall crowd checks passed");
 process.exit(failed ? 1 : 0);

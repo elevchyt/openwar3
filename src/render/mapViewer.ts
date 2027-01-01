@@ -961,6 +961,9 @@ interface Scene {
   // Split render hooks (mdx-m3-viewer Scene) — let us slot the ubersplat pass BETWEEN
   // the opaque world and the translucent ground rings so the rings draw on top (issue #16).
   startFrame(): void;
+  /** OpenWar3 patch hook: the cliff doodads (caves, ruined floors), which are ground and are drawn
+   *  with it, before the shadows and the water that lie on them. */
+  ow3RenderTerrain(): void;
   renderOpaque(): void;
   renderTranslucent(): void;
   /** OpenWar3 patch hook: a list here takes the props the occlusion fade has made see-through out
@@ -22431,6 +22434,7 @@ export class MapViewerScene {
           perfLog.begin("render.ground");
           map.renderGround();
           map.renderCliffs();
+          fogScene.ow3RenderTerrain();
           perfLog.end("render.ground");
           // Unit shadows draw BEFORE the opaque units: the top-right cast falls north (away
           // from the camera), so it must be laid down first or the unit body would occlude it.
