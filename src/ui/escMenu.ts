@@ -110,22 +110,10 @@ const OPTIONS_PANELS: Partial<Record<PanelId, "gameplay" | "video" | "sound" | n
  * 0.028125 from the left and is 0.112 + 0.00625 + 0.112 wide, which comes to 0.286625 plus the
  * same inset on the right — and `EscMenuBackdrop`, the shared stone frame, declares exactly the
  * 0.288 x 0.384 that MainPanel does. The tallest of the four (Gameplay) ends 0.007 above the OK
- * button at that height, so it is the size the panels were authored against.
+ * button at that height, so it is the size the panels were authored against. Ours has more rows
+ * than that one ever did, and SCROLLS at the same size (overrides/ui/EscMenuOptionsPanel.fdf).
  */
 const OPTIONS_PANEL_SIZE = { width: 0.288, height: 0.384 };
-
-/**
- * …and how much TALLER the Gameplay one is than that. Ours: the 2003 panel's rows filled it to
- * the OK button, and OpenWar3's Gameplay panel carries one more than it ever did — the Voice
- * Control row (src/voice/), which with "Detect Gamepad" in the band above OK/Cancel has nowhere
- * left to stand. One checkbox step (0.024 box + the panel's 0.00375 tuck, rounded up to 0.03 so
- * the band keeps its own clearance) — and two more, flush, for "Show range indicators" and "Use
- * special hero status bars" (PR #488), which stack under "Show hotkeys on command buttons" as the
- * game stacks its own checkboxes here (0.024 each, 0.0 apart) — and Reforged's two about the console, "HUD Sidepanels" and
- * "HUD Scale:" (0.06, a checkbox and a slider row). The stone frame is a nine-slice and stretches; the other
- * three panels keep the authored height.
- */
-const GAMEPLAY_PANEL_EXTRA = 0.03 + 2 * 0.024 + 0.06;
 
 /**
  * How long a Pause/Resume button that REPLACED the other one under an open menu is dead for, in ms
@@ -551,7 +539,7 @@ export class EscMenu {
       withChildren: false,
       props: [
         prop("Width", num(OPTIONS_PANEL_SIZE.width)),
-        prop("Height", num(OPTIONS_PANEL_SIZE.height + (this.panel === "optgameplay" ? GAMEPLAY_PANEL_EXTRA : 0))),
+        prop("Height", num(OPTIONS_PANEL_SIZE.height)),
       ],
       children,
     };

@@ -1,3 +1,4 @@
+import { GROUP_KEYS, groupEntry, type ControlGroupEntry } from "./groupSummary";
 import type { MatchCheat } from "../data/cheats";
 import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
@@ -4561,6 +4562,23 @@ export class RtsController {
     this.refocus();
     this.announceSelection();
     return true;
+  }
+
+  /** The groups with somebody in them, for the "Control Groups on HUD" bar (ui/controlGroupBar.ts).
+   *  The members are the ones a recall would SELECT, so the number on a slot is the size of the
+   *  selection a press of it makes. */
+  controlGroups(): ControlGroupEntry[] {
+    const out: ControlGroupEntry[] = [];
+    for (const key of GROUP_KEYS) {
+      if (!this.groups.has(key)) continue;
+      const members = this.livingGroup(key).map((id) => {
+        const def = this.registry.get(this.sim.units.get(id)!.typeId);
+        return { id, priority: def?.priority ?? 0, icon: def?.icon ?? "" };
+      });
+      const entry = groupEntry(key, members, this.selected);
+      if (entry) out.push(entry);
+    }
+    return out;
   }
 
   /**

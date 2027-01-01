@@ -820,6 +820,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   [`docs/hotkeys.md`](docs/hotkeys.md) "Showing how far a button reaches") takes every distance from
   [`src/game/rangeIndicator.ts`](src/game/rangeIndicator.ts). A new ability whose reach is not its
   `Rng1`/`Area1` gets its rule there, and a global one never has a circle.
+- **Control groups on the HUD:** the optional row of slots on the console's top edge (off by default,
+  docs/hotkeys.md "Showing the control groups"). An empty group is a GAP, never a placeholder, and
+  whatever else rests on that edge takes `--groups-lift`. F10's Gameplay panel SCROLLS at the size of
+  its siblings (`GameplayPanelBox`): a new row goes in, and the panel never grows.
 - **Tooltips:** read [`docs/tooltips.md`](docs/tooltips.md) before touching the slab a command button raises, the
   world hover slab, or anything that composes a line into either. Do **not** go looking for its FrameDef — there
   isn't one, and `UI\MiscUI.txt` says why in as many words ("not created through the use of FrameDef files"). Its

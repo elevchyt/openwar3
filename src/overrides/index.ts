@@ -231,6 +231,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
     { frame: "RangeIndicatorsCheckBox", into: "GameplayPanel" }, // under it (game/rangeIndicator.ts)
     { frame: "RangeIndicatorsLabel", into: "GameplayPanel" },
+    { frame: "ControlGroupsHudCheckBox", into: "GameplayPanel" }, // under it (ui/controlGroupBar.ts)
+    { frame: "ControlGroupsHudLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
     // after its anchor.
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
@@ -317,6 +319,8 @@ export const CHAT_LOG_OVERRIDE: FdfOverride = {
 export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
   id: "ow3-esc-options-panel",
   source: escMenuOptionsPanelFdf,
+  // The Gameplay panel has more rows than fit over OK and Cancel, so it scrolls in a box of its own.
+  place: [{ frame: "GameplayPanel", like: "GameplayPanelBox" }],
   repoint: [
     // "Environmental Effects" takes the retired "Sound Provider:" row's anchor, under Subtitles,
     // flush as this panel's checkboxes stack (-0.005 + 0.005 = the 0.0 Positional uses).
@@ -363,6 +367,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
     { frame: "RangeIndicatorsCheckBox", into: "GameplayPanel" }, // under it (game/rangeIndicator.ts)
     { frame: "RangeIndicatorsLabel", into: "GameplayPanel" },
+    { frame: "ControlGroupsHudCheckBox", into: "GameplayPanel" }, // under it (ui/controlGroupBar.ts)
+    { frame: "ControlGroupsHudLabel", into: "GameplayPanel" },
     { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" }, // under it (PR #488)
     { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
@@ -376,9 +382,10 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "HudScaleSlider", into: "GameplayPanel" },
     { frame: "HudScaleValue", into: "GameplayPanel" },
     // Voice Control's CHECKBOX face only: its download button and "Detect Gamepad" are main-menu
-    // Options only, so these rows fit above OK/Cancel (ui/EscMenuOptionsPanel.fdf).
+    // Options only (ui/EscMenuOptionsPanel.fdf).
     { frame: "VoiceControlCheckBox", into: "GameplayPanel" }, // Voice Control (src/voice/)
     { frame: "VoiceControlLabel", into: "GameplayPanel" },
+    { frame: "GameplayPanelScrollBar", into: "GameplayPanel" }, // it scrolls (see `place`)
     { frame: "UnitResponsesLabel", into: "SoundPanel" }, // for the retired "Unit Responses" box
     { frame: "EscUnitResponsesMenu", into: "SoundPanel" },
   ],

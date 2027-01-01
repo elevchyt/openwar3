@@ -39,6 +39,24 @@
 
 // --- Gameplay panel --------------------------------------------------------------------
 
+// The panel SCROLLS, as its glue twin does and by the same means (`GameplayPanelBox` there): the
+// manifest's `place` gives the panel this box, and a FRAME handed a SCROLLBAR scrolls its children
+// (ui/fdf/widgets.ts `buildScrollFrame`). It used to be drawn taller for every row we added, until
+// it ran most of the way down the screen. Now it is the 0.384 the other three panels are.
+//
+// The box is the inside of the stone frame, from just under its top edge to just over OK and
+// Cancel, which are in a panel of their own (`BottomButtonPanel`) and so stay put. The bar is the
+// in-game one, a track and a bead with no arrows, as the quest log's is.
+Frame "FRAME" "GameplayPanelBox" {
+    SetPoint TOPLEFT, "EscMenuOptionsPanel", TOPLEFT, 0.02, -0.027,
+    Width 0.246, // the bar clear of the frame's inner edge, the pulldowns clear of the bar
+    Height 0.288,
+}
+
+Frame "SCROLLBAR" "GameplayPanelScrollBar" INHERITS WITHCHILDREN "EscMenuScrollBarTemplate" {
+    SetPoint TOPRIGHT, "GameplayPanel", TOPRIGHT, 0.0, 0.0,
+}
+
 // "Bars Visibility:" (issue #401), where the game's "Always show Health Bars" checkbox stood —
 // the manifest retires it and its label. It takes the box's own place off the Keyboard Scroll
 // slider's label (-0.021, the drop the retired Enhanced Tooltips row used to clear the slider),
@@ -185,12 +203,24 @@ Frame "TEXT" "RangeIndicatorsLabel" INHERITS "EscMenuLabelTextTemplate" {
     Text "SHOW_RANGE_INDICATORS",
 }
 
+// "Control Groups on HUD" (src/ui/controlGroupBar.ts), the glue panel's row, flush under it.
+Frame "GLUECHECKBOX" "ControlGroupsHudCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
+    SetPoint TOPLEFT, "RangeIndicatorsCheckBox", BOTTOMLEFT, 0.0, 0.0,
+}
+
+Frame "TEXT" "ControlGroupsHudLabel" INHERITS "EscMenuLabelTextTemplate" {
+    SetPoint LEFT, "ControlGroupsHudCheckBox", RIGHT, 0.003, 0.0,
+    Width 0.195,
+    Height 0.024,
+    Text "CONTROL_GROUPS_ON_HUD",
+}
+
 // "Use special hero status bars" (PR #488), the glue panel's row under the Computer+ default. This
 // panel has no Computer+ row (that is a lobby default, nothing a match can change), so it goes
-// with the other checkboxes of ours, directly under "Show range indicators", flush, as
+// with the other checkboxes of ours, directly under "Control Groups on HUD", flush, as
 // the game stacks its own checkboxes here (`TooltipsCheckBox` → `SubgroupCheckBox`, 0.0 apart).
 Frame "GLUECHECKBOX" "HeroStatusBarsCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
-    SetPoint TOPLEFT, "RangeIndicatorsCheckBox", BOTTOMLEFT, 0.0, 0.0,
+    SetPoint TOPLEFT, "ControlGroupsHudCheckBox", BOTTOMLEFT, 0.0, 0.0,
 }
 
 Frame "TEXT" "HeroStatusBarsLabel" INHERITS "EscMenuLabelTextTemplate" {
@@ -202,9 +232,9 @@ Frame "TEXT" "HeroStatusBarsLabel" INHERITS "EscMenuLabelTextTemplate" {
 
 // "Voice Control" (src/voice/), the last row — the glue panel's CHECKBOX face only (see
 // `OptionsMenu.fdf`). The other face, the button that downloads the speech model, is not offered
-// mid-match: the developer took it, and "Detect Gamepad", off this panel so its rows fit above
-// OK/Cancel without a scrollbar once "Maximum Zoom:" joined them — both are things to set up from
-// the main menu's Options, not in a game. So until the model is installed this row is simply
+// mid-match: the developer took it, and "Detect Gamepad", off this panel when its rows still had to
+// fit above OK/Cancel (it scrolls now, below) — both are things to set up from the main menu's
+// Options, not in a game. So until the model is installed this row is simply
 // absent (ui/voiceOptions.ts hides the box), and once it is, it is the checkbox. Same frame names
 // as the glue panel's, so one OPTION_DEFS row binds on either screen.
 Frame "GLUECHECKBOX" "VoiceControlCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
@@ -236,7 +266,7 @@ Frame "TEXT" "MaxZoomLabel" INHERITS "EscMenuInfoTextTemplate" {
 }
 
 Frame "SLIDER" "MaxZoomSlider" INHERITS WITHCHILDREN "EscMenuSliderTemplate" {
-    Width 0.16,
+    Width 0.146, // so the edit box beside it ends short of the panel's scrollbar
     SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.00375, -0.0025,
 
     SliderMinValue 1700,
@@ -271,7 +301,7 @@ Frame "TEXT" "HudScaleLabel" INHERITS "EscMenuInfoTextTemplate" {
 }
 
 Frame "SLIDER" "HudScaleSlider" INHERITS WITHCHILDREN "EscMenuSliderTemplate" {
-    Width 0.16,
+    Width 0.146,
     SetPoint TOPLEFT, "HudScaleLabel", BOTTOMLEFT, 0.00375, -0.0025,
 
     SliderMinValue 50,

@@ -27,6 +27,8 @@ let slab: HTMLDivElement | null = null;
 let anchor: HTMLElement | null = null;
 let watching = false;
 const texts = new WeakMap<HTMLElement, string>();
+/** The elements whose hint is already HTML (`setGameTipHtml`). */
+const htmlTips = new WeakSet<HTMLElement>();
 const bound = new WeakSet<HTMLElement>();
 
 onGameTipSkinChange(() => {
@@ -55,6 +57,13 @@ export function setGameTip(el: HTMLElement, text: string | null): void {
   }
 }
 
+/** …and one whose hint is a composed slab: a title, grey fact lines and a wrapped explanation, as
+ *  the command card's own tooltip is built (hud.ts `statTooltipHtml`). `html` must be trusted. */
+export function setGameTipHtml(el: HTMLElement, html: string | null): void {
+  htmlTips.add(el);
+  setGameTip(el, html);
+}
+
 function show(el: HTMLElement): void {
   const text = texts.get(el);
   if (!text) return hide();
@@ -70,7 +79,9 @@ function show(el: HTMLElement): void {
   // is set as text, so a hint that happens to hold a "<" stays a "<".
   if (slab.dataset.raw !== text) {
     slab.dataset.raw = text;
-    if (/\|c[0-9a-f]{8}|\|n/i.test(text)) slab.innerHTML = wc3ToHtml(text);
+    slab.classList.toggle("rich", htmlTips.has(el));
+    if (htmlTips.has(el)) slab.innerHTML = text;
+    else if (/\|c[0-9a-f]{8}|\|n/i.test(text)) slab.innerHTML = wc3ToHtml(text);
     else slab.textContent = text;
   }
   slab.hidden = false;

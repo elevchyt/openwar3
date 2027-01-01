@@ -240,6 +240,9 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // while its button is hovered or its aim is armed (game/rangeIndicator.ts). Not a WC3 row either.
   // OFF by default: the original never draws a range. Live through `applyRangeIndicatorOptions`.
   { key: "rangeIndicators", frame: "RangeIndicatorsCheckBox", kind: "bool", panel: "gameplay", def: false },
+  // The control groups along the console's top edge (ui/controlGroupBar.ts). Ours, and off: the
+  // original shows nothing of a group until its key is pressed.
+  { key: "controlGroupsHud", frame: "ControlGroupsHudCheckBox", kind: "bool", panel: "gameplay", def: false },
   // "Maximum Zoom:" — the far end of the mouse wheel, as a camera distance (render/zoomRange.ts,
   // docs/camera.md "Zoom"). Not a WC3 row: the real client has no player zoom to limit, so frame,
   // label, range and the whole idea are ours. The DEFAULT is the engine's own far end (2400), so a

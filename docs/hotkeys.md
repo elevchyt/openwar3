@@ -280,6 +280,27 @@ answers how far, `RtsController.rangeRings` round whom, and the ring is drawn by
 
 `tools/tests/game-range-indicator-test.cjs` pins the distances.
 
+## Showing the control groups
+
+Options → Gameplay → **"Control Groups on HUD"** (OFF by default), the row under that, is ours too:
+`ControlGroupsHudCheckBox`, in both panels. Ten slots stand along the console's top edge, 1 to 9 and
+then 0, each with the group's key, the icon of its first unit and how many are in it.
+[`src/game/groupSummary.ts`](../src/game/groupSummary.ts) answers what a slot says,
+`RtsController.controlGroups` for whom, and [`src/ui/controlGroupBar.ts`](../src/ui/controlGroupBar.ts)
+draws it. The frame is the game's own `CargoBackdrop` pocket.
+
+* **Who it counts** is who a press of the key would select: on the field and still ours. A dead hero
+  keeps its place in the group and comes back to the count with the hero.
+* **Whose icon** is the one the selection panel lists first: UnitData `prio`, then the older unit.
+* **An empty group draws nothing**, and its place stays empty, so 3 never slides over to where 2 was.
+* **A click is the key**: it selects the group, a double click looks at it too. The slot of the group
+  that is the selection right now is lit.
+* **The key it prints** is the one the player bound (the Custom rung's General tab).
+* It lives inside the console, so it is held at 4:3 and shrinks with "HUD Scale". The chat line and
+  the error line, which rest on the same edge, go up by `--groups-lift` while it is on.
+
+`tools/tests/game-control-groups-test.cjs` pins the first three.
+
 ## When a change takes effect
 
 The overlay is applied when the registries are built. Grid, being a keyboard scheme rather than

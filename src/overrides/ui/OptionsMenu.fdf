@@ -199,9 +199,19 @@ Frame "TEXT" "RangeIndicatorsLabel" INHERITS "StandardInfoTextTemplate" {
     Text "SHOW_RANGE_INDICATORS",
 }
 
+// "Control Groups on HUD" (src/ui/controlGroupBar.ts) — under it, at the same step.
+Frame "GLUECHECKBOX" "ControlGroupsHudCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+    SetPoint TOPLEFT, "RangeIndicatorsCheckBox", BOTTOMLEFT, 0.0, -0.005,
+}
+
+Frame "TEXT" "ControlGroupsHudLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "ControlGroupsHudCheckBox", RIGHT, 0.01, 0.0,
+    Text "CONTROL_GROUPS_ON_HUD",
+}
+
 // "Maximum Zoom:" — how far OUT the mouse wheel goes, as a camera distance (render/zoomRange.ts;
-// docs/camera.md "Zoom"). Ours: the 1.30.4 client has no player zoom to limit. Under "Show
-// range indicators", and so in the middle of the panel — it pushes Voice Control and
+// docs/camera.md "Zoom"). Ours: the 1.30.4 client has no player zoom to limit. Under "Control
+// Groups on HUD", and so in the middle of the panel — it pushes Voice Control and
 // Detect Gamepad down, past the panel's own bottom rail, which is why the panel now SCROLLS
 // (`GameplayPanelBox` / `GameplayPanelScrollBar` at the end of this section).
 //
@@ -217,7 +227,7 @@ Frame "TEXT" "RangeIndicatorsLabel" INHERITS "StandardInfoTextTemplate" {
 // The caption sits the Disable-checkbox-to-"Keyboard Scroll:" step under the checkbox above it
 // (-0.01), the gap the game's own file leaves where a slider row follows a checkbox row.
 Frame "TEXT" "MaxZoomLabel" INHERITS "StandardInfoTextTemplate" {
-    SetPoint TOPLEFT, "RangeIndicatorsCheckBox", BOTTOMLEFT, 0.0, -0.01,
+    SetPoint TOPLEFT, "ControlGroupsHudCheckBox", BOTTOMLEFT, 0.0, -0.01,
     Text "COLON_MAX_ZOOM",
 }
 

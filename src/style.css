@@ -734,6 +734,8 @@ body.hud-tooltip-skinned .unit-hover-tooltip {
   border-radius: 2px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
 }
+/* A composed slab (`setGameTipHtml`) wraps where the command card's does (TOOLTIP_BOX.wrapEm). */
+.game-tip.rich { white-space: normal; text-align: left; width: max-content; max-width: var(--tt-wrap, 300px); }
 body.hud-tooltip-skinned .game-tip,
 .game-tip.skinned {
   background: var(--hud-tooltip-fill);
@@ -986,7 +988,7 @@ body.hud-tooltip-skinned .hud-chatbar::after {
   /* Ride just above the console at ANY resolution — the console's height is a function
      of the window, so this has to be derived from the same value rather than guessed in
      pixels (at 1080p a 186px guess sits 95px INSIDE the console art). */
-  bottom: calc(var(--console-h) - var(--console-drop, 0px) + 14px);
+  bottom: calc(var(--console-h) - var(--console-drop, 0px) + var(--groups-lift, 0px) + 14px);
   text-align: center;
   font-family: var(--game-font);
   font-size: var(--font-WorldFrameMessage); /* MiscUI.txt [FontHeights] WorldFrameMessage=0.015 */
@@ -1456,7 +1458,7 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
 /* How far the console's top edge comes DOWN when it is drawn smaller: what everything that floats
    just above it (the error line, the message and chat columns, the voice plates) comes down by.
    ui/hud.ts writes it. A watcher has no console, so nothing of theirs moves. */
-body.observer-hud { --console-drop: 0px; }
+body.observer-hud { --console-drop: 0px; --groups-lift: 0px; }
 .hud-zone { position: absolute; pointer-events: auto; }
 
 /* A map's script has re-arranged the console (GameHud.applyStockLayout, compat/stockFrames.ts).
@@ -2049,7 +2051,19 @@ body.hud-statbar-skinned .obs-bar-fill.mana { background-image: var(--statbar-ma
 }
 .obs-sel-row { display: flex; gap: calc(var(--obs-bottom-pad) * 1.5); align-items: flex-start; margin-top: calc(var(--obs-bottom-pad) * 0.5); }
 .obs-sel-icon { width: var(--obs-sel-icon); height: var(--obs-sel-icon); }
-.obs-sel-lines { flex: 1; min-width: 0; line-height: 1.4; }
+/* The Damage / Armor blocks: the console's (`.hud-stat-block`), sized for this panel. A hero's
+   are smaller, with the value on the label's line, to leave room for the attributes. */
+.obs-sel-stats { flex: 1; min-width: 0; --hud-stat-font: var(--obs-sel-font); --stat: var(--obs-sel-stat); }
+.obs-sel-stats.hero { --stat: var(--obs-sel-hero-stat); }
+.obs-sel-stats[hidden], .obs-sel-stats .hud-stat-block[hidden] { display: none; }
+.obs-sel-stats .hud-stat-block { height: auto; padding: 0; margin-bottom: 1px; align-items: center; gap: calc(var(--stat) * 0.16); }
+.obs-sel-stats .hud-stat-icon { width: var(--stat); height: var(--stat); pointer-events: auto; }
+.obs-sel-stats .hud-stat-level { font-size: calc(var(--stat) * 0.28); }
+.obs-sel-stats .hud-stat-text { padding: 0; gap: 0.3em; }
+.obs-sel-stats.hero .hud-stat-text { flex-direction: row; }
+.obs-sel-stats .hud-stat-value { margin-left: 0.6em; }
+.obs-sel-stats.hero .hud-stat-value { margin-left: 0; }
+.obs-sel-lines { line-height: 1.4; }
 .obs-sel-key { color: rgb(252, 211, 18); }
 .obs-bonus { color: #00ff00; }
 .obs-malus { color: #ff0000; }
@@ -2329,6 +2343,80 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   display: none;
 }
 .pause-veil.on { display: block; }
+
+/* --- "Control Groups on HUD" (ui/controlGroupBar.ts): ten slots along the console's top edge.
+   `--p` is a thousandth of the game's 0.6-tall UI space (1.8px at 1080p), so a slot is the same
+   part of the console on every screen; the whole row comes down with "HUD Scale" because it is
+   inside the console. */
+.hud-groups {
+  --p: calc(var(--stage-h) / 600);
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  font-family: var(--game-font);
+  pointer-events: none;
+}
+.hud-groups[hidden] { display: none; }
+.hud-group-cell { display: flex; justify-content: center; }
+.hud-group {
+  position: relative;
+  box-sizing: border-box;
+  width: calc(var(--p) * 34);
+  height: calc(var(--p) * 33);
+  padding: calc(var(--p) * 2.6); /* the frame's gilded rim: 5 of the art's 64 texels */
+  border: none;
+  font-family: inherit; /* a button's own is the browser's */
+  background: #000 var(--hud-cargo-slot) center / 100% 100% no-repeat;
+  border-radius: calc(var(--p) * 3);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.hud-group[hidden] { display: none; }
+.hud-group:hover,
+.hud-group.pad-hover { filter: brightness(1.15); }
+.hud-group.pressed { transform: scale(0.97); }
+/* The group that is the selection right now. */
+.hud-group.selected { box-shadow: 0 0 calc(var(--p) * 3) calc(var(--p) * 0.6) #ffd83a; }
+/* An icon carries its own bevelled frame; drawn a little over size, this one's rim cuts it off. */
+.hud-group-icon {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000 center / 112% 112% no-repeat;
+}
+.hud-group-key {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: calc(var(--p) * 8.5);
+  height: calc(var(--p) * 9);
+  box-sizing: border-box;
+  text-align: center;
+  background: #000c;
+  color: #fcd312; /* the gold the game prints a key in (|cfffcd312) */
+  font-size: calc(var(--p) * 7.6);
+  line-height: calc(var(--p) * 9);
+  white-space: nowrap;
+}
+.hud-group-key.long { font-size: calc(var(--p) * 6); padding: 0 calc(var(--p) * 1); }
+.hud-group-count {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--p) * 8.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(#0009, #000e);
+  color: #fff;
+}
+.hud-group-count > span {
+  font-size: calc(var(--p) * 7.8);
+  line-height: 1;
+  text-shadow: 0 calc(var(--p) * 0.6) calc(var(--p) * 0.6) #000;
+}
 
 /* The idle-worker count: the same `.hud-count-badge` box every other count wears. The icon
    fills this button edge to edge (`.hud-iconbtn` has no bevel), so the badge's own 50%

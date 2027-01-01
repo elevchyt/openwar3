@@ -15347,6 +15347,7 @@ export class MapViewerScene {
         if (jump) this.jumpToSelection();
         return true;
       },
+      controlGroups: () => this.rts?.controlGroups() ?? [],
       assignControlGroup: (key) => this.rts?.assignGroup(key),
       appendControlGroup: (key) => this.rts?.appendGroup(key),
       recallControlGroup: (key, jump) => {

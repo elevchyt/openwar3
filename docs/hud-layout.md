@@ -24,7 +24,8 @@ bottom edge.
   layout pixels (`clientWidth`) and used outside it must be multiplied by `hudScale()`: the carried
   item's icon is the one case. The command tooltip is scaled back up, since it is read, not aimed at.
 - What floats above the console (messages, chat, the error line, voice plates, the touch buttons)
-  comes down by `--console-drop`, zero for a watcher. A new area there takes `overConsole(v)`, not
+  comes down by `--console-drop`, zero for a watcher. The chat and error lines also go UP by
+  `--groups-lift` while "Control Groups on HUD" has its row on the console's edge (docs/hotkeys.md). A new area there takes `overConsole(v)`, not
   `uiPx(v)`.
 - A smaller band leaves more to fill either side, so `rootFrame` lays as many copies of the side
   panel as the smallest console needs on this stage.

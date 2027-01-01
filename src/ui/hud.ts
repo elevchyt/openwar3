@@ -31,6 +31,7 @@ import { HERO_LEVEL_FX_OVERHANG, HeroLevelFx } from "./heroLevelFx";
 import { MODAL_FX_OVERHANG, ModalButtonFx } from "./modalButtonFx";
 import { QuestButtonFx } from "./questButtonFx";
 import { anyModalOpen, glueModalOpen } from "./modal";
+import { attrIcon, bonusHtml, infocard, makeStatBlock, armorValueHtml, type StatBlock } from "./statBlock";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
 import { clickBeforeTouch, touchControlsOn } from "./touchControls";
@@ -41,9 +42,11 @@ import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
 import { chordLabel, generalBindings, isStockChord, rekeyed } from "../data/generalBinds";
+import type { ControlGroupEntry } from "../game/groupSummary";
+import { CONTROL_GROUP_ZONE, ControlGroupBar } from "./controlGroupBar";
 import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { runningSweep, SweepClock } from "./cooldownSweep";
-import { hudScale, onHudLayoutChange } from "./hudLayout";
+import { controlGroupsOnHud, hudScale, onHudLayoutChange } from "./hudLayout";
 import { TEAM_COLORS } from "../vfs/derivedArt";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
@@ -487,6 +490,8 @@ export interface HudDriver {
    *  none, so an empty grab leaves the current selection alone. `jump` (double-tap) also
    *  centres the camera, exactly as a control-group digit does. */
   selectAllArmy(jump: boolean): boolean;
+  /** The control groups with somebody in them (the "Control Groups on HUD" bar). */
+  controlGroups(): ControlGroupEntry[];
   /** Ctrl+N — bind the current selection to control group N ("0".."9"). */
   assignControlGroup(key: string): void;
   /** Shift+N — append the current selection to control group N. */
@@ -1314,6 +1319,10 @@ const CHAT_BAR = {
   padX: 0.004, // the prompt's inset from the frame (measured: 6px of a 1532 px/unit shot)
 } as const;
 
+/** How far what rests on the console's top edge is raised while the control groups stand there:
+ *  from the chat line's own place to just over the row, at whatever size the console is. */
+const GROUPS_LIFT = `calc(var(--stage-h) * ${(CONTROL_GROUP_ZONE.y + CONTROL_GROUP_ZONE.h + 0.002 - CHAT_BAR.bottom) / UI_HEIGHT} * var(--hud-scale, 1))`;
+
 // On-screen message log tuning.
 const MSG_MAX = 16; // max lines kept on screen at once (WC3 scrolls the oldest off)
 // The chat display holds fewer: it starts low on the screen (CHAT_AREA) and grows up, so a
@@ -1868,6 +1877,7 @@ export class GameHud {
           minimap,
           minimapButtons: this.minimapButtonZones.map(([b]) => b),
           autoCamera: this.autoCamBox.root,
+          statTip: (which, sel) => this.statTooltipHtml(which, sel),
         });
       }
     } else {
@@ -2103,6 +2113,7 @@ export class GameHud {
       this.textT = 0;
       perfLog.begin("ui.hud.texts");
       this.updateTexts();
+      this.refreshControlGroups();
       perfLog.end("ui.hud.texts");
       this.refreshStatTooltip(); // at the panel's own rate: it reads the numbers the panel just drew
       this.refreshQueueTooltip(); // …and so does the queue's: a finished job shifts the slots under the cursor
@@ -2179,6 +2190,7 @@ export class GameHud {
     this.lastPanelStamp = this.driver.panelStamp?.() ?? 0;
     this.textT = 0;
     this.updateTexts();
+    this.refreshControlGroups();
     this.refreshCommandCard();
     this.refreshInventory();
     this.refreshHeroBar(); // a hero picked by hotkey shows its bars in the same tick as the card
@@ -2190,6 +2202,21 @@ export class GameHud {
    *  those are pictures, not buttons. */
   private art(url: string | null): string | null {
     return url && this.pauseArt ? this.driver.dimmedArt(url) : url;
+  }
+
+  private groupBar: ControlGroupBar | null = null;
+  /** The "Control Groups on HUD" bar, at the info panel's own rate and the moment the selection
+   *  changes. The option is asked each time, so OK in the F10 menu needs nobody told. */
+  private refreshControlGroups(): void {
+    const bar = this.groupBar;
+    if (!bar) return;
+    const on = controlGroupsOnHud();
+    if (bar.root.hidden === on) {
+      bar.root.hidden = !on;
+      // What else stands on the console's top edge (the chat line, the error line) goes over it.
+      document.documentElement.style.setProperty("--groups-lift", on ? GROUPS_LIFT : "0px");
+    }
+    if (on) bar.update(this.driver.controlGroups());
   }
 
   /** Show/hide the idle-worker button and update its count; apply the race worker
@@ -2715,6 +2742,7 @@ export class GameHud {
       else if (L) place(el, zone);
     }
     gone(this.heroBarEl, !!L && !L.of("heroBar").shown);
+    gone(this.groupBar?.root, !!L && !L.of("consoleBottom").shown); // it rests on that console
 
     // The info panel: taken apart as soon as the script moves the panel or any one piece of it.
     const INFO = CONSOLE_ZONES.info;
@@ -2865,6 +2893,7 @@ export class GameHud {
       this.offHudLayout = onHudLayoutChange(scaled);
 
       this.placeConsoleSockets();
+      this.buildControlGroups(console_);
       // The card's cells are the art's own: four columns and three rows on a 87 × 87-texel
       // pitch, so the grid is 1fr each with the gutters the art leaves between them. In
       // percentages, so they hold at any window size.
@@ -2885,6 +2914,26 @@ export class GameHud {
     const wrapper = document.createElement("div");
     wrapper.append(...(skinned ? [console_] : [bg, console_]));
     return wrapper as unknown as HTMLDivElement;
+  }
+
+  /** The ten control-group slots (ui/controlGroupBar.ts). Only on the game's own console: without
+   *  an install there is no edge for them to rest on and no art to frame them. */
+  private buildControlGroups(console_: HTMLElement): void {
+    this.groupBar = new ControlGroupBar({
+      art: (icon) => this.art(this.driver.blpUrl(icon)),
+      // What the group's key does, its second press included: a double click looks at the group.
+      recall: (key) => {
+        this.driver.recallControlGroup(key, this.tapAgain(key));
+        this.refreshSelectionNow();
+      },
+      onPress: (el, fn) => onPress(el, fn),
+    });
+    const { root } = this.groupBar;
+    root.hidden = true;
+    document.documentElement.style.setProperty("--groups-lift", "0px"); // the last match's, if it had them
+    console_.append(root);
+    place(root, CONTROL_GROUP_ZONE);
+    root.classList.remove("hud-zone"); // the gaps between the slots are the map's to click
   }
 
   /** Flip the dev tools panel (the chat's `/dev`). Returns the new state; the
@@ -2991,7 +3040,7 @@ export class GameHud {
     this.chatBar.hidden = true;
     this.chatBar.style.width = uiPx(CHAT_BAR.width);
     this.chatBar.style.height = uiPx(CHAT_BAR.height);
-    this.chatBar.style.bottom = overConsole(CHAT_BAR.bottom);
+    this.chatBar.style.bottom = `calc(${overConsole(CHAT_BAR.bottom)} + var(--groups-lift, 0px))`;
     this.chatBar.style.setProperty("--chat-pad", uiPx(CHAT_BAR.padX));
     this.chatPromptEl = document.createElement("span");
     this.chatPromptEl.className = "hud-chat-prompt";
@@ -5109,7 +5158,7 @@ export class GameHud {
         this.armorStat.row.hidden = false;
         this.setIcon(this.armorStat.icon, infocard("armor", sel.armorType, true));
         this.armorStat.level.textContent = "";
-        this.armorStat.value.innerHTML = this.armorValueHtml(sel);
+        this.armorStat.value.innerHTML = armorValueHtml(sel, (k, f) => this.driver.uiString(k, f));
         this.renderStatus([]);
         this.selStatus.hidden = true; // the mine's panel is Gold and Armor alone (the reference shot)
       } else if (sel.cargo.length > 0) {
@@ -5293,7 +5342,7 @@ export class GameHud {
         this.armorStat.row.hidden = false;
         this.setIcon(this.armorStat.icon, infocard("armor", sel.armorType, !armorBox));
         this.armorStat.level.textContent = armorBox ? String(sel.armorUpgrade) : "";
-        this.armorStat.value.innerHTML = this.armorValueHtml(sel); // Invulnerable replaces the value
+        this.armorStat.value.innerHTML = armorValueHtml(sel, (k, f) => this.driver.uiString(k, f)); // Invulnerable replaces the value
         // An Entangled / Haunted Gold Mine with nobody inside reads as the mine it stands on:
         // its Gold row above its own Armor (the cargo branch above takes over once a Wisp is in).
         if (sel.goldRemaining >= 0) this.renderGoldStat(sel.goldRemaining);
@@ -5460,18 +5509,6 @@ export class GameHud {
     this.goldStat.level.textContent = "";
     const v = String(gold);
     if (this.goldStat.value.textContent !== v) this.goldStat.value.textContent = v;
-  }
-
-  /** The Armor block's value. Invulnerable REPLACES the armour value rather than sitting under
-   *  it (issue #26 got this half right). The game keeps it in the same string table as the
-   *  panel's other values — `UI\FrameDef\InfoPanelStrings.fdf` INVULNERABLE,
-   *  "|Cffff0000Invulnerable|R" — a value-shaped string carrying its own colour, which is what a
-   *  field gets substituted with. A number is also the wrong thing to print: an immune unit's
-   *  armour does not reduce anything, because nothing is being reduced. */
-  private armorValueHtml(sel: HudSelection): string {
-    return sel.invulnerable
-      ? `<span class="hud-stat-invuln">${wc3ToHtml(this.driver.uiString("INVULNERABLE", "|Cffff0000Invulnerable|R"))}</span>`
-      : `${sel.armor}${bonusHtml(sel.armorBonus)}`;
   }
 
   private renderCargo(sel: HudSelection): void {
@@ -6260,32 +6297,6 @@ export class GameHud {
   }
 }
 
-interface StatBlock { row: HTMLDivElement; icon: HTMLDivElement; level: HTMLDivElement; label: HTMLDivElement; value: HTMLDivElement; }
-
-/** A stat block: [icon] then "Label:" over the value line (WC3 info panel). The label is
- *  worded by the HUD's refreshPanelLabels, off the game's own string table. */
-function makeStatBlock(): StatBlock {
-  const row = document.createElement("div");
-  row.className = "hud-stat-block";
-  const icon = document.createElement("div");
-  icon.className = "hud-stat-icon";
-  // The upgrade level, printed INSIDE the icon's own bottom-right box — the art carries an
-  // empty recess there and the game fills it with a number (`IconValue1..4`, anchored CENTER
-  // on the icon's BOTTOMRIGHT in `InfoPanelUnitDetail.fdf`, white and centred per
-  // InfoPanelAttributeTextTemplate). It is a child of the icon so it rides any resize of it.
-  const level = document.createElement("div");
-  level.className = "hud-stat-level";
-  icon.appendChild(level);
-  const text = document.createElement("div");
-  text.className = "hud-stat-text";
-  const lab = document.createElement("div");
-  lab.className = "hud-stat-label";
-  const value = document.createElement("div");
-  value.className = "hud-stat-value";
-  text.append(lab, value);
-  row.append(icon, text);
-  return { row, icon, level, label: lab, value };
-}
 type StatTip = "attack" | "armor" | "attributes" | "rank";
 
 /** The `InfoPanelStrings.fdf` suffix for each attack type (`DAMAGE_*`, `DAMAGETIP_*`). There is
@@ -6318,13 +6329,6 @@ function fdfFormat(template: string, ...args: Array<string | number>): string {
   return template.replace(/%[ds]/g, () => String(args[i++] ?? ""));
 }
 
-// A bonus span from buffs/auras/items: green "+N" when positive, red "-N" when
-// negative (WC3 shows debuffed stats in red), empty when there's none.
-function bonusHtml(bonus: number): string {
-  if (bonus > 0) return ` <span class="stat-bonus">+${bonus}</span>`;
-  if (bonus < 0) return ` <span class="stat-penalty">${bonus}</span>`; // `bonus` already carries the minus
-  return "";
-}
 // An attribute block: a gold "Strength:" with the white value "34 +9" UNDER it, the item
 // contribution as a green "+N" (red "-N" if the total is negative). Label over value is the
 // same shape the Damage and Armor blocks use, so the panel's two columns read alike rather
@@ -6333,61 +6337,6 @@ function bonusHtml(bonus: number): string {
 /** `label` is the game's own string, colon included (COLON_STRENGTH "Strength:"). */
 function attrLineHtml(label: string, value: number, bonus: number): string {
   return `<span class="hud-attr-line"><span class="attr-name">${wc3ToHtml(label)}</span><span class="attr-value">${value}${bonusHtml(bonus)}</span></span>`;
-}
-
-// WC3 infocard type icons (real BLPs under UI\Widgets\Console\Human\). Attack/
-// armor types map onto the melee/piercing/… and small/medium/… icon set.
-// Info-card art suffixes for each attack/armor type. WC3 ships one icon fewer than
-// there are types on each side (UI\Widgets\Console\Human): the Spells attack reuses
-// the Magic art, and Normal armour has no icon at all — no stock unit carries it. A
-// weaponless unit, or one with no defType, falls back to melee / unarmored.
-const ATTACK_ICON: Partial<Record<AttackType, string>> = {
-  [AttackType.Normal]: "melee",
-  [AttackType.Pierce]: "piercing",
-  [AttackType.Siege]: "siege",
-  [AttackType.Magic]: "magic",
-  [AttackType.Chaos]: "chaos",
-  [AttackType.Hero]: "hero",
-  [AttackType.Spells]: "magic",
-};
-const ARMOR_ICON: Partial<Record<ArmorType, string>> = {
-  [ArmorType.Small]: "small",
-  [ArmorType.Medium]: "medium",
-  [ArmorType.Large]: "large",
-  [ArmorType.Fort]: "fortified",
-  [ArmorType.Hero]: "hero",
-  [ArmorType.Divine]: "divine",
-  [ArmorType.None]: "unarmored",
-};
-/** The armour icons that have no `neutral-` twin in the archive.
- *
- *  `hero` needs none: it is the ONE armour icon Blizzard drew without a corner box in the
- *  first place, which is the art itself saying that a hero's armour has no upgrade level to
- *  print — a hero is touched by no `class = armor` research. That absence is the reason the
- *  boxless-twin argument holds; every other armour icon carries the box AND ships a twin.
- *  `divine` carries a box and has no twin, so it falls back to its own art rather than to a
- *  file that is not in the archive. */
-const NO_BOXLESS_ARMOR_TWIN = new Set(["hero", "divine"]);
-
-/** An info-card icon path.
- *
- *  `boxless` picks the art with no corner recess — the parallel `infocard-neutral-*` set,
- *  which is pixel-for-pixel the same icon minus the box the upgrade level is printed in. WC3
- *  ships it for the case where there is no level to report, exactly as it ships a `DIS*` twin
- *  rather than desaturating a live icon. Ask for it whenever nothing will be written in the
- *  box, or the panel shows an empty recess where a number ought to be. */
-function infocard(kind: "attack", type: AttackType, boxless?: boolean): string;
-function infocard(kind: "armor", type: ArmorType, boxless?: boolean): string;
-function infocard(kind: "attack" | "armor", type: AttackType | ArmorType, boxless = false): string {
-  const suffix =
-    kind === "attack"
-      ? (ATTACK_ICON[type as AttackType] ?? "melee")
-      : (ARMOR_ICON[type as ArmorType] ?? "unarmored");
-  const twin = boxless && !(kind === "armor" && NO_BOXLESS_ARMOR_TWIN.has(suffix));
-  return `UI\\Widgets\\Console\\Human\\infocard-${twin ? "neutral-" : ""}${kind}-${suffix}.blp`;
-}
-function attrIcon(kind: "str" | "agi" | "int"): string {
-  return `UI\\Widgets\\Console\\Human\\infocard-heroattributes-${kind}.blp`;
 }
 
 /** The console button currently held down, if any. Kept here rather than as per-element

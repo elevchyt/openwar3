@@ -79,6 +79,9 @@ StringList {
     // ...and the one under that: a circle on the ground as far out as the hovered or armed ability
     // or item reaches (game/rangeIndicator.ts). The game draws no range, so it has no word for it.
     SHOW_RANGE_INDICATORS       "Show range indicators",
+    // ...and the one under that: the control groups as a row of slots along the console's top edge
+    // (ui/controlGroupBar.ts). The game draws nothing of a group, so it has no word for it.
+    CONTROL_GROUPS_ON_HUD       "Control Groups on HUD",
     // ...and the slider under that: how far out the mouse wheel goes (render/zoomRange.ts). The
     // real client has no wheel to set, so it has no word for it either.
     COLON_MAX_ZOOM              "Maximum Zoom:",

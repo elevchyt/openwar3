@@ -28,7 +28,8 @@ import { rekeyed } from "../data/generalBinds";
 import type { HudDriver, HudSelection } from "./hud";
 import type { ObserverHero, ObserverIcon, ObserverPlayerView } from "../game/observerView";
 import { OBSERVER_MAX_HEROES } from "../game/observerView";
-import { setGameTip } from "./gameTip";
+import { setGameTip, setGameTipHtml } from "./gameTip";
+import { armorValueHtml, bonusHtml, infocard, makeStatBlock, type StatBlock } from "./statBlock";
 import { ninePatch } from "./ninePatch";
 import { ReplayPanel } from "./replayPanel";
 import { wc3ToHtml, escapeHtml } from "./wc3Text";
@@ -74,8 +75,10 @@ export const OBS = {
    *  melee player may field; the minimap is a square as tall as the panel's inside. */
   bottom: { h: 0.156, pad: 0.004, mmButtons: 0.021, column: 0.118 },
   hero: { portrait: 0.031, skill: 0.0145, item: 0.0135, bar: 0.0026, row: 0.0385 },
-  /** `h` has room for the Status row under the stats (0.016 over the 0.118 it was). */
-  sel: { w: 0.2, h: 0.134, icon: 0.03, font: 0.0082 },
+  /** `stat` is the Damage / Armor icon (the console's is 0.032), and `heroStat` a hero's, whose
+   *  panel also holds an XP bar, the attributes and the belt. `h` has room for the Status row
+   *  under the stats (0.016 over the 0.118 it was). */
+  sel: { w: 0.2, h: 0.134, icon: 0.03, font: 0.0082, stat: 0.025, heroStat: 0.0155 },
   /** Auto Camera: `ObserverPanel.fdf`'s 0.02 SIMPLECHECKBOX, parked above the selection. */
   autoCam: { lift: 0.006 },
   /** The match clock's top — just under the medallion's rim. */
@@ -385,7 +388,8 @@ export class ObserverHud {
     hp: HTMLDivElement; hpFill: HTMLDivElement; hpText: HTMLSpanElement;
     mp: HTMLDivElement; mpFill: HTMLDivElement; mpText: HTMLSpanElement;
     xp: HTMLDivElement; xpFill: HTMLDivElement; xpText: HTMLSpanElement;
-    icon: IconSlot; lines: HTMLDivElement; belt: HTMLDivElement; beltPool: IconSlot[];
+    icon: IconSlot; stats: HTMLDivElement; gold: StatBlock; attack: StatBlock; armor: StatBlock; lines: HTMLDivElement;
+    belt: HTMLDivElement; beltPool: IconSlot[];
     job: HTMLDivElement; jobIcon: IconSlot; jobFill: HTMLDivElement; jobText: HTMLSpanElement;
     jobQueue: HTMLDivElement; jobPool: Map<string, IconSlot>;
     status: HTMLDivElement; statusIcons: HTMLDivElement; statusPool: IconSlot[];
@@ -393,7 +397,7 @@ export class ObserverHud {
   private seats: ObserverSeat[] = [];
   private t = Infinity;
 
-  constructor(parent: HTMLElement, private readonly driver: HudDriver, adopt: { minimap: HTMLElement; minimapButtons: HTMLElement[]; autoCamera: HTMLElement }) {
+  constructor(parent: HTMLElement, private readonly driver: HudDriver, private readonly adopt: { minimap: HTMLElement; minimapButtons: HTMLElement[]; autoCamera: HTMLElement; statTip: (which: "attack" | "armor", sel: HudSelection) => string }) {
     this.root = el("div", "obs-hud", parent);
     // For the one piece of the screen outside the HUD that has to make room: the fps strip in
     // the bottom corner (ui/metrics.ts), which would otherwise sit on the minimap panel.
@@ -434,6 +438,8 @@ export class ObserverHud {
     s.setProperty("--obs-sel-w", uiPx(OBS.sel.w));
     s.setProperty("--obs-sel-h", uiPx(OBS.sel.h));
     s.setProperty("--obs-sel-icon", uiPx(OBS.sel.icon));
+    s.setProperty("--obs-sel-stat", uiPx(OBS.sel.stat));
+    s.setProperty("--obs-sel-hero-stat", uiPx(OBS.sel.heroStat));
     s.setProperty("--obs-sel-font", uiPx(OBS.sel.font));
     s.setProperty("--obs-autocam-lift", uiPx(OBS.autoCam.lift));
     s.setProperty("--obs-time-top", uiPx(OBS.time));
@@ -500,7 +506,12 @@ export class ObserverHud {
     const row = el("div", "obs-sel-row", selPanel);
     const icon = new IconSlot(driver, "obs-sel-icon", (slot) => driver.observerFocus(slot.simId));
     row.appendChild(icon.el);
-    const lines = el("div", "obs-sel-lines", row);
+    // Damage and Armor are the console's own blocks (ui/statBlock.ts): the type's infocard art with
+    // the upgrade level in its corner, and on hover the slab the console raises for it.
+    const stats = el("div", "obs-sel-stats", row);
+    const gold = makeStatBlock(), attack = makeStatBlock(), armor = makeStatBlock();
+    stats.append(gold.row, attack.row, armor.row);
+    const lines = el("div", "obs-sel-lines", stats);
     // A building at WORK: what it is making, the build bar with the seconds left on it, and the
     // jobs lined up behind — the info panel's training readout, so a watcher who clicks an
     // altar sees WHICH hero is coming (a unit's icon alone on the production strip does not
@@ -528,7 +539,7 @@ export class ObserverHud {
     const statusIcons = el("div", "obs-sel-status-icons", status);
     this.sel = {
       panel: selPanel, name, sub, hp, hpFill, hpText, mp, mpFill, mpText, xp, xpFill, xpText,
-      icon, lines, belt, beltPool, job, jobIcon, jobFill, jobText, jobQueue, jobPool: new Map(),
+      icon, stats, gold, attack, armor, lines, belt, beltPool, job, jobIcon, jobFill, jobText, jobQueue, jobPool: new Map(),
       status, statusIcons, statusPool: [],
     };
     // A REPLAY gets the replay panel above the selection (issue #158, ui/replayPanel.ts), and
@@ -756,6 +767,38 @@ export class ObserverHud {
     rest.forEach((q, i) => slots[i].set(q.icon, q.name, null, null));
   }
 
+  /** The Damage and Armor blocks as the console draws them (hud.ts), or a gold mine's Gold over
+   *  its own Armor. A ground item has neither. */
+  private renderStats(sel: HudSelection): void {
+    const { stats, gold, attack, armor } = this.sel;
+    const d = this.driver;
+    stats.classList.toggle("hero", sel.isHero);
+    const put = (b: StatBlock, art: string, label: string, value: string, level: number, tip: string | null): void => {
+      const url = d.blpUrl(art);
+      const bg = url ? `url(${url})` : "";
+      if (b.icon.dataset.art !== bg) b.icon.style.backgroundImage = b.icon.dataset.art = bg;
+      const lv = level >= 0 ? String(level) : "";
+      if (b.level.textContent !== lv) b.level.textContent = lv;
+      if (b.label.textContent !== label) b.label.textContent = label;
+      if (b.value.dataset.html !== value) b.value.innerHTML = b.value.dataset.html = value;
+      setGameTipHtml(b.icon, tip);
+    };
+    gold.row.hidden = !sel.isMine;
+    attack.row.hidden = sel.isMine || sel.isItem || sel.damageMax <= 0;
+    armor.row.hidden = sel.isItem;
+    if (sel.isMine) put(gold, "UI\\Widgets\\Console\\Human\\infocard-gold.blp", d.uiString("COLON_GOLD", "Gold:"), String(sel.goldRemaining), -1, null);
+    // A negative level is "no research reaches this unit": the art without the corner box.
+    const attackLevel = sel.isMine ? -1 : sel.attackUpgrade, armorLevel = sel.isMine ? -1 : sel.armorUpgrade;
+    if (!attack.row.hidden) {
+      put(attack, infocard("attack", sel.attackType, attackLevel < 0), d.uiString("COLON_DAMAGE", "Damage:"),
+        `${sel.damageMin} - ${sel.damageMax}${bonusHtml(sel.damageBonus)}`, attackLevel, this.adopt.statTip("attack", sel));
+    }
+    if (!armor.row.hidden) {
+      put(armor, infocard("armor", sel.armorType, armorLevel < 0), d.uiString("COLON_ARMOR", "Armor:"),
+        armorValueHtml(sel, (k, f) => d.uiString(k, f)), armorLevel, sel.isMine ? null : this.adopt.statTip("armor", sel));
+    }
+  }
+
   private renderSelection(): void {
     const sel: HudSelection | null = this.driver.selection();
     const s = this.sel;
@@ -788,19 +831,13 @@ export class ObserverHud {
     // The lines the info panel would lead with, in its own words (InfoPanelStrings via
     // uiString), and nothing past them — this panel is the minimal version.
     const d = this.driver;
-    const gold = (k: string, f: string): string => `<span class="obs-sel-key">${escapeHtml(d.uiString(k, f))}</span>`;
     const working = sel.isBuilding && (sel.underConstruction || sel.queueLength > 0);
     s.job.hidden = !working;
-    s.lines.hidden = working;
+    s.stats.hidden = working;
     if (working) this.renderJob(sel);
+    else this.renderStats(sel);
     let lines = "";
-    if (working) {
-      // the job readout above stands in for the lines
-    } else if (sel.isMine) {
-      lines = `${gold("COLON_GOLD", "Gold:")} ${sel.goldRemaining}`;
-    } else {
-      const dmg = sel.damageMax > 0 ? `${gold("COLON_DAMAGE", "Damage:")} ${sel.damageMin} - ${sel.damageMax}${sel.damageBonus ? ` <span class="obs-bonus">+${sel.damageBonus}</span>` : ""}<br>` : "";
-      const armor = `${gold("COLON_ARMOR", "Armor:")} ${Math.round(sel.armor)}${sel.armorBonus ? ` <span class="obs-bonus">+${Math.round(sel.armorBonus)}</span>` : ""}`;
+    if (!working && sel.isHero) {
       // A hero's three attributes on one line, each behind the info panel's own attribute art
       // (`InfoPanelIconHeroIconSTR` & co. — war3skins' `HeroStrengthIcon` names a file 1.30.4
       // never shipped) with its name on hover, rather than three labelled lines.
@@ -809,10 +846,7 @@ export class ObserverHud {
         const tip = escapeHtml(d.uiString(name, fallback).replace(/:$/, ""));
         return `<span class="obs-attr" data-tip="${tip}">${url ? `<img src="${url}">` : ""}${value}${bonus ? `<span class="${bonus > 0 ? "obs-bonus" : "obs-malus"}">${bonus > 0 ? "+" : ""}${bonus}</span>` : ""}</span>`;
       };
-      const attrs = sel.isHero
-        ? `<br>${attr("InfoPanelIconHeroIconSTR", "COLON_STRENGTH", "Strength:", sel.strength, sel.strengthBonus)}${attr("InfoPanelIconHeroIconAGI", "COLON_AGILITY", "Agility:", sel.agility, sel.agilityBonus)}${attr("InfoPanelIconHeroIconINT", "COLON_INTELLECT", "Intelligence:", sel.intelligence, sel.intelligenceBonus)}`
-        : "";
-      lines = dmg + armor + attrs;
+      lines = `${attr("InfoPanelIconHeroIconSTR", "COLON_STRENGTH", "Strength:", sel.strength, sel.strengthBonus)}${attr("InfoPanelIconHeroIconAGI", "COLON_AGILITY", "Agility:", sel.agility, sel.agilityBonus)}${attr("InfoPanelIconHeroIconINT", "COLON_INTELLECT", "Intelligence:", sel.intelligence, sel.intelligenceBonus)}`;
     }
     if (s.lines.dataset.html !== lines) {
       s.lines.dataset.html = lines;
