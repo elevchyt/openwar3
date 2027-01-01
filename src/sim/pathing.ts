@@ -65,6 +65,14 @@ export enum PathingFlag {
  *  fires: the orcs the cinematic says have left are still standing on the map. */
 export type PathDomain = "ground" | "water" | "amphibious" | "air" | "ghost";
 
+/** Stamps to leave out of account when the ground is asked about on behalf of a player who does
+ *  not know what put them there: how many of each cell's stamps are hidden buildings', by cell
+ *  index, the unwalkable core and the unbuildable footprint apart. See SimWorld.unseenOnSite. */
+export interface UnseenStamps {
+  readonly block: Map<number, number>;
+  readonly build: Map<number, number>;
+}
+
 /** What a building type asks of the ground it is founded on (UnitDef, UnitBalance.slk). */
 export interface PlaceRule {
   preventPlace?: readonly string[];
@@ -354,12 +362,21 @@ export class PathingGrid {
   /** True if a building may be founded on this cell: not unbuildable *and* not
    *  unwalkable terrain (cliffs/water are both). Placement tests this over a
    *  building's full pathTex footprint; movable-unit reservations are ignored
-   *  (our own units scatter when the builder arrives), matching WC3. */
-  buildable(cx: number, cy: number): boolean {
+   *  (our own units scatter when the builder arrives), matching WC3.
+   *
+   *  `unseen` takes back the stamps of buildings the asker does not know are there, so the
+   *  answer is what THEY could know of the ground (`UnseenStamps`). */
+  buildable(cx: number, cy: number, unseen?: UnseenStamps | null): boolean {
     if (!this.inBounds(cx, cy)) return false;
     const i = cy * this.width + cx;
     if ((this.flags[i] & (PathingFlag.Unwalkable | PathingFlag.Unbuildable)) !== 0) return false;
-    return !(this.blockStamps && this.blockStamps[i] > 0) && !(this.buildStamps && this.buildStamps[i] > 0);
+    return !this.stamped(this.blockStamps, i, unseen?.block) && !this.stamped(this.buildStamps, i, unseen?.build);
+  }
+
+  /** Is the cell claimed by any stamp but the `unseen` ones? The stamps are COUNTED, so a cell a
+   *  hidden building shares with a tree or with a building in plain sight stays taken. */
+  private stamped(stamps: Uint16Array | null, i: number, unseen?: ReadonlyMap<number, number>): boolean {
+    return !!stamps && stamps[i] > (unseen?.get(i) ?? 0);
   }
 
   /**
@@ -373,22 +390,22 @@ export class PathingGrid {
    * Whatever is STAMPED solid on the cell — a tree, a building — refuses every type, and so does
    * the unplayable border.
    */
-  placeable(cx: number, cy: number, rule?: PlaceRule | null): boolean {
-    if (!rule?.preventPlace) return this.buildable(cx, cy);
+  placeable(cx: number, cy: number, rule?: PlaceRule | null, unseen?: UnseenStamps | null): boolean {
+    if (!rule?.preventPlace) return this.buildable(cx, cy, unseen);
     if (!this.playable(cx, cy)) return false;
-    if (this.blockStamps && this.blockStamps[cy * this.width + cx] > 0) return false;
-    for (const p of rule.preventPlace) if (this.groundIs(cx, cy, p) === true) return false;
-    if (rule.requirePlace) for (const p of rule.requirePlace.split(",")) if (this.groundIs(cx, cy, p) === false) return false;
+    if (this.stamped(this.blockStamps, cy * this.width + cx, unseen?.block)) return false;
+    for (const p of rule.preventPlace) if (this.groundIs(cx, cy, p, unseen) === true) return false;
+    if (rule.requirePlace) for (const p of rule.requirePlace.split(",")) if (this.groundIs(cx, cy, p, unseen) === false) return false;
     return true;
   }
 
   /** Does the cell have this property of UI\UnitEditorData.txt's [pathingListPrevent] /
    *  [pathingListRequire]? Null for one the grid cannot answer (`blighted`). */
-  private groundIs(cx: number, cy: number, property: string): boolean | null {
+  private groundIs(cx: number, cy: number, property: string, unseen?: UnseenStamps | null): boolean | null {
     const i = cy * this.width + cx;
     const f = this.flags[i];
     switch (property) {
-      case "unbuildable": return (f & (PathingFlag.Unwalkable | PathingFlag.Unbuildable)) !== 0 || (!!this.buildStamps && this.buildStamps[i] > 0);
+      case "unbuildable": return (f & (PathingFlag.Unwalkable | PathingFlag.Unbuildable)) !== 0 || this.stamped(this.buildStamps, i, unseen?.build);
       case "unwalkable": return (f & PathingFlag.Unwalkable) !== 0;
       case "unflyable": return (f & PathingFlag.Unflyable) !== 0;
       case "unfloat": return (f & PathingFlag.NoWater) !== 0;

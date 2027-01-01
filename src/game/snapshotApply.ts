@@ -48,6 +48,8 @@ export interface ApplyWorld {
   /** SimWorld.uprootedIds, kept in step with each unit's `uprooted` as it is written. Optional
    *  for the stub worlds tests pass. */
   readonly uprootedIds?: Set<number>;
+  /** `SimWorld.followRootStamp` — an Ancient's footprint goes where the tree went. */
+  followRootStamp?(u: SimUnit): void;
   timeOfDay: number;
   dawnDusk: boolean;
   eclipse?: boolean;
@@ -361,6 +363,7 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
     }
     if (u.uprooted) world.uprootedIds?.add(u.id);
     else world.uprootedIds?.delete(u.id);
+    if (u.ancient) world.followRootStamp?.(u);
   }
   const removed: number[] = [];
   for (const id of world.units.keys()) if (!sent.has(id)) removed.push(id);

@@ -1,9 +1,9 @@
-import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
+import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid, type PlaceRule, type UnseenStamps } from "./pathing";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type SearchHandle, type Blocked, type RingMeasure } from "./pathfind";
 import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
-import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
+import { addUnseenStamp, footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
 import { BlightGrid } from "./blight";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type AbilityWrite, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
@@ -5926,6 +5926,21 @@ export class SimWorld {
   visibleToTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
   /** …and whether it has EVER been in sight: grey rather than black. What a Blink asks. */
   exploredByTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
+  /**
+   * Does this PLAYER know the unit is there — in sight, or a building remembered in the fog?
+   * Injected by rts from the same answer that decides what the player is sent (`visibilityFor`).
+   *
+   * What it is for: a refusal is information. "Unable to build there." over ground the player
+   * has never looked at says that somebody's base stands on it, so an order is refused while the
+   * unit is still AWAY only for what its owner knows; the truth is asked when it gets there.
+   * Defaults to knowing everything, for headless sims with no eyes.
+   */
+  knownTo: (player: number, u: SimUnit) => boolean = () => true;
+  /** …and the same of bare ground: are this player's eyes on the spot right now? */
+  spotSeenBy: (player: number, x: number, y: number) => boolean = () => true;
+  /** An Ancient is about to pull itself up: whoever only REMEMBERS it goes on seeing it where it
+   *  stood (GhostMemory), instead of watching the memory walk. Injected by rts. */
+  onUprooting: (u: SimUnit) => void = () => {};
   /** Does anything (treeline, high ground) stand between these two points? Injected by
    *  rts from the VisionMap's height field; defaults to open ground for headless sims. */
   lineOfSight: (fromX: number, fromY: number, toX: number, toY: number, radius: number, flying: boolean) => boolean = () => true;
@@ -9990,9 +10005,19 @@ export class SimWorld {
    * thing to do. It is a rule of the RIGHT-CLICK: an order that silently sends your town hall
    * across the map into somebody's base is not what the click meant. So it is asked here, on
    * the smart order, and not in `entangleMine`, which the button still goes through.
+   *
+   * Asked of what the tree's OWNER knows, since a silent refusal would say that somebody is
+   * there (`knownTo`); `entangleMine` asks the truth as the roots go out.
    */
   private mineClaimable(mine: SimMine, forUnit: SimUnit): boolean {
-    return mine.entangledBy === 0 && !this.mineClaimedByOther(mine, forUnit.owner);
+    return !this.mineWrapKnown(mine, forUnit.owner) && !this.mineClaimedByOther(mine, forUnit.owner, forUnit.owner);
+  }
+
+  /** Is this mine wrapped (entangled, haunted, or about to be) as far as `player` knows? */
+  private mineWrapKnown(mine: SimMine, player: number): boolean {
+    if (!mine.entangledBy) return false;
+    const wrap = mine.entangledBy > 0 ? this.units.get(mine.entangledBy) : undefined;
+    return !wrap || wrap.owner === player || this.knownTo(player, wrap);
   }
 
   /**
@@ -10006,11 +10031,15 @@ export class SimWorld {
    * "Beside" is the wide band a hall is founded in: no nearer than `HALL_MINE_DISTANCE`, and
    * `MINE_CLAIM_SLACK` beyond it for a site the grid pushed out (AiPlayer.mineTaken's own band).
    * One's OWN hall claims nothing against oneself.
+   *
+   * `asKnownTo` leaves out every claim that player has not seen (`knownTo`). A worker INSIDE the
+   * mine is sent to nobody but its own side, and is known to whoever is looking at the mine.
    */
-  mineClaimedByOther(mine: SimMine, owner: number): boolean {
+  mineClaimedByOther(mine: SimMine, owner: number, asKnownTo = -1): boolean {
+    const known = (o: SimUnit): boolean => asKnownTo < 0 || this.knownTo(asKnownTo, o);
     if (mine.entangledBy > 0) {
       const wrap = this.units.get(mine.entangledBy);
-      if (wrap && wrap.hp > 0 && wrap.owner !== owner) return true;
+      if (wrap && wrap.hp > 0 && wrap.owner !== owner && known(wrap)) return true;
     } else if (mine.entangledBy < 0) {
       return true; // a wrap in flight (entangleMine) — somebody asked for it a frame ago
     }
@@ -10019,11 +10048,13 @@ export class SimWorld {
       if (o.hp <= 0 || o.owner === owner || o.owner < 0) continue;
       if (o.building) {
         if (!this.unitReg?.get(o.typeId)?.classification.includes("townhall")) continue;
-        if (Math.hypot(o.x - mine.x, o.y - mine.y) <= band) return true;
+        if (Math.hypot(o.x - mine.x, o.y - mine.y) <= band && known(o)) return true;
         continue;
       }
       if (!o.worker) continue;
-      if ((o.inMine && o.inMineId === mine.id) || (o.resKind === "gold" && o.resId === mine.id)) return true;
+      if (o.inMine && o.inMineId === mine.id) {
+        if (asKnownTo < 0 || this.spotSeenBy(asKnownTo, mine.x, mine.y)) return true;
+      } else if (o.resKind === "gold" && o.resId === mine.id && known(o)) return true;
     }
     return false;
   }
@@ -10036,7 +10067,7 @@ export class SimWorld {
     if (!u || !mine) return "Targgetmine"; // "Must target a gold mine."
     const wrap = mine.entangledBy > 0 ? this.units.get(mine.entangledBy) : undefined;
     if (wrap && wrap.owner === u.owner && this.unitReg?.get(wrap.typeId)?.abilities.includes("Aenc")) return "Alreadyentangled";
-    if (mine.entangledBy !== 0 || this.mineClaimedByOther(mine, u.owner)) return "Minenotentangleable"; // "Gold mine couldn't be entangled."
+    if (!this.mineClaimable(mine, u)) return "Minenotentangleable"; // "Gold mine couldn't be entangled."
     if (!u.uprooted && this.holdsEntangledMine(u)) return "Alreadyentangled";
     return null;
   }
@@ -10170,7 +10201,7 @@ export class SimWorld {
    *  line. */
   private tickEntangleAt(u: SimUnit): void {
     const mine = this.mines.get(u.entanglePending);
-    if (!mine || mine.entangledBy !== 0) {
+    if (!mine || this.mineWrapKnown(mine, u.owner)) {
       u.entanglePending = 0;
       u.entangleUproot = false;
       return;
@@ -10192,7 +10223,8 @@ export class SimWorld {
     u.entanglePending = 0;
     const ab = u.abilities.find((a) => a.code === "Aent" && a.level >= 1);
     const def = ab && this.abilityDefOf(ab);
-    if (def) this.entangleMine(u, def, mine);
+    // Somebody had it already, out of this player's sight until now: "Gold mine couldn't be entangled."
+    if (def && !this.entangleMine(u, def, mine)) this.refuseTo(u.owner, "Minenotentangleable");
   }
 
   /** The renderer has raised the Entangled Gold Mine and hands the sim its unit id. Links the
@@ -14162,6 +14194,58 @@ export class SimWorld {
     u.pathStamp = null;
   }
 
+  /**
+   * What stands on a building site that `player` does not know of: the stamps of every building
+   * hidden from them whose footprint reaches it, to be left out of account (`UnseenStamps`).
+   * Null when there is none, which is nearly always.
+   */
+  unseenOnSite(player: number, fp: Footprint, x: number, y: number): UnseenStamps | null {
+    if (!this.grid) return null;
+    let out: UnseenStamps | null = null;
+    for (const u of this.units.values()) {
+      const st = u.pathStamp;
+      if (!st || u.owner === player) continue;
+      // A cell of slack: the two footprints may be centred half a cell apart.
+      if (Math.abs(st.x - x) > ((st.fp.w + fp.w) / 2 + 1) * PATHING_CELL || Math.abs(st.y - y) > ((st.fp.h + fp.h) / 2 + 1) * PATHING_CELL) continue;
+      if (this.knownTo(player, u)) continue;
+      addUnseenStamp(this.grid, st.fp, st.x, st.y, (out ??= { block: new Map(), build: new Map() }));
+    }
+    return out;
+  }
+
+  /** May a building go here as far as `player` can know? `footprintBuildable`, less the
+   *  buildings hidden from them. With no player it is the plain truth. */
+  siteFits(fp: Footprint, x: number, y: number, player?: number, taken?: ReadonlySet<number>, rule?: PlaceRule | null): boolean {
+    if (!this.grid || footprintBuildable(this.grid, fp, x, y, taken, rule)) return true;
+    if (player === undefined) return false;
+    const unseen = this.unseenOnSite(player, fp, x, y);
+    return !!unseen && footprintBuildable(this.grid, fp, x, y, taken, rule, unseen);
+  }
+
+  /**
+   * Keep a CLIENT's copy of an Ancient on the grid where the host's stands. A client never roots
+   * or uproots anything (toggleRoot is the host's), so the stamp its copy was raised with stayed
+   * behind when the tree walked off, and the ground it had left stayed unbuildable on that screen.
+   */
+  followRootStamp(u: SimUnit): void {
+    if (!this.grid || !u.building || (!u.pathStamp && !u.rootedStamp)) return;
+    if (u.uprooted) {
+      if (!u.pathStamp) return;
+      u.rootedStamp = u.pathStamp.fp;
+      this.releasePathStamp(u);
+      return;
+    }
+    if (u.morphT > 0) return; // still walking the last stretch onto its site (rootSettle)
+    const fp = u.rootedStamp ?? u.pathStamp!.fp;
+    const [x, y] = this.grid.snapForBuildingRect(u.x, u.y, fp.w, fp.h);
+    // A cell's difference is where the map's own file put it, not a tree that has moved.
+    if (u.pathStamp && Math.hypot(u.pathStamp.x - x, u.pathStamp.y - y) <= 2 * PATHING_CELL) return;
+    this.releasePathStamp(u);
+    stampFootprint(this.grid, fp, x, y);
+    u.pathStamp = { fp, x, y };
+    u.rootedStamp = null;
+  }
+
   /** True if any live ground unit's hull overlaps a circle of `radius` at (x,y).
    *  The grid's reservations only cover *settled* units; a unit that's moving
    *  (or freshly trained and already walking to its rally) doesn't reserve cells,
@@ -16406,12 +16490,15 @@ export class SimWorld {
    * renderer decodes (same split as `setFootprintReader`); the money and the queue are the
    * sim's, so the dropping happens here. Returns how many orders went, so the caller can
    * say so out loud.
+   *
+   * It is asked on the OWNER's behalf: what has gone up on the site in the fog is not theirs to
+   * be told from across the map (`knownTo`). The worker finds it when it gets there.
    */
-  dropBlockedBuilds(id: number, blocked: (defId: string, x: number, y: number) => boolean): number {
+  dropBlockedBuilds(id: number, blocked: (defId: string, x: number, y: number, owner: number) => boolean): number {
     const u = this.units.get(id);
     if (!u) return 0;
     let dropped = 0;
-    if (u.buildPending && blocked(u.buildPending.defId, u.buildPending.x, u.buildPending.y)) {
+    if (u.buildPending && blocked(u.buildPending.defId, u.buildPending.x, u.buildPending.y, u.owner)) {
       this.refundPendingBuild(u);
       // It was walking to a site that no longer exists as a site. Stop, so the shift-queue
       // advances now instead of after a pointless walk to nowhere (the tick's queue pump
@@ -16421,7 +16508,7 @@ export class SimWorld {
     }
     for (let i = u.orderQueue.length - 1; i >= 0; i--) {
       const o = u.orderQueue[i];
-      if (o.kind !== "buildnew" || !blocked(o.defId, o.x, o.y)) continue;
+      if (o.kind !== "buildnew" || !blocked(o.defId, o.x, o.y, u.owner)) continue;
       if (o.paid) { // an unpaid queued build never took the money, so there is none to give back
         const s = this.stashOf(u.owner);
         s.gold += o.gold;
@@ -16455,7 +16542,7 @@ export class SimWorld {
     }
     // A Haunted Gold Mine is not placed on GROUND, it is placed on a MINE — so the site is
     // whatever mine the player aimed at, not the pixel they clicked.
-    const mine = this.hauntTarget(defId, x, y, u.owner);
+    const mine = this.hauntTarget(defId, x, y, u.owner, u.owner); // as far as its owner knows
     if (mine) {
       u.buildPending = { defId, x: mine.x, y: mine.y, gold, lumber, paid, mineId: mine.id };
       if (!paid) this.payPendingBuild(id);
@@ -16875,16 +16962,19 @@ export class SimWorld {
    * mine you wave it over and refuses everywhere else, because the building's job is to BE the
    * mine's entrance. A mine already carrying a building is refused ([Errors]
    * `Alreadyblightedmine` = "That gold mine is already haunted.").
+   *
+   * `asKnownTo` asks it as that player could answer it: a wrap or a claim they have not seen is
+   * no reason to refuse (`knownTo`), and the Acolyte finds out when it arrives.
    */
-  hauntTarget(defId: string, x: number, y: number, owner = -1): SimMine | null {
+  hauntTarget(defId: string, x: number, y: number, owner = -1, asKnownTo = -1): SimMine | null {
     if (!this.hauntsMines(defId)) return null;
     let best: SimMine | null = null;
     let bestD = Infinity;
     for (const m of this.mines.values()) {
-      if (m.entangledBy) continue;
+      if (asKnownTo >= 0 ? this.mineWrapKnown(m, asKnownTo) : m.entangledBy) continue;
       // …and never a mine another player has already claimed (mineClaimedByOther): their hall
       // stands beside it, or their workers are in it. `owner` -1 asks only "is it free rock".
-      if (owner >= 0 && this.mineClaimedByOther(m, owner)) continue;
+      if (owner >= 0 && this.mineClaimedByOther(m, owner, asKnownTo)) continue;
       const d = (m.x - x) ** 2 + (m.y - y) ** 2;
       const reach = m.radius + HAUNT_SNAP;
       if (d > reach * reach || d >= bestD) continue;
@@ -17253,7 +17343,12 @@ export class SimWorld {
     //    and waits at the ring for it to stand (tickRingHarvest).
     if (kind === "gold" && this.mines.get(nodeId)?.entangledBy) {
       const haunt = this.hauntedMine(nodeId, true);
-      if (!haunt || !this.allied(u, haunt)) return false;
+      if (!haunt || !this.allied(u, haunt)) {
+        // Wrapped where its owner has not looked: a worker that stood still on the order would be
+        // telling them so. It walks over and finds out.
+        const mine = this.mines.get(nodeId)!;
+        return !this.mineWrapKnown(mine, u.owner) && this.issueMove(id, mine.x, mine.y);
+      }
     }
     // …and the mirror, for both races whose gold stays in the ground. A wisp has no pick:
     // night elf gold starts with Entangle (`Aent`), so a wisp sent at a bare mine is not a
@@ -19217,6 +19312,7 @@ export class SimWorld {
       // roots as it plants (tickEntangleAt), so it is left to do that.
       if (!u.entanglePending) this.autoEntangle(u);
     } else {
+      this.onUprooting(u); // …while it is still the building they remember
       u.uprooted = true;
       this.uprootedIds.add(u.id);
       // A walking Ancient is not armoured like a building: `Aroo` DataD is "Uprooted Defense

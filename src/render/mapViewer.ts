@@ -9369,7 +9369,8 @@ export class MapViewerScene {
       // enough for the previous building in the same queue to rise straight through it, which
       // is exactly the "two buildings inside each other" the queue used to allow. Runs every
       // tick rather than only on arrival so a doomed order clears (and its ghost with it) the
-      // moment the ground goes, whoever took it — this worker, an ally, or an enemy.
+      // moment the ground goes, whoever took it — this worker, an ally, or an enemy — as far as
+      // its OWNER can know: a base in the fog is not given away to a click (siteBlocked).
       if (w.buildPending || w.orderQueue.length) {
         const dropped = world.dropBlockedBuilds(w.id, this.siteBlocked);
         // "Unable to build there." — the same refusal the click itself would have got, said
@@ -9421,6 +9422,14 @@ export class MapViewerScene {
             world.issueMove(w.id, pb.x, pb.y);
           }
         }
+        continue;
+      }
+      // Standing at the site, the worker finds whatever its owner could not have known of.
+      const claimedMine = pb.mineId !== undefined ? world.mines.get(pb.mineId) : undefined;
+      if (this.siteBlocked(pb.defId, pb.x, pb.y) || (claimedMine && world.mineClaimedByOther(claimedMine, w.owner))) {
+        this.buildWait.delete(w.id);
+        world.cancelPendingBuild(w.id);
+        world.refuseTo(w.owner, "Cantplace");
         continue;
       }
       // The worker is standing on the site, so this is the moment an UNPAID build is asked for
@@ -14600,11 +14609,14 @@ export class MapViewerScene {
     // A building that stands ON a gold mine is valid exactly where a free mine is, and
     // nowhere else — the mine's own cells are stamped unbuildable, so the ordinary footprint
     // test would refuse the one site it belongs on. See SimWorld.hauntTarget.
-    if (this.rts?.simWorld.hauntsMines(p.def.id)) return !!this.rts.simWorld.hauntTarget(p.def.id, x, y, this.localPlayer);
+    if (this.rts?.simWorld.hauntsMines(p.def.id)) return !!this.rts.simWorld.hauntTarget(p.def.id, x, y, this.localPlayer, this.localPlayer);
     // A hall is also held off the mine's mouth — a rule about the SITE, not about any square
     // of it (SimWorld.tooCloseToMine, [Errors] `Tooclosetomine`).
     if (this.rts?.simWorld.tooCloseToMine(p.def.id, x, y)) return false;
-    return footprintBuildable(this.grid, p.fp, x, y, reserved, p.def) && this.groundSuitsBuilding(p.def, x, y) && this.nearItsWater(p.def, x, y)
+    // A LAN host's world holds every hidden base on the map, so the ground is asked as this
+    // player knows it: a red square in the fog would be a scout (SimWorld.siteFits).
+    const fits = this.rts ? this.rts.simWorld.siteFits(p.fp, x, y, this.localPlayer, reserved, p.def) : footprintBuildable(this.grid, p.fp, x, y, reserved, p.def);
+    return fits && this.groundSuitsBuilding(p.def, x, y) && this.nearItsWater(p.def, x, y)
       && !this.strangersOnSite(x, y).length;
   }
 
@@ -14628,7 +14640,7 @@ export class MapViewerScene {
    *  stands on a gold mine, which snaps onto the mine itself (WC3's Haunted Gold Mine ghost
    *  jumps from mine to mine rather than sliding over the ground). */
   private snapPlacement(def: UnitDef, x: number, y: number, fp: Footprint | null): [number, number] {
-    const mine = this.rts?.simWorld.hauntTarget(def.id, x, y);
+    const mine = this.rts?.simWorld.hauntTarget(def.id, x, y, -1, this.localPlayer);
     if (mine) return [mine.x, mine.y];
     return fp && this.grid ? this.grid.snapForBuildingRect(x, y, fp.w, fp.h) : [x, y];
   }
@@ -14686,22 +14698,27 @@ export class MapViewerScene {
    *  the placement ghost's green/red squares draw, asked of a build order that was authorised
    *  earlier and may since have been overtaken by whatever went up on the spot. Bound once as
    *  a field: `tickPendingBuild` hands it to the sim for every worker on every frame, and has
-   *  no business minting a closure each time. */
-  private readonly siteBlocked = (defId: string, x: number, y: number): boolean => {
+   *  no business minting a closure each time.
+   *
+   *  With an `owner` it answers only what that player can know of the ground. An order dropped,
+   *  or a silhouette gone red, over a base they never scouted would have told them it is there;
+   *  without one it is the truth, which is asked once the worker has arrived. */
+  private readonly siteBlocked = (defId: string, x: number, y: number, owner?: number): boolean => {
     const def = this.registry.get(defId);
     if (!def) return false;
     // Blight is not a fixed property of the ground: a shift-queued Ziggurat can be authorised
     // on rot that a Human expansion scrubs away before the Acolyte walks over, so the
     // requirement is re-asked here with everything else rather than only at the click.
-    if (!this.groundSuitsBuilding(def, x, y)) return true;
+    // Rot scrubbed away out of the owner's sight is theirs to find out on the spot, too.
+    if (!this.groundSuitsBuilding(def, x, y) && (owner === undefined || !this.rts || this.rts.simWorld.spotSeenBy(owner, x, y))) return true;
     // The distance rule is re-asked with it — a mine is fixed ground, but a queued site is
     // judged by the same three questions the click was, or the two would disagree.
     if (this.rts?.simWorld.tooCloseToMine(defId, x, y)) return true;
     // A mine-standing building's site is the mine, whose own cells are unbuildable; it is
     // blocked only if the mine has gone or somebody else got there first.
-    if (this.rts?.simWorld.hauntsMines(defId)) return !this.rts.simWorld.hauntTarget(defId, x, y);
+    if (this.rts?.simWorld.hauntsMines(defId)) return !this.rts.simWorld.hauntTarget(defId, x, y, -1, owner);
     const fp = def.pathTex ? this.footprintFor(def.pathTex) : null;
-    return !!fp && !!this.grid && (!footprintBuildable(this.grid, fp, x, y, undefined, def) || !this.nearItsWater(def, x, y));
+    return !!fp && !!this.rts && (!this.rts.simWorld.siteFits(fp, x, y, owner, undefined, def) || !this.nearItsWater(def, x, y));
   };
 
   /** Update the build-placement ghost under the cursor: the finished-building
@@ -15076,6 +15093,7 @@ export class MapViewerScene {
     // snapForBuildingRect keeps it even, so build squares tile the footprint exactly.
     const [bx, by] = this.grid.worldToCell(x - (fp.w * PATHING_CELL) / 2, y - (fp.h * PATHING_CELL) / 2);
     const n = BUILD_CELL_CELLS;
+    const unseen = this.rts?.simWorld.unseenOnSite(this.localPlayer, fp, x, y); // …less what this player has not scouted
     const strangers = this.strangersOnSite(x, y); // …and the squares another player's units stand on
     const cells: number[] = [];
     for (let sy = 0; sy < fp.h; sy += n) {
@@ -15086,7 +15104,7 @@ export class MapViewerScene {
           for (let cx = sx; cx < Math.min(sx + n, fp.w); cx++) {
             if (!fp.buildBlocked[cy * fp.w + cx]) continue; // the full reserved footprint
             reserved = true;
-            if (!this.grid.placeable(bx + cx, by + cy, p.def)) blocked = true;
+            if (!this.grid.placeable(bx + cx, by + cy, p.def, unseen)) blocked = true;
             // …and the ground the player's own un-started builds have spoken for reads as
             // blocked too, since the click over it is refused (see placementValid).
             if (this.placeReserved.has((by + cy) * this.grid.width + (bx + cx))) blocked = true;
@@ -20062,7 +20080,7 @@ export class MapViewerScene {
       if (desired.has(key)) return; // one ghost per footprint, however many workers want it
       const def = this.registry.get(defId);
       const fp = def?.pathTex ? this.footprintFor(def.pathTex) : null;
-      let blocked = this.siteBlocked(defId, x, y); // something has since gone up on it
+      let blocked = this.siteBlocked(defId, x, y, this.localPlayer); // something has since gone up on it
       if (fp && this.grid) {
         const cells = new Set<number>();
         footprintCellsAt(this.grid, fp, x, y, cells);

@@ -1,4 +1,4 @@
-import { PATHING_CELL, type PathingGrid, type PlaceRule } from "./pathing";
+import { PATHING_CELL, type PathingGrid, type PlaceRule, type UnseenStamps } from "./pathing";
 
 // Stamp pathing footprints onto the grid (plan Phase 5). war3map.wpm encodes only
 // TERRAIN pathing (cliffs/water) — destructibles (trees) AND buildings block via
@@ -166,7 +166,9 @@ function applyFootprint(grid: PathingGrid, fp: Footprint, worldX: number, worldY
  *  the grid (no structure exists), so they have to be carried alongside it.
  *
  *  `rule` is the building's own type: what ground it may not stand on is its row's to say
- *  (PathingGrid.placeable). Without one it is an ordinary building. */
+ *  (PathingGrid.placeable). Without one it is an ordinary building.
+ *
+ *  `unseen` is what stands there that the asker does not know of (SimWorld.unseenOnSite). */
 export function footprintBuildable(
   grid: PathingGrid,
   fp: Footprint,
@@ -174,16 +176,32 @@ export function footprintBuildable(
   worldY: number,
   taken?: ReadonlySet<number>,
   rule?: PlaceRule | null,
+  unseen?: UnseenStamps | null,
 ): boolean {
   const [bx, by] = grid.worldToCell(worldX - (fp.w * PATHING_CELL) / 2, worldY - (fp.h * PATHING_CELL) / 2);
   for (let y = 0; y < fp.h; y++) {
     for (let x = 0; x < fp.w; x++) {
       if (!fp.buildBlocked[y * fp.w + x]) continue;
-      if (!grid.placeable(bx + x, by + y, rule)) return false;
+      if (!grid.placeable(bx + x, by + y, rule, unseen)) return false;
       if (taken?.has((by + y) * grid.width + (bx + x))) return false;
     }
   }
   return true;
+}
+
+/** Add one stamped footprint to a set of stamps to be left out of account, cell for cell as
+ *  `applyFootprint` laid it. */
+export function addUnseenStamp(grid: PathingGrid, fp: Footprint, worldX: number, worldY: number, out: UnseenStamps): void {
+  const [bx, by] = grid.worldToCell(worldX - (fp.w * PATHING_CELL) / 2, worldY - (fp.h * PATHING_CELL) / 2);
+  for (let y = 0; y < fp.h; y++) {
+    for (let x = 0; x < fp.w; x++) {
+      if (!grid.inBounds(bx + x, by + y)) continue;
+      const i = y * fp.w + x;
+      const cell = (by + y) * grid.width + (bx + x);
+      if (fp.blocked[i]) out.block.set(cell, (out.block.get(cell) ?? 0) + 1);
+      if (fp.buildBlocked[i]) out.build.set(cell, (out.build.get(cell) ?? 0) + 1);
+    }
+  }
 }
 
 /** The cells a footprint centred on (worldX, worldY) would reserve — its blue (unbuildable)

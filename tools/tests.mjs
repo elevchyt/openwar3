@@ -249,6 +249,7 @@ export const SUITES = {
     "sim-fountain-test.cjs",
     "sim-order-funnel-test.cjs",
     "sim-build-order-test.cjs",
+    "sim-fog-build-test.cjs",
     "sim-build-share-test.cjs",
     "sim-gather-queue-test.cjs",
     "sim-patrol-queue-test.cjs",

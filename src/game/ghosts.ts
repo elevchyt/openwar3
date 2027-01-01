@@ -64,11 +64,17 @@ export class GhostMemory {
     }
   }
 
-  /** Drop every ghost this viewer now has eyes on. Cheap enough to call each fog rebuild. */
-  forgetSeen(player: number, viewer: SnapshotViewer): void {
+  /** Drop every ghost this viewer now has eyes on. Cheap enough to call each fog rebuild.
+   *
+   *  An ANCIENT leaves an image too, where it stood when it pulled itself up in the dark
+   *  (SimWorld.onUprooting), and it is still alive: seen anywhere else, its old image goes. */
+  forgetSeen(player: number, viewer: SnapshotViewer, unitOf?: (id: number) => SimUnit | undefined): void {
     const mine = this.byPlayer.get(player);
     if (!mine) return;
-    for (const [id, g] of mine) if (!viewer.fogBlocksAt(g)) mine.delete(id);
+    for (const [id, g] of mine) {
+      const u = unitOf?.(id);
+      if (!viewer.fogBlocksAt(g) || (u && visibilityFor(viewer, u) !== "omit")) mine.delete(id);
+    }
   }
 
   /** The images this recipient still believes in. Empty array for a player with none, so a

@@ -1054,9 +1054,9 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
  *
  * `ghosts` are the buildings this recipient still believes are standing — structures that have
  * left the world while nobody of theirs was looking (`GhostMemory`, item 6b). They are appended
- * rather than merged: by construction they are not in `world.units` any more, so there is
- * nothing to merge them with, and a ghost whose id somehow IS live would be a bug in the
- * memory rather than something to paper over here.
+ * rather than merged: a destroyed building is not in `world.units` any more, so there is
+ * nothing to merge it with. An ANCIENT's image is the exception (it walked off in the dark and
+ * is alive), and it is left out as soon as the tree itself is sent.
  */
 /** `UnitSnapshot.heldAbilities` for one unit: a spread-able `{}` when no carried item was edited,
  *  so an untouched unit's payload has no such key at all. */
@@ -1104,7 +1104,12 @@ export function snapshotFor(
    *  shown every side's summon clocks (`RtsController.readsSideOf`). */
   watcher = false,
 ): WorldSnapshot {
-  const units: UnitSnapshot[] = [...ghosts];
+  // An Ancient's image (GhostMemory.forgetSeen) gives way to the tree itself the moment it is
+  // sent: one id, one record.
+  const units: UnitSnapshot[] = ghosts.filter((g) => {
+    const u = world.units.get(g.id);
+    return !u || visibilityFor(viewer, u) === "omit";
+  });
   for (const u of world.units.values()) {
     const vis = visibilityFor(viewer, u, (id) => world.units.get(id));
     if (vis === "omit") continue;

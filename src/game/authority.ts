@@ -1296,8 +1296,9 @@ export class Authority {
         if (this.sim.tooCloseToMine(cmd.defId, cmd.x, cmd.y)) return false;
         // …and a Haunted Gold Mine only on a mine nobody ELSE has claimed (an ally's hall beside
         // it, or anybody's workers in it — SimWorld.mineClaimedByOther). Refused before the gold
-        // leaves, so the click costs nothing.
-        if (this.sim.hauntsMines(cmd.defId) && !this.sim.hauntTarget(cmd.defId, cmd.x, cmd.y, payer)) return false;
+        // leaves, so the click costs nothing — but only for a claim the payer KNOWS of. One in
+        // the fog is found by the Acolyte at the mine (SimWorld.knownTo).
+        if (this.sim.hauntsMines(cmd.defId) && !this.sim.hauntTarget(cmd.defId, cmd.x, cmd.y, payer, payer)) return false;
         // Every placement is paid for at the click — the SHIFT-queued ones included. WC3 never
         // lets you put a structure down you cannot afford, and a queue is no exception: each
         // silhouette a shift-click lays down takes its price out of the stash the moment it

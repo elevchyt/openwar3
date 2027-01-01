@@ -1190,6 +1190,11 @@ export class RtsController {
     // not share vision (VisionSet.visibleToSide, NightElf05's sleeping Druids of the Claw).
     this.sim.visibleToTeam = (team, x, y, owner) => this.viewpoints.visibleToSide(team, owner, x, y);
     this.sim.exploredByTeam = (team, x, y, owner) => this.viewpoints.exploredBySide(team, owner, x, y);
+    // What a player may be TOLD about ground they are not looking at. A frozen client's world
+    // holds nothing its player was not sent, so there everything in it is known.
+    this.sim.knownTo = (player, u) => this.frozenClient || this.viewpoints.knows(player, u);
+    this.sim.spotSeenBy = (player, x, y) => this.frozenClient || this.viewpoints.looksAt(player, x, y);
+    this.sim.onUprooting = (u) => this.ghosts.noteDestroyed(u, this.viewpoints.viewerSeats());
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on
     // the far side of a forest they cannot see through.
@@ -2735,7 +2740,7 @@ export class RtsController {
    *  watcher makes while the world is stopped (a paused replay's Fog of War box). */
   rebuildVision(): void {
     const rebuilt = this.viewpoints.rebuildAll();
-    for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp);
+    for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp, (id) => this.sim.units.get(id));
     if (rebuilt.includes(this.local)) this.pruneFogged();
     // …and every entry's own `hidden`, which the bars and the picker read — refreshed by the
     // entry sync, which a stopped world does not run (the held start's `settleHeld` does the same).
@@ -6335,7 +6340,7 @@ export class RtsController {
     if (this.entries.length !== this.settledEntries) {
       this.settledEntries = this.entries.length;
       const rebuilt = this.viewpoints.rebuildAll();
-      for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp);
+      for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp, (id) => this.sim.units.get(id));
       if (rebuilt.includes(this.local)) this.pruneFogged();
     }
     this.syncEntries(0, 1);
@@ -6518,7 +6523,7 @@ export class RtsController {
     const rebuilt = this.viewpoints.tick(dt);
     // A ghost is forgotten by SIGHT, not by a clock (measured against the real client),
     // and the moment a viewpoint's sight changes is exactly when it rebuilt.
-    for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp);
+    for (const vp of rebuilt) this.ghosts.forgetSeen(vp.player, vp, (id) => this.sim.units.get(id));
     if (rebuilt.includes(this.local)) {
       this.pruneFogged(); // whatever the new fog swallowed leaves the selection (issue #62)
     }

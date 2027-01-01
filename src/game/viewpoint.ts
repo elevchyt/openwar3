@@ -3,6 +3,7 @@ import type { AllianceTable } from "../sim/alliances";
 import type { SimUnit } from "../sim/world";
 import type { HeightSampler } from "./heightmap";
 import type { FogArea, FogModifier } from "./fog";
+import { visibilityFor } from "./snapshot";
 
 /**
  * One player's eyes: a fog-of-war grid, and every question that can only be answered
@@ -229,7 +230,9 @@ export class Viewpoint {
     // map's own ground, not somebody's army: once the black mask is off it, it is there in the
     // fog, exactly as the trees are. Drawn, not clickable: see fogBlocksClick.
     if (u.targetKey) return !this.hasExplored(u);
-    if (u.building != null) {
+    // An Ancient on its feet is a building to the sim and a walking unit to the fog: a memory of
+    // one would have followed it about the map (its image stays behind: SimWorld.onUprooting).
+    if (u.building != null && !u.uprooted) {
       // A PLAYER's structure has to be SEEN before it is drawn — a town hall in start-explored
       // grey is somebody's base you have not scouted, and handing it over was the bug
       // `VisionMap`'s `seen` layer exists to prevent.
@@ -453,9 +456,10 @@ export class Viewpoint {
   private noteSeenBuildings(): void {
     const seen = this.seenBuildings;
     const units = this.world.units;
-    for (const id of seen) if (!units.has(id)) seen.delete(id);
+    // …and an Ancient that has walked off is not where it was seen, wherever it plants next.
+    for (const id of seen) if (!units.has(id) || units.get(id)!.uprooted) seen.delete(id);
     for (const u of units.values()) {
-      if (u.building == null || u.targetKey || seen.has(u.id)) continue;
+      if (u.building == null || u.uprooted || u.targetKey || seen.has(u.id)) continue;
       if (this.vision.bestStateAt(u.x, u.y, u.radius) === FogState.Visible) seen.add(u.id);
     }
   }
@@ -627,6 +631,21 @@ export class VisionSet {
     this.byPlayer.set(player, vp);
     if (this.observers.has(player)) this.applyObserver(vp, true);
     return vp;
+  }
+
+  /** Does `player` know this unit is there: in sight, or a building they remember? What they are
+   *  SENT (`visibilityFor`), asked by the sim before it refuses them anything (SimWorld.knownTo).
+   *  A player with no eyes of their own in this match is taken to know everything, and is not
+   *  given a grid for having been asked. */
+  knows(player: number, u: SimUnit): boolean {
+    const vp = this.byPlayer.get(player);
+    return !vp || visibilityFor(vp, u, (id) => this.world.units.get(id)) !== "omit";
+  }
+
+  /** …and is anybody looking at this spot for them (SimWorld.spotSeenBy)? Same rule for a player
+   *  with no eyes. */
+  looksAt(player: number, x: number, y: number): boolean {
+    return !this.byPlayer.get(player)?.fogBlocksAt({ x, y });
   }
 
   /** Take `player`'s viewpoint out of the set; the answer puts it back (RtsController.asPlayer). */

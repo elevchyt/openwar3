@@ -657,6 +657,35 @@ the grants, a full grantor's research, and which of its own units an ally is dri
 grantor's bank arrives through the `allies` lane, written into the ledger the client's authority
 prices against.
 
+### What a refusal gives away
+
+The rules hold the whole map, and a player is sent only what they can see (`visibilityFor`). An
+answer that comes back is information too: a build order over a base in the fog used to be dropped
+within half a second, with "Unable to build there." and the Peasant still across the map, which
+made placing a Farm about in the dark a free scout. In single player as well, since the rules are
+on a thread of their own and the page is their client.
+
+So while a unit is AWAY it is refused only what its **owner knows**, and the truth is asked when it
+gets there. `SimWorld.knownTo(player, unit)` is that question (the same answer that decides what
+they are sent; `spotSeenBy` is the same of bare ground), and these ask it:
+
+| What | From afar | On arrival |
+|---|---|---|
+| a build order and every one queued behind it | `siteBlocked(…, owner)` → `SimWorld.siteFits` leaves out the stamps of buildings the owner has not seen (`unseenOnSite`) | `tickPendingBuild` asks the plain truth: "Unable to build there.", refunded |
+| a Haunted Gold Mine, and Entangle | `hauntTarget(…, asKnownTo)`, `mineClaimable` | the mine's real claims; "Gold mine couldn't be entangled." |
+| a worker sent at a mine wrapped in the dark | it walks there | it stands there |
+| the ghost's green and red squares on a LAN host's own screen | the same `unseenOnSite` | |
+
+A building counts as known while it is in sight or REMEMBERED, so an order is dropped the moment
+the worker comes within sight of what is in its way. A computer player is held to the same rule.
+
+An Ancient is a building to the sim and a walking unit to the fog (`Viewpoint.fogHides`). One that
+was remembered used to drag its image round the map after it got up. Now the image stays where the
+tree stood (`SimWorld.onUprooting` → `GhostMemory`) until that ground, or the tree, is seen again.
+
+`tools/tests/sim-fog-build-test.cjs` holds all of it. A new refusal the sim can make about ground or
+a body at a distance belongs in this table.
+
 ### The map's screen
 
 A client runs a map's `config()` and `main()` and then never pumps the script again (Phase G), so

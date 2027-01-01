@@ -320,6 +320,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   footprint that is even slightly wrong is a desync and a cheat at once; `tools/tests/sim-vision-cache-test.cjs`
   compares cached and uncast grids cell for cell, including across a felling, and `SightStamps.enabled`
   turns it off so the claim can be measured in a real match rather than only in a benchmark.
+- **A refusal is information:** read [`docs/multiplayer.md`](docs/multiplayer.md) "What a refusal
+  gives away" before refusing an order over ground or a body at a distance. While the unit is away
+  it is refused only what its OWNER knows (`SimWorld.knownTo`, `siteFits(…, player)`); the truth is
+  asked when it arrives. "Unable to build there." from across the map over a base in the fog was a
+  free scout.
 - **Terrain culling:** read [`docs/terrain-culling.md`](docs/terrain-culling.md) before touching
   [`src/render/terrainCull.ts`](src/render/terrainCull.ts) or the `ow3Runs`/`ow3DrawCells` hunks in
   the viewer patch. mdx-m3-viewer drew EVERY terrain cell every frame whatever the camera was

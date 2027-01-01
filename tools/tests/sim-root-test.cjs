@@ -81,7 +81,12 @@ const settled = (u) => { u.morphT = 0; world.tickRootSettle(u); world.recomputeS
   check("planted, an Ancient cannot move", u.speed, 0);
   check("…and fires DataA \"Rooted Weapons\" = slot 1", liveSlots(u), [0]);
 
+  // Told BEFORE the flip: what remembers the tree in the fog takes its picture as a building
+  // (GhostMemory, tools/tests/sim-fog-build-test.cjs).
+  let told = null;
+  world.onUprooting = (t) => { told = [t.id, t.uprooted]; };
   check("it uproots", world.toggleRoot(u), true);
+  check("…and says so while it is still planted", told, [u.id, false]);
   world.recomputeStats(u);
   check("…and is locked for the transition", u.morphT > 0 && u.speed === 0, true);
   check("…so a second press does nothing", world.toggleRoot(u), false);
