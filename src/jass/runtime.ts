@@ -12,7 +12,7 @@ import type { FunctionDecl } from "./ast";
 import { type JassValue, JNULL, jHandle, coerceTo, defaultForType, truthy } from "./values";
 import { isNeutralSlot, PlayerSlot, widePlayerTable } from "../data/enums";
 import type { StoredUnitState } from "../sim/world";
-import { SeatScreens } from "./seatScreens";
+import { SeatScreens, type PictureKind } from "./seatScreens";
 
 /** A trigger object (CreateTrigger) — its conditions + actions (function names)
  *  and enabled flag. The engine fires it when a registered event occurs (7.4). */
@@ -2620,6 +2620,14 @@ export class Runtime {
    */
   localViewHooks: ReadonlySet<string> = new Set();
 
+  /**
+   * Hook names that DRAW IN THE WORLD: an effect, a bolt, a unit's tint. In another player's pass of
+   * a `GetLocalPlayer` block they are that player's and not ours (they used to be drawn here, so the
+   * host saw every effect a map meant for one of the others), and a host tells each player theirs
+   * (`SeatScreens.drawn`). Named by the owner, as the two above are.
+   */
+  pictureHooks: ReadonlyMap<string, PictureKind> = new Map();
+
   private engineHooks: EngineHooks | null = null;
   private muzzled: EngineHooks | null = null;
   /** The table of a host with players elsewhere: a local-view call is made here and told to them. */
@@ -2630,7 +2638,7 @@ export class Runtime {
    *  writes `hooks?.x?.(…) ?? fallback`, and an entry that answers `undefined` takes the same
    *  path as one the host never implemented. */
   get hooks(): EngineHooks | null {
-    if (!this.presentationOnly) return this.screens.onView ? (this.relayed ??= this.buildRelayed()) : this.engineHooks;
+    if (!this.presentationOnly) return this.screens.onView || this.screens.making ? (this.relayed ??= this.buildRelayed()) : this.engineHooks;
     if (!this.muzzled) this.muzzled = this.buildMuzzled();
     return this.muzzled;
   }
@@ -2649,6 +2657,10 @@ export class Runtime {
         return run(...args);
       };
     }
+    for (const [k, kind] of this.pictureHooks) {
+      const run = out[k] as ((...args: unknown[]) => unknown) | undefined;
+      if (run) out[k] = (...args: unknown[]) => this.screens.drawn(this, k, kind, args, run(...args));
+    }
     return out as EngineHooks;
   }
 
@@ -2665,7 +2677,10 @@ export class Runtime {
         continue;
       }
       if (!this.worldWritingHooks.has(k)) {
-        out[k] = v;
+        const kind = this.pictureHooks.get(k);
+        out[k] = !kind ? v
+          : kind === "world" ? (...args: unknown[]) => this.screens.drawn(this, k, kind, args, (v as (...a: unknown[]) => unknown)(...args))
+          : (...args: unknown[]) => this.screens.drawn(this, k, kind, args);
         continue;
       }
       // Refused, and SAID so once. A map with world mutation inside a GetLocalPlayer gate is
@@ -2860,6 +2875,7 @@ export class Runtime {
     tt.dead = true;
     const i = this.textTags.indexOf(tt);
     if (i >= 0) this.textTags.splice(i, 1);
+    this.screens.forget(tt.handleId);
     this.handles.free(tt.handleId);
   }
 

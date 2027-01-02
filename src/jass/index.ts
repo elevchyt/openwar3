@@ -13,6 +13,7 @@ import type { DataSource } from "../vfs/types";
 import type { MpqDataSource } from "../vfs/mpq";
 import { buildInterpreter } from "./headless";
 import type { Interpreter } from "./interpreter";
+import type { PictureKind } from "./seatScreens";
 import type { EngineHooks, LobbySlot, MapSetup } from "./runtime";
 import { COMPAT_PRELUDE } from "../compat/prelude";
 import { repairMapScript } from "../compat/scriptRepairs";
@@ -111,6 +112,8 @@ export function loadMapScript(
      *  sharper reason: that pass is being evaluated as somebody who is not sitting here. Same
      *  computed-key-set discipline as `worldWritingHooks`. */
     localViewHooks?: Iterable<string>;
+    /** …and which draw in the world, one way or another (Runtime.pictureHooks). */
+    pictureHooks?: ReadonlyMap<string, PictureKind>;
     runMain?: boolean;
     /** `watchers`: the player numbers only OBSERVING the match (Runtime.watchers). */
     lobby?: { slots: ReadonlyArray<LobbySlot>; localPlayer: number; watchers?: ReadonlyArray<number> };
@@ -168,7 +171,7 @@ export function loadMapScript(
   const sources = [common, COMPAT_PRELUDE, blizzard, legacyBj, mapJ].filter((s): s is string => s !== null);
   const interp = buildInterpreter(sources, {
     gameType: opts.melee ? 1 : 4, hooks: opts.hooks,
-    worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, wts,
+    worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, pictureHooks: opts.pictureHooks, wts,
     neutralColor: opts.neutralColor,
     blzIndexBase: opts.blzIndexBase,
     holdTextUntilMain: true, // Runtime.beforeMain — cleared below, as main() starts

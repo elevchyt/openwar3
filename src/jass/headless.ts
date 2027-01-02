@@ -9,6 +9,7 @@ import { Interpreter } from "./interpreter";
 import { parseJass } from "./parser";
 import { registerNatives } from "./natives/index";
 import { Runtime, type EngineHooks } from "./runtime";
+import type { PictureKind } from "./seatScreens";
 import { parseWts } from "./wts";
 
 export interface HeadlessOptions {
@@ -23,6 +24,8 @@ export interface HeadlessOptions {
    *  because an extra pass is by definition not for the person sitting here (see
    *  `Runtime.localViewHooks`). Empty by default: a headless run has no screen either. */
   localViewHooks?: Iterable<string>;
+  /** …and which draw in the world (`Runtime.pictureHooks`). */
+  pictureHooks?: ReadonlyMap<string, PictureKind>;
   seed?: number;
   /** Raw war3map.wts text — the map's trigger-string table (resolves TRIGSTR_nnn). */
   wts?: string;
@@ -47,6 +50,7 @@ export function buildInterpreter(sources: string[], opts: HeadlessOptions = {}):
   if (opts.blzIndexBase !== undefined) rt.blzIndexBase = opts.blzIndexBase;
   if (opts.worldWritingHooks) rt.worldWritingHooks = new Set(opts.worldWritingHooks);
   if (opts.localViewHooks) rt.localViewHooks = new Set(opts.localViewHooks);
+  if (opts.pictureHooks) rt.pictureHooks = opts.pictureHooks;
   if (opts.wts) for (const [id, text] of parseWts(opts.wts)) rt.trigStrings.set(id, text);
   if (opts.holdTextUntilMain) rt.beforeMain = true;
   registerNatives(rt);

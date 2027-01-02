@@ -41,7 +41,7 @@ import type { ReplayKeyframes } from "../game/replayKeyframes";
 import { saveFileName, saveSink } from "../game/save/saveSink";
 import { mapDataSink } from "../game/mapDataSink";
 import { keepGameCache } from "../data/gameCache";
-import { ScreenPlayer, ScreenRecorder, SEAT_HOOKS, type ScreenCall, type ScreenTables } from "../rules/screenRelay";
+import { PICTURE_HOOKS, PICTURE_KINDS, ScreenPlayer, ScreenRecorder, SEAT_HOOKS, setTable, type ScreenCall } from "../rules/screenRelay";
 import { PreloadDisk, mapDataText } from "../game/preloadFiles";
 import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
@@ -74,6 +74,7 @@ import { rangeIndicatorsOn } from "../game/rangeIndicator";
 import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView, SeatView, type ViewHooks } from "../game/mapScreen";
+import { PictureFeed } from "../game/mapPicture";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
 import { SoundBoard } from "../audio/sounds";
@@ -1780,6 +1781,10 @@ export class MapViewerScene {
   private linkSeats: MatchLinkSetup["seats"] = [];
   /** HOST: the players at other machines, known before the script runs (`hostFor`). */
   private hostedSeats: number[] = [];
+  /** We join a match somebody else runs; and what our own `main()` gave the units, which one that
+   *  leaves our sight and comes back has to be given again. */
+  private joining = false;
+  private mainLooks: { calls: () => ScreenCall[]; hooks: EngineHooks } | null = null;
   /** HOST: what the map has on each of their screens, on its way to them (game/mapScreen.ts). */
   private mapScreens: MapScreens | null = null;
   /** CLIENT: what the map has on ours. The script behind it runs on the host alone. */
@@ -5418,6 +5423,7 @@ export class MapViewerScene {
   hostFor(setup: MatchLinkSetup | undefined): void {
     this.rulesHere = setup?.rules && "tell" in setup.rules ? setup.rules : null;
     if (this.rulesHere) this.sounds?.deafen(() => this.simTick * this.simDt);
+    this.joining = !!setup && !setup.isHost && !setup.rules;
     this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
   }
 
@@ -5582,28 +5588,20 @@ export class MapViewerScene {
       table: (name, table) => {
         const at = rt();
         if (!at) return;
-        if (name === "$tags") at.textTags.splice(0, at.textTags.length, ...(table as ScreenTables["$tags"]));
-        else if (name === "$quests") {
-          const q = table as ScreenTables["$quests"];
-          at.quests.splice(0, at.quests.length, ...q.quests);
-          at.questsRevision = q.revision;
-          at.questFlashes = q.flashes;
-        } else if (name === "$trackables") {
-          const mine = at.nativeTable<number, number>("trackable");
-          mine.clear();
-          for (const [handle, fx] of table as ScreenTables["$trackables"]) mine.set(handle, fx);
-        } else if (name === "$ledgers") this.rts?.setScriptLedgers(table as ReturnType<RtsController["scriptLedgers"]>);
+        if (name === "$ledgers") this.rts?.setScriptLedgers(table as ReturnType<RtsController["scriptLedgers"]>);
+        else setTable(at, name, table);
       },
     });
   }
 
   /** THE PAGE, once a frame: do what the script did to the screen, and tell it what the player has
-   *  done to theirs. */
+   *  done to theirs. (And a joined player's machine, the first half of it.) */
   private syncScreen(): void {
     const play = this.screenPlayer;
     if (!play || !this.rts) return;
     if (this.lastSimStep > 0 || this.paused) play.play(this.lastSimStep / 1000);
     this.mapScript?.interp.rt.advanceTextTags(this.lastSimStep / 1000);
+    if (!this.rules) return; // a joined player's hands are the command door's business
     const picks = this.rts.drainSelectionEvents();
     if (picks.length) {
       const now = this.rts.selectedUnitIds();
@@ -5625,6 +5623,23 @@ export class MapViewerScene {
   private cameraSaidAt = 0;
   private cameraSaid = "";
   private windowSaid = "";
+
+  /** HOST of a multiplayer match: what the script draws in the world from here on, for the others. */
+  private feedPicture(rt: Runtime): PictureFeed | null {
+    if (this.rulesHere || !rt.screens.remote.size) return null;
+    const feed = new PictureFeed(rt, {
+      linkOf: (dest) => this.linkOfDest(dest),
+      units: () => this.rts?.simWorld?.units ?? new Map(),
+      ledgers: () => this.rts?.scriptLedgers() ?? [],
+    });
+    rt.screens.onPicture = (seats, hook, args, made) => feed.call(seats, hook, args, made);
+    return feed;
+  }
+
+  /** The body and the tree a destructible has in the world, 0 for neither. */
+  private linkOfDest(dest: number): [body: number, tree: number] {
+    return [this.destSimByDoo.get(dest) ?? 0, this.simTreeOfDest.get(dest) ?? 0];
+  }
 
   /** THE PAGE, once a frame: stop the thread's world whenever ours is stopped, or not looked at. */
   private syncRules(dt: number): void {
@@ -5728,7 +5743,7 @@ export class MapViewerScene {
       this.rts.alone = !!setup.rules;
       this.rts.askRules = this.rules ? (what, ...args) => this.askRules(what, ...args) : null;
     }
-    this.screenPlayer = this.rules ? this.playScreens() : null;
+    this.screenPlayer = this.rules || !setup.isHost ? this.playScreens() : null;
     this.windowSaid = this.cameraSaid = "";
     if (this.rules) {
       this.rules.onTold = (what, args) => this.rulesTold(what, args);
@@ -5742,13 +5757,18 @@ export class MapViewerScene {
     const script = this.mapScript?.interp;
     if (this.rts && script) {
       if (setup.isHost) {
-        this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false);
+        this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false, this.feedPicture(script.rt));
         script.rt.screens.onView = (seat, hook, args) => this.mapScreens?.view(seat, hook, args);
         this.rts.onPlayerBack = (seat) => this.mapScreens?.owe(seat);
         this.rts.onMapFrame = (seat, frame, event) => {
           if (this.mapScreens?.pressed(seat, frame, event)) script.fireFrameEvent(frame, event, seat);
         };
       } else {
+        if (this.mainLooks) {
+          this.screenPlayer?.take(0, [["$worn", [this.mainLooks.calls()]]]);
+          script.rt.hooks = this.mainLooks.hooks; // what comes now is the host's, and is kept by the player
+          this.mainLooks = null;
+        }
         const view = (this.mapScreenView = new MapScreenView());
         this.seatView = new SeatView(
           () => script.rt.hooks as unknown as ViewHooks | undefined,
@@ -5759,6 +5779,8 @@ export class MapViewerScene {
           for (const line of msg.m ?? []) line ? this.showScriptLine(line[0], line[1]) : this.clearScriptLines();
           for (const ping of msg.p ?? []) this.showPing(ping);
           if (msg.v) this.seatView?.take(msg.v);
+          // Nothing but a picture is taken from the wire, and the tables it comes with.
+          if (msg.w && !this.rules) this.screenPlayer?.take(0, msg.w.filter(([name]) => name.startsWith("$") || PICTURE_HOOKS.has(name)));
           // The two of them that are this screen's rather than a frame's (compat/frames.ts).
           if (view.frames && msg.f && !msg.f.more) {
             const hidden = view.frames.model.originHidden === true;
@@ -7871,19 +7893,21 @@ export class MapViewerScene {
       // loaded by now, so its custom order strings are in the list with the stock ones.
       learnOrderStrings(this.abilities.orderVocabulary());
       // On the rules thread, what it does to the screen is written down for the page.
-      const recorder = this.rulesHere && !opts.restore
-        ? new ScreenRecorder((dest) => [this.destSimByDoo.get(dest) ?? 0, this.simTreeOfDest.get(dest) ?? 0])
-        : null;
+      const recorder = this.rulesHere && !opts.restore ? new ScreenRecorder((dest) => this.linkOfDest(dest)) : null;
       this.screenRecorder = recorder;
+      const raw = this.textHooks();
+      const looks = this.joining && !opts.restore ? new ScreenRecorder(() => [0, 0]) : null;
+      this.mainLooks = looks && { calls: () => looks.worn(), hooks: raw };
       const engine = loadMapScript(this.vfs, this.mapArchive, {
         melee: opts.melee,
         runMain: true,
         // A saved game is being loaded: parse and declare, run nothing (see applySave).
         restore: opts.restore,
         seed: this.matchSeed,
-        hooks: recorder ? recorder.wrap(this.textHooks()) : this.textHooks(),
+        hooks: (recorder ?? looks)?.wrap(raw) ?? raw,
         worldWritingHooks: this.worldWritingHookNames(),
         localViewHooks: this.localViewHookNames(),
+        pictureHooks: PICTURE_KINDS,
         lobby,
         mapFlags: this.mapFlags,
         // What `GetPlayerColor(Player(PLAYER_NEUTRAL_AGGRESSIVE))` answers — a campaign map
@@ -11914,7 +11938,7 @@ export class MapViewerScene {
   /** AddSpecialEffectTarget — a persistent model riding a unit's attachment point. */
   private addSpecialEffectTarget(path: string, unitId: number, attach: string[]): number {
     const u = this.rts?.simView.units.get(unitId);
-    if (!u && !this.rules) return -1; // (over there it stands: only the page has not been shown it)
+    if (!u && !this.rules && !this.rts?.frozenClient) return -1; // (over there it stands: only we have not been shown it)
     return this.createSpecialFx(path, unitId, attach, u?.x ?? 0, u?.y ?? 0);
   }
 
@@ -12183,13 +12207,14 @@ export class MapViewerScene {
       // the game, and our attachment node goes with the host's model either way.
       if (fx.hostId >= 0 && !this.rts?.simView.units.has(fx.hostId)) {
         // Beside a rules thread he may only be out of our sight, and will come back with a new body:
-        // the thread says when he has left the game.
-        if (this.rules) {
+        // the thread says when he has left the game. So does a host.
+        if (this.rules || this.rts?.frozenClient) {
           if (fx.parented) fx.inst?.setParent?.(null);
           fx.parented = false;
         } else {
           this.destroySpecialFx(id);
           this.screenRecorder?.add("destroyEffect", id);
+          this.mapScreens?.picture?.did("destroyEffect", id);
           continue;
         }
       }
@@ -22728,6 +22753,8 @@ export class MapViewerScene {
     this.mapScreens = null;
     this.mapScreenView = null;
     this.seatView = null;
+    this.screenPlayer = null;
+    this.mainLooks = null;
     this.playersOut.clear();
     this.announcedGone.clear();
     this.goneLines.clear();
@@ -24668,6 +24695,9 @@ export class MapViewerScene {
       }, () => {});
       return;
     }
+    // In a multiplayer game the skip is the HOST's (the developer's rule): a cinematic ends for
+    // everybody at once, and a joined player's Esc neither ends it nor darkens their own screen.
+    if (this.rts?.frozenClient) return;
     const interp = this.mapScript?.interp;
     if (!interp?.playerEventAnswered(this.localPlayer, EVENT_PLAYER_END_CINEMATIC)) return;
     this.cinematicSkip = { t: 0, fired: false };

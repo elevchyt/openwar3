@@ -23,6 +23,12 @@ import { asInt, asNum, asStr, jHandle, jInt, JNULL, jStr, truthy, type JassValue
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 const tag = (c: NativeCtx, v: JassValue): TextTagObj | undefined => c.rt.data<TextTagObj>(v);
+/** Write on a tag: on the copy of whoever the script is drawing for (jass/seatScreens.ts). */
+const write = (c: NativeCtx, v: JassValue, fn: (tt: TextTagObj) => void): JassValue => {
+  const tt = tag(c, v);
+  if (tt) c.rt.screens.writes(c.rt, tt, c.rt.screens.hostAlone(c.rt)).forEach(fn);
+  return JNULL;
+};
 const unit = (c: NativeCtx, v: JassValue): JassUnit | undefined => c.rt.data<JassUnit>(v);
 
 /** The longest on-screen message, in characters (fact 55 — see `tell` below). */
@@ -64,69 +70,60 @@ export function registerTextNatives(rt: Runtime): void {
     };
     tt.handleId = c.rt.handles.alloc(tt);
     c.rt.textTags.push(tt);
+    // Made in a `GetLocalPlayer` block it is on that player's screen and on no other.
+    const { screens } = c.rt;
+    if (c.rt.presentationOnly) {
+      tt.visible = false;
+      for (const mine of screens.writes(c.rt, tt)) mine.visible = true;
+    } else if (screens.hostAlone(c.rt)) screens.shared(tt).visible = false;
     return jHandle(tt.handleId, "texttag");
   });
-  def(rt, "SetTextTagText", (c, a) => {
-    const tt = tag(c, a[0]);
-    if (tt) {
-      tt.text = asStr(a[1]);
-      tt.size = asNum(a[2]);
-    }
-    return JNULL;
-  });
-  def(rt, "SetTextTagPos", (c, a) => {
-    const tt = tag(c, a[0]);
-    if (tt) {
-      tt.x = asNum(a[1]);
-      tt.y = asNum(a[2]);
-      tt.z = asNum(a[3]);
-      tt.followUnit = -1;
-    }
-    return JNULL;
-  });
+  def(rt, "SetTextTagText", (c, a) => write(c, a[0], (tt) => {
+    tt.text = asStr(a[1]);
+    tt.size = asNum(a[2]);
+  }));
+  def(rt, "SetTextTagPos", (c, a) => write(c, a[0], (tt) => {
+    tt.x = asNum(a[1]);
+    tt.y = asNum(a[2]);
+    tt.z = asNum(a[3]);
+    tt.followUnit = -1;
+  }));
   def(rt, "SetTextTagPosUnit", (c, a) => {
-    const tt = tag(c, a[0]);
     const u = unit(c, a[1]);
-    if (tt) {
+    return write(c, a[0], (tt) => {
       tt.followUnit = u?.simId ?? -1;
       tt.z = asNum(a[2]);
       if (u) {
         tt.x = u.x;
         tt.y = u.y;
       }
-    }
-    return JNULL;
+    });
   });
   // The ALPHA is taken only from a SUSPENDED tag (jassdoc on the native, lep.duckdns.org/jassbot;
   // Hive thread 341060 found the same of a permanent one); a running one keeps
   // what it has and takes the colour alone. W3Champions' worker count over a gold mine is written
   // with `SetTextTagColorBJ(tag, 0, 100, 0, 100)` — 100 % transparent — and its players read it.
-  def(rt, "SetTextTagColor", (c, a) => {
-    const tt = tag(c, a[0]);
-    if (tt) {
-      const r = asInt(a[1]) & 0xff, g = asInt(a[2]) & 0xff, b = asInt(a[3]) & 0xff;
-      const al = tt.suspended ? asInt(a[4]) & 0xff : (tt.color >>> 24) & 0xff;
-      tt.color = ((al << 24) | (r << 16) | (g << 8) | b) >>> 0;
-    }
-    return JNULL;
-  });
-  def(rt, "SetTextTagVelocity", (c, a) => {
-    const tt = tag(c, a[0]);
-    if (tt) {
-      tt.velX = asNum(a[1]);
-      tt.velY = asNum(a[2]);
-    }
-    return JNULL;
-  });
-  def(rt, "SetTextTagVisibility", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.visible = truthy(a[1])), JNULL));
-  def(rt, "SetTextTagSuspended", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.suspended = truthy(a[1])), JNULL));
-  def(rt, "SetTextTagPermanent", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.permanent = truthy(a[1])), JNULL));
-  def(rt, "SetTextTagAge", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.age = asNum(a[1])), JNULL));
-  def(rt, "SetTextTagLifespan", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.lifespan = asNum(a[1])), JNULL));
-  def(rt, "SetTextTagFadepoint", (c, a) => (tag(c, a[0]) && (tag(c, a[0])!.fadepoint = asNum(a[1])), JNULL));
+  def(rt, "SetTextTagColor", (c, a) => write(c, a[0], (tt) => {
+    const r = asInt(a[1]) & 0xff, g = asInt(a[2]) & 0xff, b = asInt(a[3]) & 0xff;
+    const al = tt.suspended ? asInt(a[4]) & 0xff : (tt.color >>> 24) & 0xff;
+    tt.color = ((al << 24) | (r << 16) | (g << 8) | b) >>> 0;
+  }));
+  def(rt, "SetTextTagVelocity", (c, a) => write(c, a[0], (tt) => {
+    tt.velX = asNum(a[1]);
+    tt.velY = asNum(a[2]);
+  }));
+  def(rt, "SetTextTagVisibility", (c, a) => write(c, a[0], (tt) => void (tt.visible = truthy(a[1]))));
+  def(rt, "SetTextTagSuspended", (c, a) => write(c, a[0], (tt) => void (tt.suspended = truthy(a[1]))));
+  def(rt, "SetTextTagPermanent", (c, a) => write(c, a[0], (tt) => void (tt.permanent = truthy(a[1]))));
+  def(rt, "SetTextTagAge", (c, a) => write(c, a[0], (tt) => void (tt.age = asNum(a[1]))));
+  def(rt, "SetTextTagLifespan", (c, a) => write(c, a[0], (tt) => void (tt.lifespan = asNum(a[1]))));
+  def(rt, "SetTextTagFadepoint", (c, a) => write(c, a[0], (tt) => void (tt.fadepoint = asNum(a[1]))));
   def(rt, "DestroyTextTag", (c, a) => {
     const tt = tag(c, a[0]);
-    if (tt) c.rt.destroyTextTag(tt);
+    if (!tt) return JNULL;
+    // In another player's pass it goes from THEIR screen; ours is for our own pass to take down.
+    if (c.rt.presentationOnly) return write(c, a[0], (mine) => void (mine.visible = false));
+    c.rt.destroyTextTag(tt);
     return JNULL;
   });
 

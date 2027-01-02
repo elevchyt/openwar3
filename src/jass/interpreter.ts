@@ -406,6 +406,15 @@ const WAIT_FOR_SOUND_SPINS = 120;
 /** The calls that write the map's boards, its countdown windows, its frames and its message area, natives and
  *  blizzard.j's thin wrappers alike (see Interpreter.perSeat). */
 const DRAWS = /^(?:(?:Multiboard|Leaderboard|TimerDialog)(?!Get|Has)|Display(?:Timed)?Text|BlzFrame(?:Set|Clear|Add|Cage)|BlzHideOriginFrames)/;
+/** The same for what is drawn in the WORLD: asked only where the arguments can be worked out again
+ *  with nothing to show for it. `SetUnitVertexColor(u, 255, 255, 255, alpha)` with an `alpha` set in
+ *  a block is how a map hides a unit from everybody but its own player. */
+const PAINTS = /^(?:SetTextTag|BlzSetSpecialEffect|BlzPlaySpecialEffect|SetLightningColor$|ShowImage$|SetImage|ShowUbersplat$|SetUbersplat|SetUnit(?:VertexColor|Scale|TimeScale|Color)$|BlzSet(?:Ability|Item)\w*(?:Tooltip|Icon|IconPath|Name|Description)$)/;
+/** The natives that make a thing to look at (see Interpreter.make). */
+const MAKERS = new Set([
+  "AddSpecialEffect", "AddSpecialEffectLoc", "AddSpecialEffectTarget", "AddSpellEffect", "AddSpellEffectLoc", "AddSpellEffectById",
+  "AddSpellEffectByIdLoc", "AddSpellEffectTarget", "AddSpellEffectTargetById", "AddLightning", "AddLightningEx", "AddWeatherEffect", "CreateImage", "CreateUbersplat",
+]);
 /** The natives that only answer (see Interpreter.onlyReads): asked again they change nothing, which
  *  `GetRandomInt` cannot say. */
 const READS = /^(?:Get(?!Random)|Is|Load(?!TOC|Zep)|Have|I2|R2|S2|SubString|StringLength|StringCase|StringHash|Player$|Blz(?:Get|Is|FrameGet|FrameIs))/;
@@ -945,6 +954,7 @@ export class Interpreter {
           const reads = this.rt.localViewerReads;
           const args = s.args.map((a) => this.eval(a, frame));
           if (this.perSeat(s, reads)) this.callPerSeat(s, args, frame);
+          else if (reads !== this.rt.localViewerReads && MAKERS.has(s.name)) this.make(s.name, s.args, args, frame);
           else this.callNative(s.name, nat, args);
           return JNULL;
         }
@@ -1191,6 +1201,7 @@ export class Interpreter {
   private seatsOf(e: Expr, readsBefore: number, frame: Frame): Map<number, JassValue> | undefined {
     const { rt } = this;
     if (rt.localViewerReads === readsBefore || this.aiScript || rt.audience !== null || rt.ownPass) return undefined;
+    if (e.kind === "call" && MAKERS.has(e.name)) return undefined; // one handle, the same for all (`make`)
     const others = rt.othersWatching();
     if (others.length === 0) return undefined;
     const pure = this.onlyReads(e);
@@ -1304,8 +1315,23 @@ export class Interpreter {
    * on its way into a call keeps the one answer it always had.
    */
   private perSeat(s: Extract<Stmt, { kind: "call" }>, readsBefore: number): boolean {
-    return this.rt.localViewerReads !== readsBefore && DRAWS.test(s.name) && !this.aiScript
-      && this.rt.audience === null && !this.rt.ownPass;
+    return this.rt.localViewerReads !== readsBefore && !this.aiScript && this.rt.audience === null && !this.rt.ownPass
+      && (DRAWS.test(s.name) || (PAINTS.test(s.name) && s.args.every((a) => this.onlyReads(a))));
+  }
+
+  /**
+   * A thing to look at made with arguments that depend on who is watching: `AddSpecialEffect(path,
+   * x, y)` where a block just set `path` to "" for everybody but one. One thing and one handle to
+   * it, and each player's machine makes it from what the arguments are THERE (SeatScreens.together).
+   */
+  private make(name: string, exprs: Expr[], args: JassValue[], frame: Frame): JassValue {
+    const { rt } = this;
+    const nat = rt.natives.get(name)!;
+    const ours = (): JassValue => this.callNative(name, nat, args);
+    if (this.aiScript || rt.audience !== null || rt.ownPass) return ours();
+    const theirs = rt.othersWatching().map((p) => [p, this.asSeat(p, () => exprs.map((a, i) => (this.onlyReads(a) ? this.eval(a, frame) : args[i])))] as const);
+    if (theirs.every(([, a]) => a.every((v, i) => JSON.stringify(v) === JSON.stringify(args[i])))) return ours();
+    return rt.screens.together(() => this.asOwn(ours), theirs.map(([p, a]) => () => this.asSeat(p, () => this.callNative(name, nat, a))));
   }
 
   /** Make such a call for us and then for each other player, its arguments worked out as them. */
@@ -1632,6 +1658,12 @@ export class Interpreter {
         // thread blocks there — so if it does, the rest of it is adopted rather than dropped
         // (runSync). A condition, a filter or an enum callback is a different matter: WC3
         // forbids a wait in those, and they keep the strict behaviour.
+        if (frame && MAKERS.has(e.name) && this.rt.natives.has(e.name)) {
+          const reads = this.rt.localViewerReads;
+          const args = e.args.map((a) => this.eval(a, frame));
+          if (reads !== this.rt.localViewerReads) return this.make(e.name, e.args, args, frame);
+          return this.callFunction(e.name, args);
+        }
         return this.callFunction(e.name, e.args.map((a) => this.eval(a, frame)), true);
       case "unary":
         return this.evalUnary(e.op, this.eval(e.expr, frame));
@@ -1675,6 +1707,8 @@ export class Interpreter {
         return this.arrayFor(e.name, frame).get(idx);
       }
       case "call": {
+        // (One of these never waits, and asks who is watching where its arguments are worked out.)
+        if (MAKERS.has(e.name) && e.args.every((a) => this.onlyReads(a))) return this.eval(e, frame);
         const r = ts.take("ecall") ?? { k: "ecall" as const, args: [] as JassValue[], ph: 0 as 0 | 1 };
         ts.recs.push(r);
         try {

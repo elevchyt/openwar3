@@ -12,6 +12,7 @@
 // tools/tests/rules-relay-test.cjs fails for one that is in neither.
 
 import type { EngineHooks, QuestObj, Runtime, TextTagObj } from "../jass/runtime";
+import type { PictureKind } from "../jass/seatScreens";
 
 /** The things a script makes and then speaks of by an id of the engine's. The two ends number them
  *  alike up to the end of `main()`; after it the page keeps a table of its own. */
@@ -45,7 +46,7 @@ const slot = (name: string) => () => name;
 const once = slot("");
 
 /** The unit fields that are a picture (`RtsController.applyFieldOverrides`, and the height). */
-const LOOK_FIELDS = new Set(["scalingValue", "selectionScale", "animationRunSpeed", "flyHeight"]);
+export const LOOK_FIELDS = new Set(["scalingValue", "selectionScale", "animationRunSpeed", "flyHeight"]);
 
 export const SCREEN_HOOKS: Partial<Record<keyof EngineHooks, Row>> = {
   // --- the camera, the cinematic panel, the selection ---
@@ -93,7 +94,7 @@ export const SCREEN_HOOKS: Partial<Record<keyof EngineHooks, Row>> = {
   setPlayerTechMaxAllowed: {}, setPlayerAbilityAvailable: {}, setPlayerAlliance: {},
   // --- the console and the game around the match ---
   setAllyColorFilter: { seat: slot("allyColor") }, enableMinimapFilterButtons: { seat: slot("minimapButtons") }, setReservedHeroButtons: { seat: slot("heroButtons") }, disableRestartMission: {}, setGameDifficulty: {},
-  forceUiKey: { pageOnly: true, seat: once }, displayLoadDialog: { pageOnly: true }, displayChatMessage: { pageOnly: true },
+  forceUiKey: { pageOnly: true, seat: once }, displayLoadDialog: { pageOnly: true }, displayChatMessage: { pageOnly: true, seat: once },
   endGame: { pageOnly: true }, restartGame: { pageOnly: true }, changeLevel: { pageOnly: true }, forceCampaignSelect: { pageOnly: true },
   customCampaignButton: { pageOnly: true }, saveGame: { pageOnly: true }, loadGame: { pageOnly: true },
 };
@@ -121,6 +122,18 @@ export const RULES_HOOKS = new Set<string>([
 /** The hooks a player who JOINED the match is told of (`Row.seat`). */
 export const SEAT_HOOKS: ReadonlyMap<string, Row> = new Map(Object.entries(SCREEN_HOOKS).filter(([, row]) => row.seat));
 
+/** The rows of a match played alone: there is nobody to tell in a multiplayer game. */
+const ALONE = new Set(["disableRestartMission", "setGameDifficulty"]);
+/** …and the hooks that put something into the world to be looked at, or change how it looks: what a
+ *  joined player is sent by game/mapPicture.ts. All the rest of what the page is sent. */
+export const PICTURE_HOOKS: ReadonlyMap<string, Row> = new Map(
+  Object.entries(SCREEN_HOOKS).filter(([name, row]) => !row.seat && !row.pageOnly && !ALONE.has(name)),
+);
+/** …told apart for the script's runtime, which knows none of them by name (jass/seatScreens.ts). */
+export const PICTURE_KINDS: ReadonlyMap<string, PictureKind> = new Map(
+  [...PICTURE_HOOKS].map(([name, row]) => [name, (row.makes ?? row.of) === "destructible" ? "world" : row.makes ? "makes" : "draws"]),
+);
+
 /** One call on its way: the hook, what it was given, the id it answered, and for a destructible the
  *  body and the tree the world gave it. */
 export type ScreenCall = [name: string, args: unknown[], made?: number, link?: [body: number, tree: number]];
@@ -133,6 +146,12 @@ export interface ScreenTables {
   $ledgers: unknown;
   /** Units with a look on record that have left the game. */
   $gone: number[];
+  // --- the same things in a multiplayer game, where only the news of them is sent (game/mapPicture.ts) ---
+  $tagged: TextTagObj[];
+  $untagged: number[];
+  $questlog: { order: number[]; changed: QuestObj[]; flashes: number };
+  /** Everything follows from the start: what is here of it goes, all but the floating texts `main()` made. */
+  $reset: number[];
 }
 
 const copied = (v: unknown): unknown => (v !== null && typeof v === "object" ? structuredClone(v) : v);
@@ -212,6 +231,11 @@ export class ScreenRecorder {
     return done >= this.moved[hand];
   }
 
+  /** What `main()` gave the units, for a machine that has run it for itself (a joined player's). */
+  worn(): ScreenCall[] {
+    return this.calls.splice(0);
+  }
+
   /** What there is for the page, or null. */
   take(rt: Runtime, ledgers: unknown, units: ReadonlyMap<number, unknown>): [batch: number, calls: ScreenCall[]] | null {
     const tell = <K extends keyof ScreenTables>(name: K, table: ScreenTables[K]): void => void this.calls.push([name, [table]]);
@@ -251,7 +275,46 @@ export class ScreenRecorder {
 /** Seconds a clip waits for the unit it was given to, which the page may not have been shown yet. */
 const CLIP_WAIT = 2;
 
-/** THE PAGE: the same calls, made here. */
+/** One of the script's own tables has come: put it where this machine's copy of the script keeps its. */
+export function setTable(at: Runtime, name: keyof ScreenTables, table: unknown): void {
+  if (name === "$tags") at.textTags.splice(0, at.textTags.length, ...(table as ScreenTables["$tags"]));
+  else if (name === "$quests") {
+    const q = table as ScreenTables["$quests"];
+    at.quests.splice(0, at.quests.length, ...q.quests);
+    at.questsRevision = q.revision;
+    at.questFlashes = q.flashes;
+  } else if (name === "$trackables") {
+    const mine = at.nativeTable<number, number>("trackable");
+    mine.clear();
+    for (const [handle, fx] of table as ScreenTables["$trackables"]) mine.set(handle, fx);
+  } else if (name === "$reset") {
+    const keep = new Set(table as ScreenTables["$reset"]);
+    at.textTags.splice(0, at.textTags.length, ...at.textTags.filter((t) => keep.has(t.handleId)));
+  } else if (name === "$untagged") {
+    const gone = new Set(table as ScreenTables["$untagged"]);
+    at.textTags.splice(0, at.textTags.length, ...at.textTags.filter((t) => !gone.has(t.handleId)));
+  } else if (name === "$tagged") {
+    for (const tag of table as ScreenTables["$tagged"]) {
+      const i = at.textTags.findIndex((t) => t.handleId === tag.handleId);
+      if (i >= 0) at.textTags[i] = tag;
+      else at.textTags.push(tag);
+    }
+  } else if (name === "$questlog") {
+    const { order, changed, flashes } = table as ScreenTables["$questlog"];
+    const known = new Map([...at.quests, ...changed].map((q) => [q.handleId, q]));
+    at.quests.splice(0, at.quests.length, ...order.flatMap((id) => known.get(id) ?? []));
+    at.questsRevision++;
+    at.questFlashes = flashes;
+  }
+}
+
+/** How each kind of thing is taken away without a show. */
+const AWAY: Record<Thing, keyof EngineHooks> = {
+  effect: "removeEffect", weather: "removeWeatherEffect", splat: "destroyUbersplat", image: "destroyImage",
+  bolt: "destroyLightning", destructible: "removeDestructable", fog: "destroyFogModifier",
+};
+
+/** THE PAGE: the same calls, made here. And a joined player's machine: the host's. */
 export class ScreenPlayer {
   private readonly waiting: Array<[number, ScreenCall[]]> = [];
   /** The last batch done: what we report of the camera and the selection is as of it. */
@@ -306,6 +369,7 @@ export class ScreenPlayer {
     if (name === "$trackables") {
       return this.page.table(name, (args[0] as Array<[number, number]>).map(([h, fx]) => [h, this.idOf("effect", fx)]));
     }
+    if (name === "$reset") this.reset();
     if (name.startsWith("$")) return this.page.table(name as keyof ScreenTables, args[0] as never);
     const row = SCREEN_HOOKS[name as keyof EngineHooks];
     if (!row) return;
@@ -319,6 +383,12 @@ export class ScreenPlayer {
       known.set(made!, typeof id === "number" ? id : -1);
     }
     if (row.ends) this.ids.get(row.of!)?.delete(theirs);
+  }
+
+  private reset(): void {
+    for (const [thing, mine] of this.ids) for (const id of mine.values()) if (id >= 0) this.call(AWAY[thing], [id]);
+    this.ids.clear();
+    this.clips = [];
   }
 
   private call(name: string, args: unknown[]): unknown {

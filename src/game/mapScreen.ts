@@ -15,10 +15,14 @@
 // machine. A map that opens on a cinematic puts the letterbox up inside `main()`, which every
 // machine runs, and takes it down after a wait, which only the host's does: until they were sent, a
 // joined player sat behind the black bars for the whole match (Test of Balance).
+//
+// And so is what it puts into the WORLD to be looked at, its floating texts and its quests, kept
+// for each player by game/mapPicture.ts.
 
 import type { Runtime, LeaderboardObj, MinimapPing, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
 import { FrameFeed, FrameMirror, mayPress, type FramesMessage } from "../compat/frameWire";
-import { SEAT_HOOKS } from "../rules/screenRelay";
+import { SEAT_HOOKS, type ScreenCall } from "../rules/screenRelay";
+import type { PictureFeed } from "./mapPicture";
 
 /** Seconds between two looks at a player's screen. OURS: a scoreboard read four times a second is
  *  as live as one that is redrawn every frame, and a map that rewrites one every 0.03 s is common. */
@@ -53,6 +57,8 @@ export interface MapScreenMessage {
   p?: MinimapPing[];
   /** Calls on their own camera, panel, ears and selection, in order (`SEAT_HOOKS`). */
   v?: ViewCall[];
+  /** What the script drew in the world, in order, and its texts and quests (game/mapPicture.ts). */
+  w?: ScreenCall[];
 }
 export type ViewCall = [hook: string, args: unknown[]];
 
@@ -105,7 +111,9 @@ export class MapScreens {
   private clock = 0;
   private wait = 0;
 
-  constructor(private readonly rt: Runtime, private readonly send: (seat: number, msg: MapScreenMessage) => boolean) {}
+  constructor(private readonly rt: Runtime, private readonly send: (seat: number, msg: MapScreenMessage) => boolean,
+    /** What is drawn in the world, which a match played alone has another way to carry. */
+    readonly picture: PictureFeed | null = null) {}
 
   private readonly presses = new Map<number, { second: number; n: number }>();
 
@@ -161,6 +169,7 @@ export class MapScreens {
   owe(seat: number): void {
     if (!this.rt.screens.serves(seat)) return;
     this.told.set(seat, nothing());
+    this.picture?.owe(seat);
     this.calls.set(seat, [...(this.switches.get(seat)?.values() ?? [])]);
   }
 
@@ -169,7 +178,7 @@ export class MapScreens {
     this.wait -= dt;
     const look = this.wait <= 0;
     if (look) this.wait = this.rt.screens.mirror === null ? INTERVAL : 0; // next door, and drawn live as ever
-    if (!look && this.lines.size === 0 && this.pings.size === 0 && this.calls.size === 0) return;
+    if (!look && !this.picture && this.lines.size === 0 && this.pings.size === 0 && this.calls.size === 0) return;
     for (const seat of this.rt.screens.served()) {
       const msg: MapScreenMessage = { k: "scr" };
       const lines = this.lines.get(seat);
@@ -178,6 +187,8 @@ export class MapScreens {
       if (pings) msg.p = pings;
       const calls = this.calls.get(seat);
       if (calls?.length) msg.v = calls;
+      const drawn = this.picture?.take(seat, this.clock, look);
+      if (drawn?.length) msg.w = drawn;
       if (look) this.compose(seat, msg);
       if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing());
     }

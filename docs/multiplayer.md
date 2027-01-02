@@ -770,6 +770,27 @@ view, ears or hands gets one, and then three things follow by themselves:
 A call that names a unit the client has not been shown yet waits for it up to two seconds
 (`SeatView`): a map makes a hero and selects it in one breath, and the hero is in the next snapshot.
 
+**What it puts into the world.** An effect, lightning, weather, floating text, a quest, a unit's tint
+or scale, a doodad's clip, a tooltip: none of it is in a snapshot, and after `main()` all of it was on
+the host's screen alone. It goes in `w` of the same `scr`, as the calls. Which hooks these are is the
+rest of `SCREEN_HOOKS` (no `seat`, no `pageOnly`: `PICTURE_HOOKS`), and the client makes them with the
+hand the page of a match played alone uses (`ScreenPlayer`), which keeps a unit's looks for when it
+comes back into sight. [`src/game/mapPicture.ts`](../src/game/mapPicture.ts) is the host's side:
+
+- a call is ADDRESSED (`SeatScreens.drawn`). One made in another player's pass is theirs and is not
+  drawn on the host's screen; what is then done to that thing goes to whoever has it;
+- `AddSpecialEffect(path, x, y)` with a `path` that is "" on every machine but one is how maps show
+  an effect to one player. It is ONE handle, and each machine makes it from its own arguments
+  (`Interpreter.make`, `SeatScreens.together`);
+- what only says how a thing is NOW (a place, a colour, a scale) goes as its last word, 150 a step,
+  so a map that moves two hundred effects thirty times a second does not fill the wire;
+- floating texts and quests go when they change. The client counts a text's rise and its end;
+- what stands is kept per player, and told again, after a `$reset`, to one who comes back.
+
+**Esc is the host's.** A cinematic ends for everybody at once, so only the host's Esc skips one
+(`EVENT_PLAYER_END_CINEMATIC`, the developer's rule). A joined player's does nothing, their own screen
+included (`beginCinematicSkip`).
+
 **The Observers bench** has passes of a `GetLocalPlayer` block like anybody at another machine
 (`Runtime.othersWatching`), ahead of the players', so a line is not echoed to it a second time.
 
@@ -828,11 +849,13 @@ depend on who is watching, through locals, upvalues, fields, helpers and corouti
 - A player who comes back is sent the whole screen again, but what a custom map's own triggers did
   when they left is not undone.
 - `GetCameraField`, `GetCameraTargetPositionX`… answer with the HOST's camera, in any player's pass.
-- What the script puts into the world to be looked at after `main()` (an effect, lightning, weather, a
-  unit's scale or tint, floating text, a quest) is not sent to a joined player: those rows of
-  `SCREEN_HOOKS` reach the page of a match played alone and nobody else.
+- A joined player's arrow keys, keyboard events and trackable clicks do not reach the map's script.
+- An effect `main()` itself made for ONE player is not taken down on that player's screen later, nor
+  is one made in a player's block and ended outside of it on the others' (they never had it).
+- An effect a LUA map draws because of who is watching stays with the host.
 
-Pinned by [`tools/tests/map-screen-test.cjs`](../tools/tests/map-screen-test.cjs) and the last section of
+Pinned by [`tools/tests/map-screen-test.cjs`](../tools/tests/map-screen-test.cjs),
+[`tools/tests/map-picture-test.cjs`](../tools/tests/map-picture-test.cjs) and the last section of
 [`tools/tests/jass-lua-test.cjs`](../tools/tests/jass-lua-test.cjs). Checked with two real clients on Risk
 Europe (Lua: the 26-row board, its late updates, the countdown, shared and private frames), Survival
 Chaos (JASS: a board per player and a timer window) and Direct Strike (JASS: a draft panel per

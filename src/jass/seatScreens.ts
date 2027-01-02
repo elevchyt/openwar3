@@ -26,6 +26,12 @@ interface Drawn {
   handleId: number;
 }
 
+/** What a hook that draws in the WORLD does: makes a thing, acts on one or on how something looks,
+ *  or is about a tree or a gate, which are the world's own and the same for everybody. */
+export type PictureKind = "makes" | "draws" | "world";
+/** The ids of things that are on other players' screens and not on ours start here. */
+const ELSEWHERE = 1 << 30;
+
 /** A copy deep enough for the rows a board keeps in `items`; nothing else here nests. */
 function copyOf<T extends Drawn>(obj: T): T {
   const out = { ...obj } as T & { items?: object[] };
@@ -99,6 +105,12 @@ export class SeatScreens {
     this.parked.delete(handleId);
     this.forgetPlace(handleId);
     this.changed(handleId, this.remote);
+  }
+
+  /** A floating text is gone, and every copy of it. (No frame: nobody is told through `changed`.) */
+  forget(handleId: number): void {
+    this.common.delete(handleId);
+    for (const mine of this.own.values()) mine.delete(handleId);
   }
 
   // --- `MultiboardSuppressDisplay` ---------------------------------------------------------------
@@ -178,6 +190,40 @@ export class SeatScreens {
   view(rt: Runtime, hook: string, args: unknown[]): void {
     if (!this.onView) return;
     for (const seat of this.audience(rt, this.hostAlone(rt))) this.onView(seat, hook, args);
+  }
+
+  /** HOST of a live match: …and a call that drew in the world, for these players (game/mapPicture.ts). */
+  onPicture: ((seats: Iterable<number>, hook: string, args: unknown[], made?: unknown) => void) | null = null;
+  private elsewhere = ELSEWHERE;
+  /** One thing is being made by every machine, each with arguments of its own: the id it goes by. */
+  making: { id: number } | null = null;
+
+  /** The script drew something, and `made` is what our own screen calls it (nothing was drawn here
+   *  in another player's pass). Answers the id the script is given. */
+  drawn(rt: Runtime, hook: string, kind: PictureKind, args: unknown[], made?: unknown): unknown {
+    const theirs = rt.presentationOnly && kind !== "world";
+    if (kind === "makes") {
+      if (theirs) made = this.making?.id ?? this.elsewhere++;
+      else if (this.making) made = this.making.id = typeof made === "number" && made >= 0 ? made : this.elsewhere++;
+    }
+    this.onPicture?.(kind === "world" ? this.remote : this.audience(rt, this.hostAlone(rt)), hook, args, made);
+    return theirs && this.making ? undefined : made; // the handle is ours: theirs is the same one
+  }
+
+  /**
+   * `AddSpecialEffect(path, x, y)` with a path that is "" on every machine but one: the way a map
+   * shows one player an effect, since a thing made inside a `GetLocalPlayer` block would be a thing
+   * the others do not have. Every machine makes ONE, and the script holds one handle to it.
+   */
+  together<T>(ours: () => T, theirs: Iterable<() => unknown>): T {
+    this.making = { id: -1 };
+    try {
+      const made = ours();
+      for (const make of theirs) make();
+      return made;
+    } finally {
+      this.making = null;
+    }
   }
 
   changed(handleId: number, seats: Iterable<number>): void {
