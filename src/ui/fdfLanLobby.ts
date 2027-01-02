@@ -19,7 +19,7 @@ import { SEAT_COLORS } from "./hud";
 import type { FdfFrame } from "./fdf/parser";
 import { numProp, type FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
-import type { Option } from "./fdf/widgets";
+import { fitBeside, type Option } from "./fdf/widgets";
 import type { MeleeConfig } from "./lobby";
 import {
   BLURB_SCROLLBAR, BLURB_SCROLLBAR_FDF, INFO_ROWS, adopt, fillMapInfo, findFrame, layoutInfoPane,
@@ -619,6 +619,7 @@ export async function mountLanLobbyScreen(
   function render(s: FdfScreen): void {
     screen = s;
     s.setText("GameNameValue", setup?.gameName ?? lobby.snapshot.room?.name ?? "");
+    fitBeside(s.frame("GameNameLabel"), s.frame("GameNameValue"));
     // The start locations on the minimap wear the colours the rows have picked.
     const colorOf = (id: number): string => SEAT_COLORS[(setup?.slots.find((x) => x.id === id)?.color ?? id) % SEAT_COLORS.length];
     fillMapInfo(s, map.info, preview, minimapIcons, colorOf);
@@ -862,7 +863,7 @@ function buildLobbyRoot(lib: FdfLibrary, groups: Group[]): FdfFrame {
 
   // The player rows, and the bar that scrolls them — the same composition the Custom Game
   // screen uses (ui/playerSlots.ts).
-  adoptSlotRows(root, lib, groups, "TeamSetupContainer");
+  adoptSlotRows(root, lib, groups, "TeamSetupContainer", { widen: widescreen(ROWS_WIDEN) });
   // The file's 0.39 reaches past our chrome's panel: the fifteenth row was drawn across its bottom
   // rail. Whole rows, so a lobby at the top of its list never shows half of one.
   setProp(findFrame(root, "TeamSetupContainer"), "Height", [num(LOBBY_ROWS * ROW_PITCH)]);
@@ -942,6 +943,10 @@ function buildLobbyRoot(lib: FdfLibrary, groups: Group[]): FdfFrame {
   }
   return root;
 }
+
+/** How much wider than the file's the player rows are on a 16:9 screen, whose panel runs past them
+ *  on the right: room for a long name and for how much of the map that player has. */
+const ROWS_WIDEN = 0.05;
 
 /** How many player rows the lobby's panel has room for above its bottom rail. */
 const LOBBY_ROWS = 14;

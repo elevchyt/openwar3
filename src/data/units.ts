@@ -392,6 +392,11 @@ export interface UnitDef {
   /** UnitData `orientInterp` — which of nine curves the BODY comes round to a new facing along
    *  (sim/orient.ts). How it looks turning, never how soon it walks or swings. */
   orientInterp: number;
+  /** UnitUI `maxPitch` / `maxRoll` ("Maximum Pitch/Roll Angle (degrees)"): how far the body leans with
+   *  the slope it stands on, and `elevRad`, how far off it reads the ground (render/slopeLean.ts). */
+  maxPitch: number;
+  maxRoll: number;
+  elevRad: number;
   moveHeight: number; // fly altitude above ground (0 for ground units)
   /** UnitData `propWin` — the propulsion window, DEGREES: how far off its heading a unit may be
    *  and still move forward; past it, it turns on the spot (SimWorld.propWindowOf). What
@@ -903,6 +908,9 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       // row at all takes the default.
       turnRate: d ? num(d, "turnrate", 0) : 0.5,
       orientInterp: d ? num(d, "orientInterp", 0) : 0,
+      maxPitch: u ? num(u, "maxPitch", 0) : 0,
+      maxRoll: u ? num(u, "maxRoll", 0) : 0,
+      elevRad: u ? num(u, "elevRad", 0) : 0,
       moveHeight: d ? num(d, "moveheight", 0) : 0,
       propWin: d ? num(d, "propWin", 60) : 60,
       // Layering quirk: collision lives in UnitBalance.slk in the
@@ -1365,6 +1373,9 @@ export function destructibleUnitDef(d: {
     maxSpeed: 0,
     turnRate: 0,
     orientInterp: 0,
+    maxPitch: 0,
+    maxRoll: 0,
+    elevRad: 0,
     moveHeight: 0,
     propWin: 60,
     collision: d.radius,

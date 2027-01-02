@@ -247,6 +247,7 @@ export const SUITES = {
     "sim-attack-anim-test.cjs",
     "sim-ancient-anim-test.cjs",
     "render-swim-clip-test.cjs",
+    "render-slope-lean-test.cjs",
     "sim-aura-test.cjs",
     "sim-aura-clock-test.cjs",
     "sim-buff-recast-test.cjs",

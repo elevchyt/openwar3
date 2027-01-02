@@ -11,6 +11,7 @@ import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
 import { flyHeight } from "../sim/missile";
 import { FlyOver } from "../render/flyOver";
+import { DEG, leanQuat, slopeUnder } from "../render/slopeLean";
 import { footprintRadius, type PlacedFootprint, type Footprint } from "../sim/destructibles";
 import { GOLD_MINE_ID } from "../world/mapUnits";
 import { PlacedIndex, type PlacedRef } from "./placement";
@@ -378,8 +379,8 @@ export interface RingInfo {
 
 interface Entry {
   simId: number;
-  /** Drawn between steps (`lerpOn`): the body's last THREE step poses — base position and
-   *  facing, oldest first — that `interpolate` draws it between, and where it drew it last
+  /** Drawn between steps (`lerpOn`): the body's last THREE step poses — base position, facing
+   *  and the slope it stands on, oldest first — that `interpolate` draws it between, and where it drew it last
    *  (`lerpX`/`lerpY`). Ask `drawnX`/`bodyX`, never these: a match whose rules move to their
    *  thread, or a LAN client's, stops drawing between steps once it is loaded, and what these
    *  last held is where every unit STARTED. */
@@ -415,6 +416,11 @@ interface Entry {
   floorZ?: number;
   floorFoot?: number;
   floorEpoch?: number;
+  /** The slope of that floor, and how far this type may lean with it (render/slopeLean.ts). */
+  slopeX?: number;
+  slopeY?: number;
+  maxPitch?: number;
+  maxRoll?: number;
   liftFromSim?: boolean;
   /** How much higher this flyer rides for the trees under it (render/flyOver.ts), this frame. */
   over?: number;
@@ -6608,7 +6614,7 @@ export class RtsController {
    *  not glided: all three become the new pose. */
   private lerpTo(e: Entry, facing: number): void {
     const first = !e.lerpPoses;
-    const p = (e.lerpPoses ??= [new Float32Array(4), new Float32Array(4), new Float32Array(4)]);
+    const p = (e.lerpPoses ??= [new Float32Array(6), new Float32Array(6), new Float32Array(6)]);
     const old = p[0];
     p[0] = p[1];
     p[1] = p[2];
@@ -6617,6 +6623,8 @@ export class RtsController {
     old[1] = this.loc[1];
     old[2] = this.loc[2];
     old[3] = facing;
+    old[4] = this.slope[0];
+    old[5] = this.slope[1];
     if (first || Math.hypot(old[0] - p[1][0], old[1] - p[1][1]) > LERP_JUMP) {
       p[0].set(old);
       p[1].set(old);
@@ -6632,6 +6640,20 @@ export class RtsController {
     }
   }
 
+  /** What the floor does under a body that walks: kept with its height (`floorX`), for the same reason. */
+  private readSlope(e: Entry, u: RenderUnit): void {
+    const def = u.building || u.flying ? undefined : this.registry.get(e.typeId);
+    e.maxPitch = (def?.maxPitch ?? 0) * DEG;
+    e.maxRoll = (def?.maxRoll ?? 0) * DEG;
+    e.slopeX = e.slopeY = 0;
+    if (!def || !(e.maxPitch > 0 || e.maxRoll > 0)) return;
+    slopeUnder(this.floorSampler, u.x, u.y, def.elevRad, this.slope);
+    e.slopeX = this.slope[0];
+    e.slopeY = this.slope[1];
+  }
+  private readonly slope: [number, number] = [0, 0];
+  private readonly floorSampler: HeightSampler = (x, y) => this.groundOrDeck(x, y);
+
   /** Draw a gliding body at `u` along its three poses: 0 the oldest, 1 the middle, 2 the newest. */
   private placeLerp(e: Entry, u: number): void {
     const p = e.lerpPoses!;
@@ -6645,7 +6667,7 @@ export class RtsController {
     let df = to[3] - from[3];
     if (df > Math.PI) df -= 2 * Math.PI;
     else if (df < -Math.PI) df += 2 * Math.PI;
-    setZQuat(this.lerpQuat, from[3] + df * a);
+    leanQuat(this.lerpQuat, from[3] + df * a, from[4] + (to[4] - from[4]) * a, from[5] + (to[5] - from[5]) * a, e.maxPitch ?? 0, e.maxRoll ?? 0);
     placeInstance(e.unit.instance, this.loc, this.lerpQuat);
     e.lerpX = x;
     e.lerpY = y;
@@ -6852,8 +6874,12 @@ export class RtsController {
         e.floorZ = this.loc[2];
         e.floorFoot = e.footHalfW;
         e.floorEpoch = this.floorEpoch;
+        this.readSlope(e, u);
       }
       e.swims = this.swimming(e, u);
+      const level = u.flying || e.swims || e.floats || u.building;
+      this.slope[0] = level ? 0 : e.slopeX ?? 0;
+      this.slope[1] = level ? 0 : e.slopeY ?? 0;
       // A flyer rides OVER a wood. The slope is the trees' own; the catching-up is for a tree
       // felled, grown or netted down out of the way under it, which must not drop it in a frame.
       if (u.flying || e.over) {
@@ -6864,7 +6890,8 @@ export class RtsController {
       if (e.floats || e.swims) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor — and so does a swimmer
       this.loc[2] += e.moveHeight + (e.over ?? 0);
       const facing = this.sim.drawnFacing(e.simId);
-      setZQuat(this.quat, facing);
+      if (e.ride) setZQuat(this.quat, facing);
+      else leanQuat(this.quat, facing, this.slope[0], this.slope[1], e.maxPitch ?? 0, e.maxRoll ?? 0);
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
       else if (this.lerpOn) this.lerpTo(e, facing);
       else placeInstance(e.unit.instance, this.loc, this.quat);
@@ -14712,9 +14739,9 @@ function setZQuat(out: Float32Array, angle: number): void {
   out[3] = Math.cos(half);
 }
 
-// Extract the Z-rotation angle from a (near-Z) quaternion.
+// The facing in a body's quaternion, leaning or not (render/slopeLean.ts).
 function quatToZ(q: Float32Array): number {
-  return 2 * Math.atan2(q[2], q[3]);
+  return Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2]));
 }
 
 /** The weapon-target class a destructible def carries (see destructibleUnitDef): the

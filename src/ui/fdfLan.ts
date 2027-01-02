@@ -6,7 +6,7 @@ import type { MapPreview } from "../world/mapPreview";
 import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
-import type { ListItem } from "./fdf/widgets";
+import { fitBeside, fitLine, NAME_MIN_SCALE, unfitLine, type ListItem } from "./fdf/widgets";
 import { reachabilityLine, type LanLobby, type LobbyState } from "../net/lobby";
 import { cleanName, makeName } from "../net/wordFilter";
 import { RefreshCw, createElement as lucideIcon } from "lucide";
@@ -300,7 +300,9 @@ export async function mountLanScreen(
         // The KEY, not the relay's room id: with more than one machine's games in the list
         // those ids collide (src/net/lobby.ts `ListedRoom`).
         value: r.key,
-        label: `${r.name}${r.observers ? observersTag : ""} |cff${LABEL_GOLD}(${r.players}/${r.maxPlayers})|r`,
+        label: r.name,
+        // A long name is cut; who is in the game never is.
+        tail: `${r.observers ? `${observersTag.trim()} ` : ""}|cff${LABEL_GOLD}(${r.players}/${r.maxPlayers})|r`,
       })),
     );
     list?.setEnabled(true);
@@ -320,6 +322,7 @@ export async function mountLanScreen(
     // the create screen's slider (src/data/gameSpeed.ts) — Fast when the room does not say.
     const room = picked ? st.rooms.find((r) => r.key === picked) : null;
     s.setText("GameCreatorValue", room?.hostName ?? "");
+    fitBeside(s.frame("GameCreatorLabel"), s.frame("GameCreatorValue"));
     s.setText("GameSpeedValue", room ? gameSpeedLabel(toGameSpeed(room.speed), strings ?? null) : "");
     const speedValue = s.frame("GameSpeedValue");
     if (speedValue) speedValue.style.whiteSpace = "nowrap"; // "Fast (Default)" on one line
@@ -334,6 +337,12 @@ export async function mountLanScreen(
             : "No games found. Create one.",
       );
     }
+
+    // The line naming a map to download is held to ONE: a long name wrapped it up over the
+    // panel's title and down over our reachability line. Everything else there may wrap.
+    const info = s.frame("CustomCreateInfo");
+    if (info && missing && !st.error) fitLine(info, NAME_MIN_SCALE);
+    else if (info) unfitLine(info);
 
     // What the relay told us about this machine (`HostInfo`) — ours, not WC3's, in a frame of
     // our own under the screen's own sentence. Only the WARNING half: this screen says when

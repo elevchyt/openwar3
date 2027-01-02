@@ -11739,7 +11739,10 @@ export class MapViewerScene {
       inst.setParent?.(node); // ride the unit's own animated attachment point
       this.buffFxParented.set(key, { host, link: this.attachLink(simId) });
       if (fx.planted) {
-        this.buffFxPlanted.set(key, Float32Array.from(host.localRotation));
+        // The facing alone: a unit that leans with its slope (render/slopeLean.ts) hands none of it on.
+        const [x, y, z, w] = host.localRotation;
+        const half = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) / 2;
+        this.buffFxPlanted.set(key, Float32Array.of(0, 0, Math.sin(half), Math.cos(half)));
         this.plantBuffFx(key, inst, host);
       }
     } else {
@@ -11779,10 +11782,9 @@ export class MapViewerScene {
   /**
    * Hold a PLANTED buff model (BuffFx.planted) at the facing it landed with. It stays parented
    * to its attachment point — so it still sits where the body is, sways with the bone and
-   * scales with the model — and only the holder's FACING is taken back out: the instance's own
-   * rotation is the inverse of the unit's turn since then, `conj(facing now) × facing then`.
-   * Both are pure turns about Z (rts writes the facing as one), so that is exact for the turn
-   * and leaves the bone's own motion alone. A no-op for any other buff model.
+   * scales with the model — and only the holder's own TURN is taken back out, the lean it has on a
+   * slope with it: the instance's rotation is `conj(the unit's now) × the facing it landed at`, which
+   * leaves the bone's own motion alone. A no-op for any other buff model.
    */
   private plantBuffFx(key: string, inst: SpawnInstance, host: SpawnInstance): void {
     const landed = this.buffFxPlanted.get(key);

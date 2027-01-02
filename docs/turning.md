@@ -25,6 +25,14 @@ There is no turn-rate **gameplay constant**: turning is per unit type. The one c
 `AttackHalfAngle` (`Units\MiscData.txt`, 0.5 rad), which a swing and an aimed cast wait on, and which a
 map's own `war3mapMisc.txt` may restate.
 
+## The lean
+
+What walks leans with the slope it stands on ([`src/render/slopeLean.ts`](../src/render/slopeLean.ts)), nose to
+tail as far as its row's `maxPitch` and side to side as far as `maxRoll` (`Units\UnitUI.slk`, degrees): 45 and 10
+for a bear or a wolf, 10 and 10 for a Footman. It is the picture's alone. Flyers, ships, swimmers and buildings are
+drawn level. The ground is read `elevRad` to each side, and a drop steeper than 60 degrees is an edge, not
+a slope; those two are ours. `elevPts` (height from several points) is not read.
+
 ## What waits on the aim
 
 - **The propulsion window** (`UnitData` `propWin`, degrees; `uprw`; `SetUnitPropWindow`): further off

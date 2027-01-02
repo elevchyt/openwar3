@@ -31,7 +31,7 @@ async function pack(name, what, cwd = src) {
 }
 const MPQ = "MPQ\x1a and then some";
 put("voices/Pack v1/README.txt", "\ufeffVoices.\r\nSecond line.");
-put("voices/Pack v1/Sound/a.wav", "voice"); put("voices/Pack v1/Units/u.txt"); put("voices/Pack v1/Install.exe"); put("voices/Pack v1/Units/x.dll");
+put("voices/Pack v1/Sound/a.wav", "voice"); put("voices/Pack v1/Units/u.txt"); put("voices/Pack v1/Bandit_Skin.blp"); put("voices/Pack v1/Install.exe"); put("voices/Pack v1/Units/x.dll");
 put("game/War/War Mod.mpq", MPQ); put("game/War/War Mod.exe"); put("game/English/WarTW", MPQ);
 put("part1/Textures/one.blp"); put("part2/textures/two.blp");
 put("nothing/setup.exe"); put("nothing/notes.txt");
@@ -65,7 +65,7 @@ try {
   ok("programs are not kept", !existsSync(join(files, "Install.exe")) && !existsSync(join(files, "Units/x.dll")));
   ok("the download and the unpacking are both told", stages.has("download") && stages.has("unpack"));
   const [row] = await store.list();
-  ok("the row says what it is", row.title === "Voices" && row.from === "a site" && row.file === "voices.zip" && row.files === 3 && row.enabled, JSON.stringify(row));
+  ok("the row says what it is", row.title === "Voices" && row.from === "a site" && row.file === "voices.zip" && row.files === 4 && row.enabled, JSON.stringify(row));
   ok("its readme is its description", row.about === "Voices.\nSecond line.", JSON.stringify(row.about));
 
   const war = await store.importFiles([join(out, "game.zip")], { title: "" });
@@ -75,6 +75,8 @@ try {
   const two = await store.importFiles(["part1.zip", "part2.zip"].map((n) => join(out, n)), { title: "Two" });
   const list = await store.list();
   ok("two files picked as one mod", list[0].id === two && list[0].files === 2);
+  const voice = (await store.started()).find((m) => m.id === voices);
+  ok("a texture beside the folders is one of its files, and the readme is not", !!voice && voice.paths.includes("Bandit_Skin.blp") && !voice.paths.some((p) => /readme/i.test(p)), voice?.paths.join());
   ok("a new mod goes on top", list.map((m) => m.id).join() === [two, parts, war, voices].join());
   ok("shared files are counted", list[1].shares[two] === 2, JSON.stringify(list[1].shares));
   await store.importFiles([join(out, "sound2.zip")], { title: "Case" });

@@ -1,6 +1,8 @@
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { ProgressBarScene, PROGRESS_BAR_H, PROGRESS_BAR_W } from "../render/progressBarScene";
 import type { DataSource } from "../vfs/types";
+import { findFrame, nudgeY } from "./mapBrowser";
+import { wc3ToHtml } from "./wc3Text";
 
 // The dialog Warcraft III showed while something downloaded: `BattleNetPatchDialog`
 // (`UI\FrameDef\Glue\MainMenu.fdf`), the box the game put up while Battle.net handed it a patch —
@@ -31,6 +33,10 @@ const DIALOG_W = 0.35;
  */
 const BAR_BOTTOM = 0.06;
 
+/** How far the title (and the info chained under it) is lifted for a second info line: the
+ *  file's own place for them leaves one line above the bar. Measured off the running dialog. */
+const TWO_LINE_LIFT = 0.012;
+
 /** How much larger than authored the bar is drawn. Ours: at the art's own 0.229 it read small
  *  in a 0.35 box. Uniform, so the border's end caps keep their shape. */
 const BAR_SCALE = 1.15;
@@ -39,7 +45,8 @@ export interface PatchDialogOptions {
   container: HTMLElement;
   vfs: DataSource;
   title: string;
-  info: string;
+  /** What is being fetched: one line, or TWO, which lift the title a little to make the room. */
+  info: string | readonly string[];
   /** Marks the scrim, so a caller's own styles and a test can find the box. */
   className: string;
   /** The button or Escape. The dialog is already gone when this runs. */
@@ -48,8 +55,8 @@ export interface PatchDialogOptions {
 
 export interface PatchDialog {
   setProgress(fraction: number): void;
-  /** Rewrite the one line while it runs (it stays one line — see `finish`). */
-  setInfo(info: string): void;
+  /** Rewrite the info while it runs, in as many lines as it was opened with (see `finish`). */
+  setInfo(info: string | readonly string[]): void;
   /**
    * The run is over: a new title and line, the button reads OK, and — when `withBar` is false —
    * the bar and its percentage go and the line may WRAP. While the bar is up the line is held to
@@ -62,6 +69,7 @@ export interface PatchDialog {
 
 /** Put the dialog up, the bar at zero. Rejects only if the FDF itself cannot be mounted. */
 export async function showPatchDialog(opts: PatchDialogOptions): Promise<PatchDialog> {
+  const twoLines = typeof opts.info !== "string";
   const scrim = document.createElement("div");
   scrim.className = `glue-dialog-scrim dimmed patch-dialog ${opts.className}`;
   opts.container.appendChild(scrim);
@@ -99,7 +107,13 @@ export async function showPatchDialog(opts: PatchDialogOptions): Promise<PatchDi
       fdfPath: MAIN_MENU_FDF,
       rootFrame: "BattleNetPatchDialog",
       centerRoot: true,
-      textOverrides: { PatchTitleText: opts.title, PatchInfoText: opts.info },
+      buildRoot: (lib) => {
+        const root = lib.resolveRoot("BattleNetPatchDialog");
+        if (!root) throw new Error("MainMenu.fdf: no BattleNetPatchDialog frame");
+        if (twoLines) nudgeY(findFrame(root, "PatchTitleText"), TWO_LINE_LIFT); // the info hangs off it
+        return root;
+      },
+      textOverrides: { PatchTitleText: opts.title, PatchInfoText: typeof opts.info === "string" ? opts.info : "" },
       // Cancel while it runs, OK once it has finished — one button, as the patch box has.
       handlers: { PatchButton: () => dismiss() },
     });
@@ -117,6 +131,21 @@ export async function showPatchDialog(opts: PatchDialogOptions): Promise<PatchDi
   // prints its own.
   const info = s.frame("PatchInfoText");
   if (info) Object.assign(info.style, { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+  /** The info while it runs. Several lines are blocks of their own, each with its ellipsis. */
+  const showInfo = (text: string | readonly string[]): void => {
+    if (typeof text === "string") return s.setText("PatchInfoText", text);
+    const span = info?.querySelector("span");
+    if (!info || !span) return;
+    Object.assign(info.style, { height: "auto", overflow: "visible" });
+    Object.assign(span.style, { display: "block", width: "100%", textAlign: "center" });
+    span.replaceChildren(...text.map((t) => {
+      const row = document.createElement("div");
+      row.className = "patch-dialog-line";
+      row.innerHTML = wc3ToHtml(t);
+      return row;
+    }));
+  };
+  showInfo(opts.info);
   const own = s.frame("PatchProgressText");
   if (own) own.hidden = true;
 
@@ -177,7 +206,7 @@ export async function showPatchDialog(opts: PatchDialogOptions): Promise<PatchDi
 
   return {
     setProgress,
-    setInfo: (text) => { if (open) s.setText("PatchInfoText", text); },
+    setInfo: (text) => { if (open) showInfo(text); },
     finish: (titleText, infoText, withBar = true) => {
       if (!open) return;
       if (!withBar) {

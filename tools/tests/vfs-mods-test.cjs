@@ -92,6 +92,16 @@ const slk = (rows) => ["ID;PWXL;N;E", ...rows.flatMap((r, y) => r.map((v, x) => 
   check("…a tileset, with no outer folder", modGamePath("_tilesets/z.w3mod/ReplaceableTextures/Cliff/Cliff0.dds"), "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.dds");
   check("…its HD graphics are not ours to draw", modGamePath("war3.w3mod/_hd.w3mod/Units/x.mdx"), null);
   check("a readme stands for nothing", modGamePath("readme.txt"), null);
+  check("…but a texture beside the folders is one a model names with no folder", modGamePath("Bandit_Skin.blp"), "Bandit_Skin.blp");
+
+  // A picture where no one has one is the mod's own by that name (Rebirth's Ancient of Wonders).
+  const stray = new ModsDataSource(source({ "Textures\\Dust.blp": "game dust" }), [
+    mod("above", { "Units/A/Skin.tga": "above skin", "Units/A/Dust.blp": "above dust", "Units/A/Icon.blp": "above icon", "Units/A/Both.blp": "above both" }), mod("below", { "Both.blp": "below both", "Units/A.txt": "" }),
+  ]);
+  const got = (p) => dec(stray.rawBytes(p));
+  check("a picture named with no folder, and by its other kind", [got("skin.tga"), got("Skin.blp"), stray.exists("Textures\\Skin.blp")], ["above skin", "above skin", true]);
+  check("…never in place of the game's, or of a mod's that is where it is named", [got("Textures\\Dust.blp"), got("Both.blp")], ["game dust", "below both"]);
+  check("…and a missing icon stays missing", [got("ReplaceableTextures\\CommandButtons\\Icon.blp"), got("UI\\Icon.blp"), stray.exists("Nobody.blp")], [null, null, false]);
 
   // The ground's later names: Classic Remastered's cliffs, and its terrain pack's `_diffuse`.
   const ground = new ModsDataSource(source({ "TerrainArt\\Ruins\\Ruins_Dirt.blp": "game dirt", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp": "game cliff", "Z.mpq:ReplaceableTextures\\Cliff\\Cliff1.blp": "game cliff 1" }), [

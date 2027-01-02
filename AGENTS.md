@@ -743,7 +743,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `propWin` or `SetUnitFacing`. A unit has TWO facings: `facing` is where it is AIMED (turn rate,
   no ceiling; walks, swings and casts wait on it) and `bodyFacing` is what is DRAWN and what
   `GetUnitFacing` answers (the `orientInterp` curves in [`src/sim/orient.ts`](src/sim/orient.ts),
-  measured frame by frame off the real client). Never gate a rule on the body. That doc also has
+  measured frame by frame off the real client). Never gate a rule on the body. A walker also LEANS with its slope
+  (`render/slopeLean.ts`, the row's `maxPitch`/`maxRoll`), so read a facing off a model with `quatToZ` alone. That doc also has
   the recipe for running the real 1.30.4 client silently to measure anything a trigger can log.
 - **Surrounds & body-blocking:** read [`docs/surrounds.md`](docs/surrounds.md) before touching
   `issueFollow`/`tickFollow`, `bodyBlocks` or a Stop. A Move on a unit is a FOLLOW that stops within

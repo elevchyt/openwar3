@@ -366,6 +366,9 @@ body.in-game {
 /* The patch dialog (ui/patchDialog.ts — Voice Control's model, a LAN game's map): the Battle.net progress bar, a canvas laid
    over the dialog where its FDF sprite sits. Fixed, because it is placed in viewport pixels off the
    dialog's own rect; above the dialog's frames, and deaf to the mouse like them. */
+/* A download told in two lines (ui/patchDialog.ts): what, then how much and from whom. Each is
+   cut with an ellipsis on its own, so a long map name never costs the line under it. */
+.patch-dialog-line { padding: 0 0.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .patch-dialog-bar { position: fixed; z-index: 1; pointer-events: none; }
 .patch-dialog-percent {
   position: fixed;
@@ -4770,6 +4773,10 @@ body.in-game .fdf-screen.fdf-ingame {
 /* The row's badge (folder, or the melee icon with the map's player count in it) — the
    reference's is a good half again the height of the row's text. */
 .fdf-list-icon { width: 1.45em; height: 1.45em; flex: 0 0 auto; }
+/* The row is a flex box, so its own ellipsis never applied: the label is the part that gives
+   way, and the tail (a game's "(1/2)") is never cut. */
+.fdf-list-row:not(.wrap) > .fdf-list-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fdf-list-tail { flex: 0 0 auto; }
 
 /* A control at the end of a row (ListItem.action) — ours, for a list of things the player
    MANAGES rather than picks from. Pushed to the far end so a column of them lines up, and quiet

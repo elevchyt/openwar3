@@ -332,6 +332,9 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   umvh: (d, v) => { d.moveHeight = n(v); },
   umvr: (d, v) => { d.turnRate = n(v); },
   uori: (d, v) => { d.orientInterp = n(v); }, // "Art - Orientation Interpolation" (sim/orient.ts)
+  umxp: (d, v) => { d.maxPitch = n(v); }, // "Art - Maximum Pitch Angle (degrees)" (render/slopeLean.ts)
+  umxr: (d, v) => { d.maxRoll = n(v); },
+  uerd: (d, v) => { d.elevRad = n(v); }, // "Art - Elevation - Sample Radius"
   uprw: (d, v) => { d.propWin = n(v); }, // "Art - Propulsion Window (degrees)" (SimWorld.propWindowOf)
 
   // --- Pathing --------------------------------------------------------------------
@@ -486,10 +489,9 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   ubpr: "no per-bone art overrides (Boneprops)",
   ussi: "no score screen (ScoreScreenIcon)",
   utaa: "no per-unit Targetart hook",
-  uept: "no elevation sampling (elevPts)", uerd: "no elevation sampling (elevRad)",
+  uept: "no height sampling (elevPts)",
   ufrd: "fog radius is taken from sight, not fogRad",
   ulos: "no fat line-of-sight (fatLOS)", uver: "a map's own fileVerFlags (the table's `_V1` twin is picked at load, units.ts unitModelPath)",
-  umxp: "no terrain pitch/roll on models (maxPitch)", umxr: "no terrain pitch/roll on models (maxRoll)",
   uscb: "no bull-scaling (scaleBull)",
   usew: "no selection circle on water flag", ushr: "no shadow-on-water flag",
   utcc: "no custom team colour (customTeamColor)", utco: "no team-colour override (teamColor)",

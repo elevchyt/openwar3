@@ -272,9 +272,10 @@ export function fillForceLabels(s: FdfScreen, groups: Group[]): void {
  * PlayerSlot declares its own Height (0.025) and chains its five widgets left-to-right off its
  * own LEFT edge, so only the y is ours. Hand the result to `adopt(root, container, …)`.
  */
-export function buildSlotRows(lib: FdfLibrary, groups: Group[], container: string): FdfFrame[] {
+export function buildSlotRows(lib: FdfLibrary, groups: Group[], container: string, online?: OnlineRows): FdfFrame[] {
   const slot = lib.resolveRoot("PlayerSlot");
   if (!slot) return [];
+  if (online) fitOnlineRow(slot, online);
   setProp(findFrame(slot, "HandicapMenu"), "Width", [num(HANDICAP_WIDTH)]);
   const built: FdfFrame[] = [];
   let y = 0;
@@ -314,8 +315,8 @@ export function buildSlotRows(lib: FdfLibrary, groups: Group[], container: strin
  * (ui/fdf/widgets.ts `buildScrollFrame`), and the bar is drawn only while the rows overrun the
  * box, so a lobby that fits has none.
  */
-export function adoptSlotRows(root: FdfFrame, lib: FdfLibrary, groups: Group[], container: string): void {
-  const rows = buildSlotRows(lib, groups, container);
+export function adoptSlotRows(root: FdfFrame, lib: FdfLibrary, groups: Group[], container: string, online?: OnlineRows): void {
+  const rows = buildSlotRows(lib, groups, container, online);
   const bar = lib.resolveRoot("StandardScrollBarTemplate");
   if (bar) {
     bar.name = "TeamSetupScrollBar";
@@ -327,9 +328,39 @@ export function adoptSlotRows(root: FdfFrame, lib: FdfLibrary, groups: Group[], 
     // TOPLEFT and do not move; the chrome's panel has the room.
     const box = findFrame(root, container);
     const barW = numProp(bar, "Width") ?? 0.0165;
-    setProp(box, "Width", [num(((box && numProp(box, "Width")) ?? TEAM_SETUP_W) + barW + ROW_INDENT)]);
+    setProp(box, "Width", [num(((box && numProp(box, "Width")) ?? TEAM_SETUP_W) + barW + ROW_INDENT + (online?.widen ?? 0))]);
   }
   adopt(root, container, rows);
+}
+
+/** What the game lobby's rows need that the Custom Game screen's do not. */
+export interface OnlineRows {
+  /** How much wider than the file's the rows may be: the room this screen's panel has beside them. */
+  widen: number;
+}
+
+/** PlayerSlot.fdf's own `DownloadValue` and `NameMenu` widths, and the gap between the two. */
+const FILE_DOWNLOAD_W = 0.0225;
+const FILE_DOWNLOAD_GAP = 0.0035;
+const FILE_NAME_W = 0.178125;
+/** The column as the lobby draws it. The file's holds "42%" in the engine's font and no more in
+ *  ours: "100%" ran under the name box. So it is as wide as "100%" at the row's own type size
+ *  (0.011, every box's), set against its right edge so that the figures line up, with the same
+ *  clear space before the name box whatever they say. */
+const DOWNLOAD_W = 0.031;
+const DOWNLOAD_GAP = 0.0065;
+const DOWNLOAD_FONT = 0.011;
+
+/** Room for the map-download figure, and the rest of `widen` for the player's name. */
+function fitOnlineRow(slot: FdfFrame, online: OnlineRows): void {
+  const pct = findFrame(slot, "DownloadValue");
+  setProp(pct, "Width", [num(DOWNLOAD_W)]);
+  setProp(pct, "FrameFont", [str("MasterFont"), num(DOWNLOAD_FONT), str("")]);
+  setProp(pct, "FontJustificationH", [arg("JUSTIFYRIGHT")]);
+  const name = findFrame(slot, "NameMenu");
+  const taken = DOWNLOAD_W + DOWNLOAD_GAP - FILE_DOWNLOAD_W - FILE_DOWNLOAD_GAP;
+  setProp(name, "Width", [num(FILE_NAME_W + online.widen - taken)]);
+  setProp(name, "SetPoint", [arg("LEFT"), str("DownloadValue"), arg("RIGHT"), num(DOWNLOAD_GAP), num(0)]);
 }
 
 /** TeamSetupContainer's width in both files — the rows' own. */

@@ -2,6 +2,7 @@ import type { FdfFrame } from "./parser";
 import { firstProp, hasFlag, strProp } from "./library";
 import { wc3ToHtml } from "../wc3Text";
 import { setGameTip } from "../gameTip";
+import { gameFontsReady, onGameFontsReady } from "../gameFont";
 
 // The interactive FDF widgets beyond the button family (issue #61): EDITBOX (text
 // input), POPUPMENU (the race / team / colour / handicap dropdowns) and the LISTBOX-
@@ -25,6 +26,9 @@ export interface Option {
 export interface ListItem {
   value: string;
   label: string;
+  /** Printed after the label and never cut: what a long label gives way to (a game's "(1/2)"
+   *  behind a name somebody typed). Markup, like the label. */
+  tail?: string;
   /** A label too long for the row WRAPS onto further lines instead of being cut short with an
    *  ellipsis — for a list whose rows are named by the player (the replay list). A coloured run
    *  inside it (a version note) stays in one piece. */
@@ -349,7 +353,7 @@ export interface PopupOptions {
  * Exported for the panels that stamp one-line rows out of templates (the quest log's
  * titles): same policy, same floor — shrink first, ellipsis last, never wrap.
  */
-export function fitLabel(span: HTMLElement): void {
+export function fitLabel(span: HTMLElement, minScale = 0): void {
   const box = span.parentElement;
   if (!box) return;
   // The frame's declared size, kept aside: every call starts from it, or a long label would
@@ -360,7 +364,8 @@ export function fitLabel(span: HTMLElement): void {
   const style = getComputedStyle(box);
   const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   if (room <= 0) return;
-  for (let size = declared; span.scrollWidth > room && size > MIN_LABEL_PX; size -= 0.5) {
+  const floor = Math.max(MIN_LABEL_PX, declared * minScale);
+  for (let size = declared; span.scrollWidth > room && size > floor; size -= 0.5) {
     box.style.fontSize = `${size - 0.5}px`;
   }
 }
@@ -373,8 +378,10 @@ const MIN_LABEL_PX = 8;
  * Pin a TEXT frame's element to ONE line: no wrapping ever — shrink to fit down to the
  * floor, ellipsis beyond it. The renderer's default TEXT is `pre-wrap` (a description
  * wants its line breaks), so a row label that must never wrap opts in here.
+ * `minScale` raises the floor to that share of the frame's own type, for a line whose
+ * neighbours keep theirs: a name somebody typed is cut before it is set half their size.
  */
-export function fitLine(el: HTMLElement): void {
+export function fitLine(el: HTMLElement, minScale = 0): void {
   const span = el.querySelector("span");
   if (!span) return;
   el.style.whiteSpace = "nowrap"; // inline, because paintText set pre-wrap inline
@@ -382,7 +389,44 @@ export function fitLine(el: HTMLElement): void {
   span.style.overflow = "hidden";
   span.style.textOverflow = "ellipsis";
   span.style.maxWidth = "100%";
-  fitLabel(span);
+  fitLabel(span, minScale);
+}
+
+/** Undo `fitLine`, for a frame whose next words may wrap. */
+export function unfitLine(el: HTMLElement): void {
+  const span = el.querySelector("span");
+  el.style.whiteSpace = "pre-wrap";
+  if (el.dataset.fdfFont) el.style.fontSize = `${el.dataset.fdfFont}px`;
+  if (span) Object.assign(span.style, { display: "", overflow: "", textOverflow: "", maxWidth: "" });
+}
+
+/** The least of its own type size a typed name is set at before the ellipsis takes over. */
+export const NAME_MIN_SCALE = 0.8;
+
+/**
+ * Keep a value off the label it shares a line with.
+ *
+ * The files lay both over ONE box, the label justified left and the value right ("Game Name:"
+ * and the name), so a value longer than what the label leaves ran under it, and on past that
+ * wrapped up out of the panel. The value's box is cut to start where the label's words end, and
+ * the words fitted into it. Call it after every `setText`.
+ */
+export function fitBeside(label: HTMLElement | null, value: HTMLElement | null): void {
+  const words = label?.querySelector("span");
+  if (!label || !value || !words) return;
+  const left = parseFloat(value.dataset.baseLeft ?? (value.dataset.baseLeft = value.style.left));
+  const width = parseFloat(value.dataset.baseW ?? (value.dataset.baseW = value.style.width));
+  if (!Number.isFinite(left) || !Number.isFinite(width)) return;
+  const taken = words.offsetWidth + 0.6 * parseFloat(getComputedStyle(label).fontSize);
+  if (!words.offsetWidth || taken >= width) return;
+  value.style.left = `${left + taken}px`;
+  value.style.width = `${width - taken}px`;
+  fitLine(value, NAME_MIN_SCALE);
+  // Measured in the fallback face, both are the wrong width once the game's lands (issue #82).
+  if (!gameFontsReady() && !value.dataset.refit) {
+    value.dataset.refit = "1";
+    onGameFontsReady(() => { if (value.isConnected) fitBeside(label, value); });
+  }
 }
 
 /** The dropdown that is currently open, if any. Only ever one, as in the game: opening a
@@ -663,8 +707,15 @@ export function buildList(el: HTMLElement, f: FdfFrame, scale: number, bar?: Scr
       // A map's name is WC3 markup, not plain text — a custom map's author colours it
       // ("|cffffaa00Extreme Candy War 2004|r") and the game paints those colours rather than
       // spelling the codes out.
+      label.className = "fdf-list-label";
       label.innerHTML = wc3ToHtml(it.label);
       row.appendChild(label);
+      if (it.tail) {
+        const tail = document.createElement("span");
+        tail.className = "fdf-list-tail";
+        tail.innerHTML = wc3ToHtml(it.tail);
+        row.appendChild(tail);
+      }
       if (it.action) {
         const action = document.createElement("button");
         action.type = "button";

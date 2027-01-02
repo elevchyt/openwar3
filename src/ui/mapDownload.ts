@@ -102,7 +102,7 @@ export async function showMapDownload(opts: MapDownloadOptions): Promise<{ key: 
     container: opts.container,
     vfs: opts.vfs,
     title: opts.string("DOWNLOADING_MAP") ?? TEXT.title,
-    info: line(opts.mapName, opts.hostName, null),
+    info: lines(opts.mapName, opts.hostName, null),
     className: "map-download",
     onClose: () => {
       if (running) {
@@ -138,7 +138,7 @@ export async function showMapDownload(opts: MapDownloadOptions): Promise<{ key: 
     const bytes = await fetchMap(lobby.mapWire(), opts.mapPath, (fraction, total) => {
       if (size === null) {
         size = total;
-        dialog.setInfo(line(opts.mapName, opts.hostName, total));
+        dialog.setInfo(lines(opts.mapName, opts.hostName, total));
       }
       dialog.setProgress(fraction);
       got = { fraction, bytes: Math.round(fraction * total) };
@@ -189,9 +189,10 @@ export async function showMapDownload(opts: MapDownloadOptions): Promise<{ key: 
   return closed;
 }
 
-/** The running line: which map, from whom, and (once the first piece has said) how big. One
- *  line, because it sits directly over the bar (patchDialog.ts `finish`). */
-function line(mapName: string, hostName: string, bytes: number | null): string {
-  const size = bytes === null ? "" : ` (${(bytes / (1024 * 1024)).toFixed(1)} MB)`;
-  return `${mapName}${size} from ${hostName}`;
+/** What the box says while it runs: the map on one line, and under it from whom and (once the
+ *  first piece has said) how big. Two lines, each cut by itself, because a custom map's name can
+ *  fill the box alone and then hid both. */
+function lines(mapName: string, hostName: string, bytes: number | null): string[] {
+  const size = bytes === null ? "From" : `${(bytes / (1024 * 1024)).toFixed(1)} MB from`;
+  return [mapName, `${size} ${hostName}`];
 }

@@ -60,6 +60,9 @@ function groundNames(key: string): string[] {
 /** Where the importer puts the files of a pack with no game folders (electron/modStore.mjs). */
 const LOOSE = "_loose/";
 const ART = /\.(mdx|blp|dds|tga|wav|mp3|flac|ogg)$/i;
+const ROOT_ART = /\.(mdx|blp|dds|tga)$/i;
+const IMAGE = /\.(blp|dds|tga)$/i;
+const STRAY = /^(?!replaceabletextures\\|ui\\|[a-z]\.mpq:).*\.(blp|dds|tga)$/;
 const baseName = (key: string): string => key.slice(key.lastIndexOf("\\") + 1);
 
 /** How much of what HD models are made from is kept at hand (`lately`). */
@@ -78,7 +81,9 @@ const ROWS = /\.slk$|^units\\(?!command|misc)[^\\]*\.txt$/;
  *  `_hd.w3mod` is for graphics we do not draw. */
 export function modGamePath(path: string): string | null {
   const parts = path.split("/");
-  if (parts.length < 2) return null; // a readme beside the folders
+  // Beside the folders: a texture its models name with no folder (Rebirth's Bandit_Skin.blp, a hundred
+  // more), which the game looks for at its own root. Anything else there is a readme.
+  if (parts.length < 2) return ROOT_ART.test(path) ? path : null;
   if (!parts.some((p) => /\.w3mod$/i.test(p))) return parts.join("\\");
   let name = "";
   for (const [i, p] of parts.entries()) name += p + (i === parts.length - 1 ? "" : /\.w3mod$/i.test(p) ? ":" : "/");
@@ -185,19 +190,43 @@ export class ModsDataSource implements DataSource {
     return undefined;
   }
 
+  /** Each mod's pictures by file name alone, made the first time one is missing. */
+  private readonly pictures = new Map<ModFiles, Map<string, string>>();
+
+  /**
+   * A picture its model names where neither a mod nor the game has one: with no folder, or in another
+   * than it is in. Rebirth's Ancient of Wonders, its Juggernaut and seventy-five particle clouds do,
+   * and each picture is in the mod under that name. The game's own folders of icons and skins are left
+   * out: there, a file that is missing is an answer.
+   */
+  private strayIn(mod: ModFiles, key: string): Hit | undefined {
+    let named = this.pictures.get(mod);
+    if (!named) {
+      this.pictures.set(mod, (named = new Map()));
+      for (const path of mod.paths) {
+        const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+        if (IMAGE.test(name) && !path.startsWith(LOOSE) && !named.has(name)) named.set(name, path);
+      }
+    }
+    const stem = baseName(key).replace(IMAGE, "");
+    const path = [baseName(key), ...[".blp", ".dds", ".tga"].map((e) => stem + e)].map((n) => named.get(n)).find((p) => p);
+    return path ? { mod, read: () => mod.read(path).catch(() => null), readSync: () => mod.readSync(path) } : undefined;
+  }
+
   /** Who answers for `path`, highest priority first. */
   private find(path: string): Hit[] {
     const key = normalizeMpqPath(path).toLowerCase();
     const names = this.names(key);
     if (names.length > 1 || ART.test(key)) {
       // The higher mod wins whatever it calls the file; one mod with both means each by its name.
-      return this.mods.flatMap((mod) => {
+      const own = this.mods.flatMap((mod) => {
         for (const n of names) {
           const hit = this.inMod(mod, n);
           if (hit) return [hit];
         }
         return this.leavesIn(mod, key) ?? (this.loose.size ? this.looseIn(mod, names) : undefined) ?? [];
       });
+      return own.length || !STRAY.test(key) || this.base.exists(path) ? own : this.mods.flatMap((mod) => this.strayIn(mod, key) ?? []);
     }
     const all = (k: string): Hit[] => this.mods.flatMap((mod) => this.inMod(mod, k) ?? []);
     const own = all(key);

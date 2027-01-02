@@ -33,6 +33,8 @@ const GAME_DIRS = new Set([
   "war3.w3mod", "_hd.w3mod", "_locales", "melee_v0", "custom_v0", "custom_v1",
 ]);
 const GAME_FILE = /\.(mdx|mdl|blp|dds|tga|wav|mp3|flac|slk|fdf|w3x|w3m|w3n|mpq)$/i;
+/** What a model names with no folder at all: a texture at the top of the mod is at the top of the game. */
+const ROOT_ART = /\.(mdx|blp|dds|tga)$/i;
 const PROGRAM = /\.(exe|dll|msi|com|bat|cmd|ps1|vbs|scr|reg|lnk|sh|asi|mix)$/i;
 /** Archives inside the archive that are opened when it holds no game files itself (a mod in parts). */
 const MAX_INNER = 40;
@@ -154,7 +156,7 @@ function oneLanguage(archives) {
 }
 
 /** Every file under `dir`: how many, how big, and the game paths two mods can clash on. A file at
- *  the root is a readme or an archive, and has no game path. `paths`: in lower case → as the disk has it.
+ *  the root is art (`ROOT_ART`), or else a readme or an archive, which have no game path. `paths`: in lower case → as the disk has it.
  *  `archives`: the MPQs to read. `game`: one of them is a whole game. `locked`: one says it is an MPQ and is not. */
 async function measure(dir) {
   const paths = new Map();
@@ -176,7 +178,7 @@ async function measure(dir) {
         const mpq = await peekMpq(full);
         if (mpq) archives.push({ path, size, game: mpq.game });
         else locked = true;
-      } else if (at !== dir) paths.set(path.toLowerCase(), path);
+      } else if (at !== dir || ROOT_ART.test(e.name)) paths.set(path.toLowerCase(), path);
     }
   }
   archives = oneLanguage(archives);

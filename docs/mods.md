@@ -46,6 +46,10 @@ Most mods are made for Reforged, whose names are not 1.30.4's. A lookup tries th
 - the file's name ALONE, for a pack made for a map's Import Manager (Classic HD): `TownHall.mdx` and its
   textures in no game folder. The importer puts those under `_loose/`, except a texture its readme gives a
   path for ("X.blp => Textures/X.blp", `placeByReadme`).
+- Art at the very top of a mod, beside its folders, is at the top of the game: Rebirth keeps three hundred
+  textures there (`Bandit_Skin.blp`) and its models name them with no folder. Anything else there is a readme.
+- A picture named where neither a mod nor the game has one is looked for by its file name in the mod
+  (`strayIn`), except under `ReplaceableTextures\` and `UI\`, where a missing file is an answer.
 
 A mod's textures may also stop their mipmaps early, which WebGL 1 draws as BLACK. `src/render/ddsMipmaps.ts`
 and `src/render/blpMipmaps.ts` make the levels a file lacks. Or a file HAS them and its header does not say so
