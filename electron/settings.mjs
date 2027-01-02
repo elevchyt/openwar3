@@ -12,7 +12,8 @@
 // in — so it is always written out by name. A fourth is only ever written by hand:
 // `"displayBackend": "wayland"` keeps a Wayland session's native window (electron/linuxDisplay.mjs).
 // So is `"confineMouse": false`, which lets the mouse leave the window in the middle of a match
-// (electron/mouseConfine.mjs).
+// (electron/mouseConfine.mjs). `graphicsCard` is which card draws on a machine with two
+// (electron/graphicsCard.mjs); deleting it is the system's own choice.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

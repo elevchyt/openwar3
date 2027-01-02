@@ -54,6 +54,11 @@ interface NativeBridge {
     set(rung: Renderer): Promise<void>;
     ok(): Promise<void>;
   };
+  /** Options → Video → "Graphics Card" (electron/graphicsCard.mjs). Absent on an older shell. */
+  graphicsCard?: {
+    get(): Promise<GraphicsCardState>;
+    set(card: GraphicsCard): Promise<void>;
+  };
   /** The window is closing; the shell waits for `fn` before it does. `ask` is true while nobody has
    *  confirmed the close, and `false` back keeps the window open. Absent on an older shell. */
   onClosing?(fn: (ask: boolean) => Promise<boolean | void> | boolean | void): void;
@@ -160,6 +165,22 @@ export const nativeRenderer = async (): Promise<RendererState | null> => {
 export const setNativeRenderer = async (rung: Renderer): Promise<void> => { await bridge()?.renderer?.set(rung); };
 /** This launch reached the main menu drawing — what keeps an Experimental renderer chosen. */
 export const confirmNativeRenderer = (): void => void bridge()?.renderer?.ok().catch(() => {});
+
+/** Options → Video → "Graphics Card": the system's choice, or one of a machine's two by role. */
+export type GraphicsCard = "auto" | "integrated" | "dedicated";
+/** The SAVED card (the next launch's) and the two there are by maker ("" when the shell cannot say
+ *  whose is which), or null where there is nothing to choose. */
+export interface GraphicsCardState {
+  saved: GraphicsCard;
+  cards: { integrated: string; dedicated: string } | null;
+}
+/** The shell's graphics cards, or null in a browser, on Android and in an older shell. */
+export const nativeGraphicsCard = async (): Promise<GraphicsCardState | null> => {
+  const g = bridge()?.graphicsCard;
+  return g ? g.get().catch(() => null) : null;
+};
+/** Save a card for the next launch; `relaunchNative` applies it. */
+export const setNativeGraphicsCard = async (card: GraphicsCard): Promise<void> => { await bridge()?.graphicsCard?.set(card); };
 
 /** Write the GPU report (electron/main.mjs `ow3:gpu-report`). Null in a browser, or on a shell
  *  older than the no-WebGL screen. */

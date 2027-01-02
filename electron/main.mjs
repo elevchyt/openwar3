@@ -38,6 +38,7 @@ import { holdClose } from "./windowClose.mjs";
 import { confineMouse, mouseScreen } from "./mouseConfine.mjs";
 import { takeOver } from "./singleInstance.mjs";
 import { X11_ARG, wantsX11 } from "./linuxDisplay.mjs";
+import { GRAPHICS_CARDS, cardSwitches, cardsFromInfo, cardsFromSys, startCard } from "./graphicsCard.mjs";
 import { restartProgram } from "./appImage.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
@@ -273,6 +274,19 @@ if (RENDERER === "software") {
 } else if (RENDERER === "experimental") {
   app.commandLine.appendSwitch("ignore-gpu-blocklist");
 }
+
+// THE GRAPHICS CARD, on a machine with two (electron/graphicsCard.mjs says what each choice is).
+// Asked only of the game drawing on a GPU: the test tool and the Software renderer use none. On
+// Linux it means drawing through Vulkan, which Chromium does not do in a Wayland window, and which
+// the i386 AppImage's Chromium 100 was never tried with, so neither has a card to choose.
+const LINUX_CARDS = process.platform === "linux" && process.arch !== "ia32" && app.commandLine.getSwitchValue("ozone-platform") !== "wayland" ? cardsFromSys() : null;
+const CARD = (() => {
+  if (TOOL_MODE || RENDERER === "software" || (process.platform === "linux" && !LINUX_CARDS)) return "auto";
+  const { card, save } = startCard(readSettings());
+  if (save) writeSettings(save);
+  return card;
+})();
+for (const [name, value] of cardSwitches(CARD)) app.commandLine.appendSwitch(name, value);
 
 // SDR, always. Warcraft III draws 8-bit sRGB straight to the display (Direct3D 8, no colour
 // management, no HDR path of any kind), so a compositor told this window can do more is told
@@ -858,6 +872,7 @@ app.whenReady().then(async () => {
       `OpenWar3 ${app.getVersion()} — no usable WebGL`,
       `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}, ${process.platform} ${process.arch}`,
       `Renderer: ${RENDERER}${EXPERIMENTAL_FAILED ? " (Experimental was chosen, but its last launch never reached the menu)" : ""}`,
+      `Graphics card: ${CARD}`,
       `The page found: ${String(probe ?? "")}`,
       `GPU process exits this run: ${gpuExits.length ? gpuExits.join("; ") : "none"}`,
       `Feature status: ${JSON.stringify(app.getGPUFeatureStatus(), null, 2)}`,
@@ -868,6 +883,13 @@ app.whenReady().then(async () => {
     if (log) {
       matchLogs.append(log.id, lines.join("\n"));
       matchLogs.end(log.id);
+    }
+    // No WebGL on a card the player CHOSE: the system's own choice had it, so go back to that
+    // rather than offer the processor. It cannot loop, since the next launch has chosen nothing.
+    if (CARD !== "auto") {
+      writeSettings({ graphicsCard: "auto", graphicsCardTrial: undefined });
+      relaunchWith(process.argv.slice(1));
+      app.quit();
     }
     return { file: log?.file ?? null, softwareGl: RENDERER === "software", renderer: RENDERER, experimentalFailed: EXPERIMENTAL_FAILED };
   });
@@ -887,7 +909,19 @@ app.whenReady().then(async () => {
   // The page reached the main menu with the world drawing: this launch's renderer WORKS. Only
   // Experimental is on trial (RENDERER above); it is cleared here, so the next launch keeps it.
   appIpc.handle("ow3:renderer-ok", () => {
+    if (CARD !== "auto" && readSettings().graphicsCardTrial === "started") writeSettings({ graphicsCardTrial: undefined });
     if (RENDERER === "experimental" && readSettings().rendererTrial === true) writeSettings({ rendererTrial: false });
+  });
+  // Options → Video → "Graphics Card" (see CARD above): the saved choice, and the two cards there
+  // are to choose between, null on a machine with one.
+  appIpc.handle("ow3:graphics-card-get", async () => {
+    const cards = process.platform === "linux" ? LINUX_CARDS
+      : cardsFromInfo((await app.getGPUInfo("basic").catch(() => null))?.gpuDevice);
+    const saved = readSettings().graphicsCard;
+    return { saved: cards && GRAPHICS_CARDS.includes(saved) ? saved : "auto", cards };
+  });
+  appIpc.handle("ow3:graphics-card-set", (_event, card) => {
+    if (GRAPHICS_CARDS.includes(card)) writeSettings({ graphicsCard: card, graphicsCardTrial: card === "auto" ? undefined : "new" });
   });
   appIpc.handle("ow3:relaunch", () => {
     relaunchWith(process.argv.slice(1));

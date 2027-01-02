@@ -74,6 +74,13 @@ contextBridge.exposeInMainWorld("ow3native", {
     set: (rung) => ipcRenderer.invoke("ow3:renderer-set", String(rung)),
     ok: () => ipcRenderer.invoke("ow3:renderer-ok"),
   },
+  /** Options → Video → "Graphics Card" (electron/graphicsCard.mjs), a launch switch too. `get`
+   *  resolves to `{ saved, cards }`, `cards` null on a machine with one; `set` saves the next
+   *  launch's. `renderer.ok` above confirms a new card as well. */
+  graphicsCard: {
+    get: () => ipcRenderer.invoke("ow3:graphics-card-get"),
+    set: (card) => ipcRenderer.invoke("ow3:graphics-card-set", String(card)),
+  },
   /** `{ path, valid }` — the remembered folder, and whether it is still an install. A folder
    *  that has been moved or deleted is reported rather than silently re-asked for, so the
    *  screen can say which one it lost. */

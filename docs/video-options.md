@@ -39,6 +39,7 @@ that row.
 |---|---|
 | **Gamma** | An SVG `feComponentTransfer type="gamma"` over the whole page (`html`). Installed only off the middle; the DEFAULT is 46. |
 | **Renderer** | Ours. Which Chromium launch switches the desktop app starts with — see "Renderer" below. |
+| **Graphics Card** | Ours. Which of two graphics cards draws the game; greyed with one — see "Graphics Card" below. |
 | **Resolution** | The size of the buffer the world is drawn into. |
 | **Model Detail** | Our own levels of detail, simplified out of each model as it loads: High draws the authored mesh, Medium level 1 past the camera's focus, Low level 1 everywhere and level 2 past the focus — see below. |
 | **Animation Quality** | Samples the shared poses at 240 / 60 / 30 Hz (every rung takes the shared pose path — see below), and strides the map's widget stand-scan (1 / 2 / 4 frames). **Low** also refreshes units away from the camera's focus at 15 Hz (the distance LOD, below). |
@@ -793,6 +794,44 @@ Experimental is the rung that can take the window down. Two doors cover it:
 
 And the file is the last resort: `renderer` is written into `settings.json` BY NAME on every
 launch (`"webgl"`, `"software"` or `"experimental"`), so it is there to edit by hand.
+
+## Graphics Card (desktop app only)
+
+The row under Renderer, **"Graphics Card:"**, is OURS: which of a laptop's two cards draws the game.
+It is a launch switch, so the shell keeps it (`graphicsCard` in `settings.json`) and OK offers to
+relaunch. `electron/graphicsCard.mjs` holds all of it: what there is to choose, the switches, the
+trial. **Automatic** is the default and is what every launch did before the row. A machine with one
+card has nothing to choose, so the row is greyed there, as in a browser tab.
+
+| System | Dedicated | Integrated |
+|---|---|---|
+| Windows, macOS | `force_high_performance_gpu` | `force_low_power_gpu` |
+| Linux | `use-angle=vulkan` + `enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE` | nothing: it is the ordinary launch |
+
+The Windows and macOS pair is Electron's documented one and has not been measured by us. The Linux
+row was found by trying (Electron 44, X11, Radeon 680M + RTX 3050, driver 580): the two Electron
+switches are ignored, `__NV_PRIME_RENDER_OFFLOAD` with `__GLX_VENDOR_LIBRARY_NAME=nvidia` and
+`DRI_PRIME=1` each leave NO WebGL, and `use-angle=vulkan` alone loses the context. With all three
+Vulkan features ANGLE takes the dedicated card by itself. Chromium has no Vulkan in a Wayland
+window, so `"displayBackend": "wayland"` greys the row, and so does the i386 AppImage.
+
+Measured on that laptop, 32 Orcs against 32 Humans on screen, 165 Hz panel, Resolution 1920x1080:
+
+| | AMD (Automatic) | NVIDIA |
+|---|---|---|
+| a base, 32 units | 161-165 fps, chip at 99 % | 164-165 fps, card at about 50 % |
+| the fight, 2560x1440 window | 95 fps | 130-137 fps |
+| the fight, 1920x1080 window | 117 fps | 145-163 fps |
+
+One NVIDIA run of four sat at 1 fps until the fight began and then ran normally; an empty shader
+cache did not bring it back, and the cause is not known.
+
+**A card that does not work undoes itself.** A new choice is on trial (`graphicsCardTrial`) until
+the main menu is up: a launch that never got there sends the next one back to Automatic, and a page
+that finds no WebGL on a chosen card goes back and restarts at once. A card that has worked is not
+tried again, so closing the game while it loads costs nobody his choice.
+
+The Video panel was full before this row, so it SCROLLS now, in the Gameplay panel's own box.
 
 ## Vertical Sync, and the 300 fps cap (desktop app only)
 

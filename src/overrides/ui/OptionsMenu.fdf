@@ -368,11 +368,11 @@ Frame "TEXT" "RendererLabel" INHERITS "StandardInfoTextTemplate" {
     Text "COLON_RENDERER",
 }
 
-// Hung off Resolution's box rather than off its own label, so it lines up with the column
-// whatever width "Renderer:" prints at — Resolution's box is the one placed off a label's RIGHT
-// edge (+0.0675), and every box under it follows it.
+// Hung (through the Graphics Card row) off Resolution's box rather than off its own label, so it
+// lines up with the column whatever width "Renderer:" prints at — Resolution's box is the one
+// placed off a label's RIGHT edge (+0.0675), and every box under it follows it.
 Frame "BACKDROP" "RendererBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" {
-    SetPoint BOTTOMLEFT, "ResolutionBackdrop", TOPLEFT, 0.0, -0.01625,
+    SetPoint BOTTOMLEFT, "GraphicsCardBackdrop", TOPLEFT, 0.0, -0.01625,
 
     Frame "POPUPMENU" "RendererMenu" INHERITS WITHCHILDREN "OptionsPopupMenuTemplate" {
         SetPoint TOPLEFT, "RendererBackdrop", TOPLEFT, 0.012, -0.013,
@@ -381,6 +381,31 @@ Frame "BACKDROP" "RendererBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" 
         Frame "MENU" "RendererPopupMenuMenu" INHERITS WITHCHILDREN "StandardPopupMenuMenuTemplate" {
         }
     }
+}
+
+// "Graphics Card:", which of a laptop's two cards draws the game (electron/graphicsCard.mjs) —
+// ours, between "Renderer:" and "Resolution:" at the same pitch. There was no slack left to find
+// for it, so the panel SCROLLS from here on, as the Gameplay one does and in the same box.
+Frame "TEXT" "GraphicsCardLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint TOPLEFT, "RendererLabel", BOTTOMLEFT, 0.0, -0.02375,
+    Text "COLON_GRAPHICS_CARD",
+}
+
+Frame "BACKDROP" "GraphicsCardBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" {
+    SetPoint BOTTOMLEFT, "ResolutionBackdrop", TOPLEFT, 0.0, -0.01625,
+
+    Frame "POPUPMENU" "GraphicsCardMenu" INHERITS WITHCHILDREN "OptionsPopupMenuTemplate" {
+        SetPoint TOPLEFT, "GraphicsCardBackdrop", TOPLEFT, 0.012, -0.013,
+
+        PopupMenuFrame "GraphicsCardPopupMenuMenu",
+        Frame "MENU" "GraphicsCardPopupMenuMenu" INHERITS WITHCHILDREN "StandardPopupMenuMenuTemplate" {
+        }
+    }
+}
+
+Frame "SCROLLBAR" "VideoPanelScrollBar" INHERITS WITHCHILDREN "StandardScrollBarTemplate" {
+    SetPoint TOPRIGHT, "VideoPanel", TOPRIGHT, 0.0, 0.0,
+    UseActiveContext,
 }
 
 // "Model Detail:" at the pulldown pitch under "Resolution:" — label -0.02375, box +0.01625, the

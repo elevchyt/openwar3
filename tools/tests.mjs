@@ -461,6 +461,11 @@ export const SUITES = {
     tests: ["linux-display-test.mjs"],
   },
 
+  // Which graphics card the game starts on, on a machine with two (electron/graphicsCard.mjs).
+  graphicscard: {
+    tests: ["graphics-card-test.mjs"],
+  },
+
   // What an AppImage starts when it starts itself or an update again, NixOS included (electron/appImage.mjs).
   appimagestart: {
     tests: ["appimage-start-test.mjs"],

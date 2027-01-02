@@ -113,6 +113,13 @@ StringList {
     RENDERER_SOFTWARE           "Software",
     RENDERER_EXPERIMENTAL       "Experimental",
     RENDERER_RESTART            "OpenWar3 must restart to change the Renderer. Restart now?",
+    // ...and the row under it, for a machine with two graphics cards (electron/graphicsCard.mjs).
+    // The maker's name follows the role where it is known: "Dedicated (NVIDIA)".
+    COLON_GRAPHICS_CARD         "Graphics Card:",
+    GRAPHICS_CARD_AUTO          "Automatic",
+    GRAPHICS_CARD_INTEGRATED    "Integrated",
+    GRAPHICS_CARD_DEDICATED     "Dedicated",
+    GRAPHICS_CARD_RESTART       "OpenWar3 must restart to change the Graphics Card. Restart now?",
     RESTART_BOTH                "OpenWar3 must restart to change the Renderer and Vertical Sync. Restart now?",
 
     // Options, Mods panel (ui/modsPanel.ts): asked on the way out when the mods that are on, or

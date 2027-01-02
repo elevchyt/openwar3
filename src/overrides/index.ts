@@ -193,7 +193,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // (-0.04 under Gamma + 0.01625 = -0.02375), Model Detail is PLACED at that same pitch under
     // it (`place`, below — the slack each build leaves there differs), and every step under it
     // is 0.0025 tighter — label and box alike, so each row's box stays on its label.
-    { from: "GammaLabel", to: "RendererLabel", dy: 0.01625, only: ["ResolutionLabel"] },
+    // "Graphics Card:" stands between the two since (the panel scrolls for it, `place` below).
+    { from: "GammaLabel", to: "GraphicsCardLabel", dy: 0.01625, only: ["ResolutionLabel"] },
     ...VIDEO_PULLDOWNS.slice(1).flatMap((row, i) => {
       const above = VIDEO_PULLDOWNS[i];
       return [
@@ -206,6 +207,7 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
   // "Maximum Zoom:" pushed its last rows past the frame's bottom rail (ui/OptionsMenu.fdf).
   place: [
     { frame: "GameplayPanel", like: "GameplayPanelBox", at43: "GameplayPanelBox43" },
+    { frame: "VideoPanel", like: "GameplayPanelBox", at43: "GameplayPanelBox43" }, // one row too many since "Graphics Card:"
     // "Model Detail:" under "Resolution:", STATED rather than nudged, because what sits between
     // them differs by build: 1.21a and 1.27b chain it straight on (-0.02625 / +0.01375), 1.28.5
     // puts a Fixed Aspect Ratio row between (retired above), and 1.29.2 and 1.30.4 keep that
@@ -257,6 +259,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // each pair — a label anchors to the box beside it.
     { frame: "RendererLabel", into: "VideoPanel" }, // "Renderer:", above Resolution
     { frame: "RendererBackdrop", into: "VideoPanel" },
+    { frame: "GraphicsCardLabel", into: "VideoPanel" }, // "Graphics Card:", under it
+    { frame: "GraphicsCardBackdrop", into: "VideoPanel" },
     { frame: "VsyncCheckBox", into: "VideoPanel" },
     { frame: "VsyncLabel", into: "VideoPanel" },
     // …and "4:3 Menus" on the Vertical Sync row, in the pulldown column.
@@ -265,6 +269,7 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // …and "Antialiasing" after it, on the same row.
     { frame: "AntialiasCheckBox", into: "VideoPanel" },
     { frame: "AntialiasLabel", into: "VideoPanel" },
+    { frame: "VideoPanelScrollBar", into: "VideoPanel" }, // …and its bar, as the Gameplay panel's
     // Options → Sound: "Unit Responses:" under "3D Positional Audio", for the retired checkbox.
     { frame: "UnitResponsesLabel", into: "SoundPanel" },
     { frame: "UnitResponsesBackdrop", into: "SoundPanel" },

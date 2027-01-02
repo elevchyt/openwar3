@@ -26,7 +26,7 @@ import { bindMaxZoomRow } from "./maxZoomRow";
 import { applyHudOptions } from "./hudLayout";
 import { bindHudScaleRow } from "./hudScaleRow";
 import { applyVoiceOptions } from "../voice/control";
-import { nativeRenderer, nativeVsync, relaunchNative, setNativeRenderer, setNativeVsync, type Renderer } from "../assets/nativeInstall";
+import { nativeGraphicsCard, nativeRenderer, nativeVsync, relaunchNative, setNativeGraphicsCard, setNativeRenderer, setNativeVsync, type GraphicsCard, type Renderer } from "../assets/nativeInstall";
 import { showGlueDialog } from "./glueDialog";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { bindGamepadButton, gamepadButtonPressed } from "./gamepad";
@@ -114,6 +114,9 @@ export async function mountOptions(
   // the one this launch runs differs only until the relaunch that applies it.
   const shellRenderer = await nativeRenderer();
   if (shellRenderer !== null) committed.renderer = shellRenderer.saved;
+  // …and so is "Graphics Card", which has something to choose on a machine with two alone.
+  const shellCards = await nativeGraphicsCard();
+  committed.graphicsCard = shellCards?.cards ? shellCards.saved : "auto";
   // The screen edits this copy; OK commits it, Cancel discards it. So a player who fiddles
   // and cancels is exactly where they started, audio included.
   const working: Options = { ...committed };
@@ -181,7 +184,8 @@ export async function mountOptions(
         saveOptions(working);
         const vsyncChanged = shellVsync !== null && working.vsync !== committed.vsync;
         const rendererChanged = shellRenderer !== null && working.renderer !== committed.renderer;
-        void leave(vsyncChanged, rendererChanged);
+        const cardChanged = !!shellCards?.cards && working.graphicsCard !== committed.graphicsCard;
+        void leave(vsyncChanged, rendererChanged, cardChanged);
       },
       // The hotkey editor (issue #156) — its own modal over this screen, saving its own file.
       HotkeyEditorButton: () => void openHotkeyEditor(),
@@ -190,7 +194,7 @@ export async function mountOptions(
       // Fetch Voice Control's speech model (src/voice/) — the row's face until it is here.
       VoiceDownloadButton: () => voiceDownloadPressed(container, vfs),
       // Undo everything this visit changed — including the audio applied live along the way.
-      CancelButton: () => { Object.assign(working, committed); applyAudio(committed); applyVideo(committed); applyGameplay(committed); void leave(false, false); },
+      CancelButton: () => { Object.assign(working, committed); applyAudio(committed); applyVideo(committed); applyGameplay(committed); void leave(false, false, false); },
     }),
     onBuild: (s) => bind(s),
   });
@@ -199,20 +203,22 @@ export async function mountOptions(
    * Leave the options, offering a restart when something changed that only a new launch applies.
    *
    * The mods are one: the game reads them as it starts (ui/modsPanel.ts). They ask on Cancel too,
-   * since that panel saves as it goes. "Vertical Sync" and "Renderer" are Chromium launch switches
+   * since that panel saves as it goes. "Vertical Sync", "Renderer" and "Graphics Card" are Chromium launch switches
    * (electron/main.mjs): nothing in Electron changes one on a running window — the GPU process reads
-   * it once, and restarting that process loses every WebGL context the game holds. Those two are
+   * it once, and restarting that process loses every WebGL context the game holds. Those are
    * handed to the shell BEFORE asking, so either answer leaves them saved: Yes relaunches the game
    * for the player, No keeps the choice for next time. The Options screen is only reachable from
    * the menus, so a relaunch never costs a match.
    */
-  async function leave(vsync: boolean, renderer: boolean): Promise<void> {
-    if (!vsync && !renderer && !mods.changed) return h.onClose();
+  async function leave(vsync: boolean, renderer: boolean, card: boolean): Promise<void> {
+    if (!vsync && !renderer && !card && !mods.changed) return h.onClose();
     screen.setInteractive(false);
     if (vsync) await setNativeVsync(working.vsync === true);
     if (renderer) await setNativeRenderer(str(working.renderer, "webgl") as Renderer);
+    if (card) await setNativeGraphicsCard(str(working.graphicsCard, "auto") as GraphicsCard);
     // One restart applies them all, so one question asks it.
-    const key = mods.changed ? (vsync || renderer ? "RESTART_ALL" : "MODS_RESTART")
+    const key = mods.changed ? (vsync || renderer || card ? "RESTART_ALL" : "MODS_RESTART")
+      : card ? (vsync || renderer ? "RESTART_ALL" : "GRAPHICS_CARD_RESTART")
       : vsync && renderer ? "RESTART_BOTH" : renderer ? "RENDERER_RESTART" : "VSYNC_RESTART";
     try {
       await showGlueDialog({
@@ -363,6 +369,19 @@ export async function mountOptions(
         c.setOptions(choices.map((ch) => ({ value: ch.value, label: lib?.string(ch.label) ?? ch.label })));
         c.value = "webgl";
         c.setEnabled(false);
+        return;
+      }
+      if (d.key === "graphicsCard") {
+        // "Dedicated (NVIDIA)": the role, and whose it is where the shell knows.
+        const cards = shellCards?.cards ?? null;
+        c.setOptions(choices.map((ch) => {
+          const maker = ch.value === "auto" ? "" : cards?.[ch.value as "integrated" | "dedicated"] ?? "";
+          const word = lib?.string(ch.label) ?? ch.label;
+          return { value: ch.value, label: maker ? `${word} (${maker})` : word };
+        }));
+        c.value = str(working.graphicsCard, "auto");
+        if (cards) c.onChange = (v) => commit(v);
+        else c.setEnabled(false); // one card, or a browser tab: nothing to choose
         return;
       }
       if (choices.length) {

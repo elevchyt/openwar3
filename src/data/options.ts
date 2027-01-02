@@ -108,6 +108,14 @@ const RENDERERS = [
   { value: "experimental", label: "RENDERER_EXPERIMENTAL" },
 ];
 
+/** What the "Graphics Card:" pulldown offers, by role (electron/graphicsCard.mjs). The screen adds
+ *  the maker's name where the shell knows it (ui/fdfOptions.ts). */
+const GRAPHICS_CARDS = [
+  { value: "auto", label: "GRAPHICS_CARD_AUTO" },
+  { value: "integrated", label: "GRAPHICS_CARD_INTEGRATED" },
+  { value: "dedicated", label: "GRAPHICS_CARD_DEDICATED" },
+];
+
 /**
  * What the "Bars Visibility:" pulldown offers (issue #401) — WHICH units float a status bar.
  * It replaces the game's "Always show Health Bars" checkbox, whose two states are the first two
@@ -281,6 +289,9 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // offers to relaunch, and greys the row in a browser tab, whose GPU is the browser's. Never in
   // `LOWEST_VIDEO`: a preset may not take a machine off its GPU.
   { key: "renderer", frame: "RendererMenu", kind: "choice", panel: "video", def: "webgl", choices: RENDERERS },
+  // "Graphics Card:" under it, ours as well and the shell's in the same way: which of a laptop's
+  // two cards draws the game. Greyed on a machine with one, and in a browser tab.
+  { key: "graphicsCard", frame: "GraphicsCardMenu", kind: "choice", panel: "video", def: "auto", choices: GRAPHICS_CARDS },
   // The buffer the world is drawn into (see RESOLUTIONS). 1920x1080 is the default and is what
   // OpenWar3 has always rendered at, so a player who never opens this screen sees no change.
   { key: "resolution", frame: "ResolutionMenu", kind: "choice", panel: "video", def: "1920x1080", choices: RESOLUTIONS },
