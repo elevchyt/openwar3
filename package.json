@@ -1,6 +1,6 @@
 {
   "name": "openwar3",
-  "version": "0.4.96",
+  "version": "0.4.97",
   "private": true,
   "description": "Browser-first, asset-compatible re-creation of the Warcraft III engine (TypeScript). Ships zero Blizzard assets.",
   "type": "module",
