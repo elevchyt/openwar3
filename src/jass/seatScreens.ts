@@ -19,7 +19,7 @@
 // them — never has a second one, and a machine that hosts nobody (`remote` empty: single player,
 // a replay, a client) never makes any.
 
-import type { Runtime } from "./runtime";
+import type { CameraMove, Runtime } from "./runtime";
 
 /** Anything with a handle that is drawn per machine: a multiboard, a leaderboard, a timer window. */
 interface Drawn {
@@ -148,6 +148,7 @@ export class SeatScreens {
     this.own.delete(seat);
     this.suppressed.delete(seat);
     this.dirty.delete(seat);
+    this.cameras.delete(seat);
   }
 
   // --- the map's own frames ----------------------------------------------------------------------
@@ -189,7 +190,23 @@ export class SeatScreens {
   /** The script just made that call, and these are the players it was for. */
   view(rt: Runtime, hook: string, args: unknown[]): void {
     if (!this.onView) return;
-    for (const seat of this.audience(rt, this.hostAlone(rt))) this.onView(seat, hook, args);
+    for (const seat of this.audience(rt, this.hostAlone(rt))) {
+      if (hook === "applyCamera") {
+        let cam = this.cameras.get(seat);
+        if (!cam) this.cameras.set(seat, (cam = new Map()));
+        for (const f of (args[0] as CameraMove).fields) cam.set(f.field, f.value);
+      } else if (hook === "resetToGameCamera") this.cameras.delete(seat);
+      this.onView(seat, hook, args);
+    }
+  }
+
+  /** What the script last gave each player's camera, for `GetCameraField` in their pass. Azeroth Grand
+   *  Prix sets a field only `if GetCameraField(f) != what it wants`, and answered with the HOST's camera,
+   *  which had it already, a joined player kept the picker's close one for the race. */
+  private readonly cameras = new Map<number, Map<number, number>>();
+  /** …undefined where it gave none, and all that is left to answer is the host's. */
+  cameraField(seat: number, field: number): number | undefined {
+    return this.cameras.get(seat)?.get(field);
   }
 
   /** HOST of a live match: …and a call that drew in the world, for these players (game/mapPicture.ts). */

@@ -549,6 +549,14 @@ console.log("\nover the link");
   h.onPeerData(8, { k: "scrfr", f: 31, e: 1 });
   h.onPeerData(3, { k: "scrfr", f: "31", e: 1 });
   check("from whoever the relay says, and nobody without a seat", pressed, [[5, 31, 1]]);
+  const keys = [];
+  host.onMapArrow = (...a) => keys.push(a);
+  client.sendMapArrow(267, 1, true);
+  check("an arrow key goes to the host too", c.sent.at(-1), [1, { k: "scrkey", e: 267, m: 1, d: true }]);
+  h.onPeerData(2, { k: "scrkey", e: 267, m: 1, d: true, p: 9 });
+  h.onPeerData(8, { k: "scrkey", e: 267, m: 0, d: true });
+  for (const e of [17, 268, "267", undefined]) h.onPeerData(3, { k: "scrkey", e, m: 0, d: true }); // 17 is the cinematic's Esc
+  check("…from whoever the relay says, and no other event comes in by that door", keys, [[5, 267, 1, true]]);
 }
 
 // --- the camera, the letterbox, the fade, the sound ------------------------------------------------
@@ -737,6 +745,62 @@ console.log("\na client makes no call that is not a player's own view");
   const v = new SeatView(() => ({ killUnit: () => made.push("killUnit"), stopCamera: () => made.push("stopCamera") }), () => true);
   v.take([["killUnit", [1]], ["constructor", []], ["stopCamera", []]]);
   check("only the camera's is made", made, ["stopCamera"]);
+}
+
+console.log("\na joined player's camera");
+{
+  const made = [];
+  let cart = false;
+  const v = new SeatView(() => new Proxy({}, { get: (_, k) => (...a) => made.push([k, ...a]) }), () => cart);
+  const zoom = { fields: [{ field: 0, value: 950, duration: 0 }] };
+  v.take([["setCameraTargetUnit", [7, 0, 0, true]], ["applyCamera", [zoom]]]);
+  cart = true;
+  v.advance(0.1);
+  check("its distance, and then the ride it was told of first", made, [["applyCamera", zoom], ["setCameraTargetUnit", 7, 0, 0, true]]);
+  made.length = 0;
+  cart = false;
+  v.take([["setCameraTargetUnit", [7, 0, 0, true]], ["applyCamera", [{ fields: [], dest: { x: 1, y: 2, duration: 0 } }]]]);
+  cart = true;
+  v.advance(0.1);
+  check("a pan takes it off again", made.map(([k]) => k), ["applyCamera"]);
+
+  const rt = buildInterpreter([`
+globals
+    constant camerafield CAMERA_FIELD_TARGET_DISTANCE = ConvertCameraField(0)
+endglobals
+function Keep takes integer seat returns nothing
+    if GetLocalPlayer() == Player(seat) then
+        if GetCameraField(CAMERA_FIELD_TARGET_DISTANCE) != 950 then
+            call SetCameraField(CAMERA_FIELD_TARGET_DISTANCE, 950, 0)
+        endif
+    endif
+endfunction
+function Close takes integer seat returns nothing
+    if GetLocalPlayer() == Player(seat) then
+        call SetCameraField(CAMERA_FIELD_TARGET_DISTANCE, 800, 0)
+    endif
+endfunction`], { hooks: { cameraField: () => 950, applyCamera: () => {} }, localViewHooks: ["applyCamera"] });
+  const told = [];
+  rt.rt.applyLobby([0, 5].map(seat), 0);
+  rt.rt.screens.remote.add(5);
+  rt.rt.screens.onView = (p, hook, [move]) => told.push([p, move.fields[0].value]);
+  for (const f of ["Close", "Keep", "Keep"]) rt.callFunction(f, [{ k: "int", n: 5 }]);
+  check("is the one the script asks about, and not the host's", told, [[5, 800], [5, 950]]);
+}
+
+console.log("\na joined player's arrow keys, as the map hears them");
+{
+  const rt = buildInterpreter([`function main takes nothing returns nothing\nendfunction`], {}).rt;
+  rt.screens.remote.add(5);
+  const s = new MapScreens(rt, () => true);
+  check("down and up, each once", [s.arrow(5, 267, true), s.arrow(5, 267, true), s.arrow(5, 267, false), s.arrow(5, 267, false)], [true, false, true, false]);
+  check("nobody else's", s.arrow(3, 267, true), false);
+  let down = 0;
+  for (let i = 0; i < 500; i++) { if (s.arrow(5, 263, true)) down++; if (i < 499) s.arrow(5, 263, false); }
+  check("no more than so many a second", down < 100, true);
+  s.tick(1.1);
+  s.arrow(5, 261, true);
+  check("what was held when the connection went is let go of", [s.letGo(5), s.letGo(5), s.arrow(5, 261, false)], [[261], [], false]);
 }
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

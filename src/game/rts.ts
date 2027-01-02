@@ -11431,6 +11431,7 @@ export class RtsController {
     link.onMapScreen = (msg) => this.onMapScreen?.(msg);
     link.onPlayerBack = (player) => this.onPlayerBack?.(player);
     link.onMapFrame = (player, frame, event) => this.onMapFrame?.(player, frame, event);
+    link.onMapArrow = (player, event, meta, down) => this.onMapArrow?.(player, event, meta, down);
     // Chat, both directions: on the host a client's request, already stamped with a real
     // sender; on a client the host's ruling that we were meant to hear this. Both end up at
     // the same renderer callback, which routes (host) or just shows it (client).
@@ -11499,6 +11500,12 @@ export class RtsController {
   /** Client: …and that is us. */
   sendMapFrame(frame: number, event: number): void {
     if (this.matchLink && !this.matchLinkIsHost) this.matchLink.sendMapFrame(frame, event);
+  }
+  /** Host: a player elsewhere pressed an arrow key, or let go of one. */
+  onMapArrow: ((player: number, event: number, meta: number, down: boolean) => void) | null = null;
+  /** Client: …and that is us. */
+  sendMapArrow(event: number, meta: number, down: boolean): void {
+    if (this.matchLink && !this.matchLinkIsHost) this.matchLink.sendMapArrow(event, meta, down);
   }
 
   /** A chat line arrived over the wire. The renderer fills this in; see mapViewer.deliverChat. */

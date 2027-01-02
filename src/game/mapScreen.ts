@@ -80,7 +80,18 @@ export function isMapFrameMessage(data: unknown): data is MapFrameMessage {
   const d = data as Partial<MapFrameMessage> | null;
   return typeof data === "object" && d !== null && d.k === "scrfr" && Number.isInteger(d.f) && Number.isInteger(d.e);
 }
-/** Frame events taken from one player in a second; the rest are dropped. OURS: a mouse run across a
+/** The arrow keys: common.j's `EVENT_PLAYER_ARROW_<KEY>_DOWN` (its `_UP` is the next number), and the
+ *  virtual-key code `BlzTriggerRegisterPlayerKeyEvent` knows the same key by. */
+export const ARROWS: ReadonlyMap<number, number> = new Map([[261, 37], [263, 39], [265, 40], [267, 38]]);
+/** CLIENT → host: an arrow key went down or came up, `e` its event above and `m` the modifiers held.
+ *  WHO is the relay's word, as it is for a frame. */
+export interface MapArrowMessage { k: "scrkey"; e: number; m: number; d: boolean }
+export function isMapArrowMessage(data: unknown): data is MapArrowMessage {
+  const d = data as Partial<MapArrowMessage> | null;
+  return typeof data === "object" && d !== null && d.k === "scrkey" && ARROWS.has(d.e as number)
+    && Number.isInteger(d.m) && d.m! >= 0 && d.m! < 16 && typeof d.d === "boolean";
+}
+/** Frame and key events taken from one player in a second; the rest are dropped. OURS: a mouse run across a
  *  panel of buttons raises a few dozen, and each one runs the map's script. */
 const PRESSES_PER_SECOND = 60;
 
@@ -119,7 +130,32 @@ export class MapScreens {
 
   /** Whether an event a player says they raised on a frame is one they could have. */
   pressed(seat: number, frame: number, event: number): boolean {
-    if (!this.rt.screens.serves(seat) || !mayPress(this.rt, seat, frame, event)) return false;
+    return this.rt.screens.serves(seat) && mayPress(this.rt, seat, frame, event) && this.inTime(seat);
+  }
+
+  /** The arrows each player is holding, as the script has heard them. */
+  private readonly arrows = new Map<number, Set<number>>();
+
+  /** Whether an arrow key a player says went down, or came up, is news: the script hears one of each.
+   *  A key that is down always comes up, or whatever it drives would never stop. */
+  arrow(seat: number, event: number, down: boolean): boolean {
+    if (!this.rt.screens.serves(seat)) return false;
+    let held = this.arrows.get(seat);
+    if (!held) this.arrows.set(seat, (held = new Set()));
+    if (!down) return held.delete(event);
+    if (held.has(event) || !this.inTime(seat)) return false;
+    held.add(event);
+    return true;
+  }
+
+  /** A player has come back: nothing said on the old connection is held any more. */
+  letGo(seat: number): number[] {
+    const held = [...(this.arrows.get(seat) ?? [])];
+    this.arrows.delete(seat);
+    return held;
+  }
+
+  private inTime(seat: number): boolean {
     const second = Math.floor(this.clock);
     let count = this.presses.get(seat);
     if (count?.second !== second) this.presses.set(seat, (count = { second, n: 0 }));
@@ -330,8 +366,15 @@ export class MapScreenView {
 
 export type ViewHooks = Record<string, ((...args: unknown[]) => unknown) | undefined>;
 
+/** Does this call send the camera somewhere else, off whoever it rides (render's ScriptCamera)? */
+const movesFocus = (hook: string, args: unknown[]): boolean =>
+  hook === "setCameraTargetUnit" || hook === "setCameraPosition" || hook === "resetToGameCamera"
+  || (hook === "applyCamera" && !!(args[0] as { dest?: unknown } | undefined)?.dest);
+
 /** CLIENT: the calls the host made on our camera, our panel and our ears, made here. */
 export class SeatView {
+  // (`SetCameraField` right behind it is the map giving the ride its distance: Azeroth Grand Prix puts
+  // the camera on a cart it has just made and sets seven fields, and the joined player never saw it.)
   private waiting: Array<{ call: ViewCall; unit: number; left: number }> = [];
 
   constructor(private readonly hooks: () => ViewHooks | undefined, private readonly seen: (unitId: number) => boolean) {}
@@ -344,7 +387,7 @@ export class SeatView {
       // What is still waiting for its unit has been overtaken: a camera sent elsewhere, a selection
       // emptied or the same unit put out of it.
       this.waiting = this.waiting.filter((w) => {
-        if (w.call[0] === "setCameraTargetUnit") return row.hand !== "camera";
+        if (w.call[0] === "setCameraTargetUnit") return !movesFocus(hook, args);
         return !(w.call[0] === "selectUnit" && (hook === "clearSelection" || (hook === "selectUnit" && args[0] === w.unit)));
       });
       const unit = row.unit === undefined ? -1 : Number(args[row.unit]);

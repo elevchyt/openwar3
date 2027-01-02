@@ -295,7 +295,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   one player's own view or ears gets a `seat` in `SCREEN_HOOKS` (`src/rules/screenRelay.ts`), or a joined
   player is stuck with what `main()` left them. Every other row of that list (effects, lightning, a unit's
   tint) goes too, with the floating texts and the quests (`src/game/mapPicture.ts`), to whoever it was drawn
-  for. Esc on a cinematic is the HOST's alone. A LUA map runs once, as the host: what it draws because of who is watching
+  for. Their arrow keys come back (`scrkey`); Esc on a cinematic is the HOST's alone. A LUA map runs once, as the host: what it draws because of who is watching
   (`src/compat/lua/localFlow.ts`) is withheld, since another player's panel is worse than none.
 - **Start locations:** a melee map DEALS its starts out, allies next to each other (its own w3i ally
   priorities, `src/world/startPlaces.ts`), once, by whoever builds the match (Custom Game screen or

@@ -2691,6 +2691,9 @@ export class Runtime {
         return undefined;
       };
     }
+    // What a player's camera is set to is asked of THEIR camera, as far as the script gave it.
+    const { cameraField } = h;
+    if (cameraField) out.cameraField = (field: number) => this.screens.cameraField(this.audience ?? -1, field) ?? cameraField(field);
     return out as EngineHooks;
   }
 

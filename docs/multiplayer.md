@@ -769,6 +769,8 @@ view, ears or hands gets one, and then three things follow by themselves:
 
 A call that names a unit the client has not been shown yet waits for it up to two seconds
 (`SeatView`): a map makes a hero and selects it in one breath, and the hero is in the next snapshot.
+A camera told to ride one waits through the fields set behind it, and is given up only for a call
+that sends the camera elsewhere.
 
 **What it puts into the world.** An effect, lightning, weather, floating text, a quest, a unit's tint
 or scale, a doodad's clip, a tooltip: none of it is in a snapshot, and after `main()` all of it was on
@@ -786,6 +788,13 @@ comes back into sight. [`src/game/mapPicture.ts`](../src/game/mapPicture.ts) is 
   so a map that moves two hundred effects thirty times a second does not fill the wire;
 - floating texts and quests go when they change. The client counts a text's rise and its end;
 - what stands is kept per player, and told again, after a `$reset`, to one who comes back.
+
+**Arrow keys.** A map that listens to them (`EVENT_PLAYER_ARROW_*`; Azeroth Grand Prix is driven by
+nothing else) hears a joined player's. `scrkey`, client to host, is the key, the modifiers and
+whether it went down; who pressed it is the relay's word. A client sends every one, since only the
+host knows which triggers are switched on by now, and runs none of it on its own copy of the script.
+The host raises what its own keyboard would (`arrowOf`), one down and one up of each (`MapScreens.arrow`),
+and lets go of whatever a player held when their connection went, once they are back.
 
 **Esc is the host's.** A cinematic ends for everybody at once, so only the host's Esc skips one
 (`EVENT_PLAYER_END_CINEMATIC`, the developer's rule). A joined player's does nothing, their own screen
@@ -848,8 +857,10 @@ depend on who is watching, through locals, upvalues, fields, helpers and corouti
 - What a script reads off the console (a portrait's hit points) is the host's console.
 - A player who comes back is sent the whole screen again, but what a custom map's own triggers did
   when they left is not undone.
-- `GetCameraField`, `GetCameraTargetPositionX`… answer with the HOST's camera, in any player's pass.
-- A joined player's arrow keys, keyboard events and trackable clicks do not reach the map's script.
+- `GetCameraField` in another player's pass answers what the SCRIPT last gave their camera (a map sets a
+  field only if it is not what it wants), and the host's where it gave none or the player zoomed by
+  hand. `GetCameraTargetPositionX`… answer with the HOST's camera, in any player's pass.
+- Of a joined player's keys only the arrows reach the map's script, and no trackable click does.
 - An effect `main()` itself made for ONE player is not taken down on that player's screen later, nor
   is one made in a player's block and ended outside of it on the others' (they never had it).
 - An effect a LUA map draws because of who is watching stays with the host.

@@ -7,7 +7,7 @@ import { commandMessage, isCommandMessage, type CommandMessage } from "../net/co
 import type { Command } from "./commands";
 import { emptyNotices, type WireNotices, type SpellFieldView, type TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
-import { isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
+import { isMapArrowMessage, isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapArrowMessage, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
 /**
  * The match's end of the wire (docs/multiplayer.md Phase E item 10b).
@@ -843,6 +843,13 @@ export class MatchLink {
   /** Host side: …and who says so. */
   onMapFrame: (player: number, frame: number, event: number) => void = () => {};
 
+  /** Client side: our player pressed an arrow key, or let go of one. */
+  sendMapArrow(event: number, meta: number, down: boolean): void {
+    this.channel.send({ k: "scrkey", e: event, m: meta, d: down } satisfies MapArrowMessage, this.hostPeer);
+  }
+  /** Host side: …and who did. */
+  onMapArrow: (player: number, event: number, meta: number, down: boolean) => void = () => {};
+
   /** Client side: …and here it is. */
   onMapScreen: (msg: MapScreenMessage) => void = () => {};
   /** A player's connection came back: they are owed whatever is only ever sent as it changes. */
@@ -890,6 +897,10 @@ export class MatchLink {
       else if (isMapFrameMessage(data)) {
         const player = this.seats.find((s) => s.peer === from)?.id;
         if (player !== undefined) this.onMapFrame(player, data.f, data.e);
+      }
+      else if (isMapArrowMessage(data)) {
+        const player = this.seats.find((s) => s.peer === from)?.id;
+        if (player !== undefined) this.onMapArrow(player, data.e, data.m, data.d);
       }
       else if (isRefusalMessage(data)) { if (fromHost) this.onRefusal(data); }
       // Host side: a client asking to say something. The sender is the RELAY's stamp, never

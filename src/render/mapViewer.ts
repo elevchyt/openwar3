@@ -73,7 +73,7 @@ import type { Instance as RtsInstance } from "../game/rts";
 import { rangeIndicatorsOn } from "../game/rangeIndicator";
 import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
-import { MapScreens, MapScreenView, SeatView, type ViewHooks } from "../game/mapScreen";
+import { ARROWS, MapScreens, MapScreenView, SeatView, type ViewHooks } from "../game/mapScreen";
 import { PictureFeed } from "../game/mapPicture";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
@@ -1470,6 +1470,10 @@ const SCRIPT_ANIMATED = 2;
 function dooSpot(x: number, y: number): string {
   return `${Math.round(x)},${Math.round(y)}`;
 }
+
+/** METAKEY_SHIFT 1, CTRL 2, ALT 4, META 8 (common.j). */
+const metaKeys = (e: KeyboardEvent): number =>
+  (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
 
 export class MapViewerScene {
   // The game camera's shape — what the view opens at and what ResetToGameCamera returns to
@@ -5759,7 +5763,13 @@ export class MapViewerScene {
       if (setup.isHost) {
         this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false, this.feedPicture(script.rt));
         script.rt.screens.onView = (seat, hook, args) => this.mapScreens?.view(seat, hook, args);
-        this.rts.onPlayerBack = (seat) => this.mapScreens?.owe(seat);
+        this.rts.onPlayerBack = (seat) => {
+          for (const arrow of this.mapScreens?.letGo(seat) ?? []) this.arrowOf(seat, arrow, 0, false);
+          this.mapScreens?.owe(seat);
+        };
+        this.rts.onMapArrow = (seat, arrow, meta, down) => {
+          if (this.mapScreens?.arrow(seat, arrow, down)) this.arrowOf(seat, arrow, meta, down);
+        };
         this.rts.onMapFrame = (seat, frame, event) => {
           if (this.mapScreens?.pressed(seat, frame, event)) script.fireFrameEvent(frame, event, seat);
         };
@@ -7208,16 +7218,17 @@ export class MapViewerScene {
    * is the set of modifiers held (METAKEY_SHIFT 1, CTRL 2, ALT 4, META 8). A held key's
    * auto-repeat is not a second press, and a key typed into a text box is not the map's.
    *
-   * Raised on the machine that runs the script. A LAN client's keys do not reach the host's
-   * interpreter yet; a replay hears the recorded ones instead (game/replay.ts, `key`).
+   * Raised on the machine that runs the script. Of a LAN client's keys only the arrows reach the
+   * host's interpreter yet (`scriptArrow`); a replay hears the recorded ones (game/replay.ts, `key`).
    */
   private scriptKey(e: KeyboardEvent, down: boolean): void {
     const interp = this.mapScript?.interp;
     if (!interp || this.replayPlayback || !(this.rules || interp.watchesKeys())) return;
+    if (this.rts?.frozenClient && MapViewerScene.ARROW_EVENTS[e.code] !== undefined) return; // the host's to hear
     if (down && e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-    const meta = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+    const meta = metaKeys(e);
     if (this.rules) this.askRules("key", e.keyCode, meta, down);
     else interp.firePlayerKey(this.localPlayer, e.keyCode, meta, down);
   }
@@ -7236,7 +7247,8 @@ export class MapViewerScene {
    * Raised only when a switched-on trigger is listening (`playerEventAnswered`), so every other
    * map's arrows put nothing into a replay. A held key's auto-repeat is not a second press, and
    * an arrow typed into a text box is not the map's. Like `scriptKey`, raised on the machine
-   * that runs the script: a LAN client's arrows do not reach the host's interpreter yet.
+   * that runs the script: a LAN client sends its arrows to the host (`arrowOf`), every one of them,
+   * since which triggers the map has switched on since `main()` is only known there.
    */
   private scriptArrow(e: KeyboardEvent, down: boolean): void {
     const base = MapViewerScene.ARROW_EVENTS[e.code];
@@ -7244,10 +7256,24 @@ export class MapViewerScene {
     if (base === undefined || !interp || this.replayPlayback) return;
     if (down && e.repeat) return;
     const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    // (Let go of in a text box it still has to come up over there, where it may be held.)
+    const typed = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    if (this.rts?.frozenClient && !this.rules) {
+      if (!typed || !down) this.rts.sendMapArrow(base, metaKeys(e), down);
+      return;
+    }
+    if (typed) return;
     const ev = base + (down ? 0 : 1);
     if (this.rules) this.askRules("event", ev);
     else if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
+  }
+  /** HOST: a joined player's arrow key, heard by the map as our own is: both its events. */
+  private arrowOf(player: number, arrow: number, meta: number, down: boolean): void {
+    const interp = this.mapScript?.interp;
+    if (!interp) return;
+    if (interp.watchesKeys()) interp.firePlayerKey(player, ARROWS.get(arrow)!, meta, down);
+    const ev = arrow + (down ? 0 : 1);
+    if (interp.playerEventAnswered(player, ev)) interp.firePlayerEvent(player, ev);
   }
   /**
    * A COMPUTER racer's doors onto Azeroth Grand Prix's script (src/ai/plus/azeroth-grand-prix/,
