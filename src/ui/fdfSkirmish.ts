@@ -624,6 +624,7 @@ function toConfig(
         ...(s.modRace === undefined ? {} : { modRace: s.modRace }),
         team: s.team,
         color: s.color,
+        ...(s.handicap === 100 ? {} : { handicap: s.handicap }),
         startX: mapSlot?.startX ?? 0,
         startY: mapSlot?.startY ?? 0,
         name: mapSlot?.name,

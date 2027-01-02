@@ -104,11 +104,32 @@ console.log("\nthe handicap scales maximum life (#376)");
   const hero = unit({ owner: 5, team: 5, isHero: true, x: 3100, y: 3000 });
   const other = unit({ owner: 6, team: 6, x: 9000, y: 9000 });
   world.setPlayerHandicap(5, 0.5);
+  check("it is in the life the script reads on its next line", grunt.maxHp, 500);
   world.tick(0.05);
   check("a 50 % handicap halves a unit's maximum life", grunt.maxHp, 500);
   check("…and keeps it at full health", grunt.hp, 500);
-  check("a hero takes half the reduction (UI\\TriggerStrings.txt: 'less affected')", hero.maxHp, 750);
+  check("…and a hero's, in full (the real client: a Paladin's 650 is 325)", hero.maxHp, 500);
+  // The real client's own rows, 1.30.4: type life scaled and rounded to a whole point…
+  const life = (base, h, buffs = []) => { world.setPlayerHandicap(7, h); return unit({ owner: 7, team: 7, x: 5000, y: 9000, baseMaxHp: base, maxHp: base, hp: base, buffs }); };
+  const reads = (base, h, buffs) => { const u = life(base, h, buffs); world.tick(0.05); const got = [u.maxHp, u.hp]; world.units.delete(u.id); return got; };
+  check("Knight 835: 418 at 50 %, 693 at 83 %, 509 at 61 %", [0.5, 0.83, 0.61].map((h) => reads(835, h)[0]), [418, 693, 509]);
+  check("Footman 420: 349 at 83 %, 256 at 61 %", [0.83, 0.61].map((h) => reads(420, h)[0]), [349, 256]);
+  // …and what is added flat on top is not (Avatar on a level-6 Mountain King: 538 + 500).
+  const avatar = { kind: "maxHp", group: "altform", value: 500, timeLeft: 60, sourceId: 0, delay: 0 };
+  check("Avatar's 500 is whole at 50 %", reads(1075, 0.5, [avatar])[0], 1038);
+  const set = life(835, 0.5);
+  world.setUnitStat(set.id, "maxHp", 1000);
+  check("a script that writes the maximum gets the maximum it wrote", set.maxHp, 1000);
+  world.units.delete(set.id);
   check("another player's units are untouched", other.maxHp, 1000);
+  // Through the real door (`unit` above writes the record straight in): what a lobby's handicap
+  // has to do, since it is set before the first unit exists.
+  const born = world.add({
+    id: nextId++, owner: 5, team: 5, race: "human", typeId: "hfoo", x: 3200, y: 3000, facing: 0, speed: 270, turnRate: 3, radius: 16,
+    flying: false, flyHeight: 0, sightDay: 1400, sightNight: 800, hp: 1000, maxHp: 1000, mana: 0, maxMana: 0, armor: 0, armorType: "large",
+    weapons: [], castPoint: 0, castBackswing: 0, worker: null, depotGold: false, depotLumber: false,
+  }, null, { abilities: [] });
+  check("…and one made under it is born whole, at the scaled pool", [born.maxHp, born.hp], [500, 500]);
   world.setPlayerHandicap(5, 1);
   world.tick(0.05);
   check("back at 100 % the pool is whole again", [grunt.maxHp, grunt.hp], [1000, 1000]);

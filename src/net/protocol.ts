@@ -143,6 +143,8 @@ export interface StartMatch {
     /** The colour the lobby gave the seat (a PLAYER_COLORS index — `SetPlayerColor`). Absent
      *  reads as the slot's own index, WC3's default. */
     color?: number;
+    /** The seat's handicap in per cent (`SlotConfig.handicap`). Absent reads as 100. */
+    handicap?: number;
     startX: number;
     startY: number;
     /** …dealt by the host (world/startPlaces.ts) rather than the map's own for the slot. */

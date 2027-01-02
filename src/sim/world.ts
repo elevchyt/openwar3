@@ -19183,8 +19183,8 @@ export class SimWorld {
     // Masonry'd building stood a whole point above its own maximum at EVERY health it had
     // ("1651 / 1650"). Six decimals clears the noise and leaves a real fraction (the Arcane
     // Vault's 485 x 1.1 = 533.5) exactly where the data puts it.
-    // …and the whole pool is scaled by the owner's HANDICAP (`unitHandicap`).
-    const newMaxHp = snapPool(((u.baseMaxHp + HP_PER_STR() * dStr) * (1 + upg.hpPct) + upg.hp + item.maxHp + maxHpBonus) * this.unitHandicap(u));
+    // …and what the unit IS — not what it carries — is scaled by its owner's HANDICAP.
+    const newMaxHp = snapPool(this.handicapped((u.baseMaxHp + HP_PER_STR() * dStr) * (1 + upg.hpPct) + upg.hp, u.owner) + item.maxHp + maxHpBonus);
     const newMaxMana = snapPool(u.baseMaxMana + MANA_PER_INT() * dInt + upg.mana + item.maxMana);
     // Moving the ceiling keeps the unit's RELATIVE pool, in both directions: "Increasing the
     // maximum amount of Hit Points of a unit does not change its relative Hit Points"
@@ -26025,26 +26025,29 @@ export class SimWorld {
 
   /** `SetPlayerHandicap` / `GetPlayerHandicap` — the lobby's handicap, 1 = 100 %. blizzard.j's
    *  `GetPlayerHandicapBJ` is this × 100. It scales the maximum life of every unit the player
-   *  owns (recomputeStats), keeping each unit's relative health as any ceiling move does. */
+   *  owns (recomputeStats), keeping each unit's relative health as any ceiling move does, and it
+   *  does so AT ONCE: a script that reads the life back on its next line reads the new one. */
   private handicaps = new Map<number, number>();
   playerHandicap(player: number): number {
     return this.handicaps.get(player) ?? 1;
   }
   setPlayerHandicap(player: number, handicap: number): void {
     this.handicaps.set(player, Math.max(0, handicap));
+    for (const u of this.units.values()) if (u.owner === player && u.hp > 0) this.recomputeStats(u);
   }
   /**
-   * What the owner's handicap multiplies this unit's maximum life by. `UI\TriggerStrings.txt`
-   * says the whole rule in two sentences: "Handicaps apply to the max life of all units owned
-   * or created for the player. Heroes are less affected by handicaps than non-Hero units."
-   * HOW much less is in no file, so a hero takes HALF the reduction (a 50 % handicap leaves
-   * it 75 %) — that fraction is ours. Applied to the finished pool (base, upgrades, items),
-   * which is also ours; at 100 %, every lobby that sets none, it is exactly 1.
+   * `life` as `owner`'s handicap leaves it. MEASURED on the real 1.30.4 client with a probe map
+   * (2027-01-02), because no file states it: the type's life, ALL of a hero's Strength (an item's
+   * too) and the upgrades are scaled in full and land on a whole point — at 50 % a Footman is 210,
+   * a Knight 418 of 835, a Barracks with Masonry 825 of 1650, a Paladin 325 of 650 at level 1 and
+   * 450 of 900 at level 5. What adds life flat on top keeps all of it: a Periapt of Vitality is
+   * still +150, a Manual of Health +50, Avatar +500. That is the whole of the editor's "Heroes are
+   * less affected by handicaps than non-Hero units" (`UI\TriggerStrings.txt`): a hero with an empty
+   * belt is not.
    */
-  private unitHandicap(u: SimUnit): number {
-    const h = this.handicaps.get(u.owner);
-    if (h === undefined || h === 1) return 1;
-    return u.isHero ? 1 - (1 - h) / 2 : h;
+  private handicapped(life: number, owner: number): number {
+    const h = this.handicaps.get(owner);
+    return h === undefined || h === 1 ? life : Math.round(snapPool(life * h));
   }
 
   /** `UnitPauseTimedLife` — stop (or restart) a unit's timed-life clock. */
@@ -26363,7 +26366,7 @@ export class SimWorld {
       for (let pass = 0; pass < 4; pass++) {
         const miss = value - read();
         if (Math.abs(miss) < 1e-6) break;
-        if (stat === "maxHp") u.baseMaxHp += miss;
+        if (stat === "maxHp") u.baseMaxHp += miss / (this.playerHandicap(u.owner) || 1); // the total is asked for, the base is scaled
         else if (stat === "maxMana") u.baseMaxMana += miss;
         else u.baseArmor += miss;
         this.recomputeStats(u);
@@ -39091,7 +39094,7 @@ export class SimWorld {
           this.recomputeStats(u);
           fired = true;
           break;
-        case "AImi": u.baseMaxHp += d(0); this.recomputeStats(u); fired = true; break; // Manual of Health
+        case "AImi": u.baseMaxHp += d(0) / (this.playerHandicap(u.owner) || 1); this.recomputeStats(u); fired = true; break; // Manual of Health
         // Attack Modification (`AIaa`) — the damage tome: DataA 3, permanent, on the BASE of
         // every weapon the unit has (SimUnit.tomeDamage). No stock item carries it.
         case "AIaa":

@@ -1002,8 +1002,8 @@ export interface EngineHooks {
   /** Get/SetPlayerHandicapXP — a player's experience rate, 1 = 100 %. */
   xpHandicap?(player: number): number;
   setXpHandicap?(player: number, rate: number): void;
-  /** Get/SetPlayerHandicap — the player's handicap, 1 = 100 %. Stored and answered; it is
-   *  not yet APPLIED to anything (SimWorld.playerHandicap). */
+  /** Get/SetPlayerHandicap — the player's handicap, 1 = 100 %: what the lobby's row was left on,
+   *  until a script writes another. Scales maximum life (SimWorld.unitHandicap). */
   playerHandicap?(player: number): number;
   setPlayerHandicap?(player: number, handicap: number): void;
   /** UnitPauseTimedLife — hold (or release) a unit's timed-life clock. */

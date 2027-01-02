@@ -299,8 +299,8 @@ export function registerMeleeNatives(rt: Runtime): void {
   def(rt, "SetPlayerHandicapXP", (c, a) => (c.rt.hooks?.setXpHandicap?.(playerIndex(c, a[0]), asNum(a[1])), JNULL));
   def(rt, "GetPlayerHandicapXP", (c, a) => jReal(c.rt.hooks?.xpHandicap?.(playerIndex(c, a[0])) ?? 1));
   // …and the handicap itself, the same shape: stored, default 1, so GetPlayerHandicapBJ
-  // (`GetPlayerHandicap(p) * 100`) reads 100 % and not 0 % (SimWorld.playerHandicap — it is
-  // answered, not yet applied to a unit's life).
+  // (`GetPlayerHandicap(p) * 100`) reads 100 % and not 0 % (SimWorld.playerHandicap, which
+  // opens on the lobby's row and scales every unit's maximum life).
   // A computer's race in a whole-game mod is read here, until the script sets the real one
   // (JassPlayer.raceAsHandicap).
   def(rt, "SetPlayerHandicap", (c, a) => {

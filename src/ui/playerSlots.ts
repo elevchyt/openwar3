@@ -92,8 +92,7 @@ export function slotOption(value: string): SlotOption | undefined {
   return SLOT_OPTIONS.find((o) => o.value === value);
 }
 
-/** PlayerSlot.fdf's own HandicapPopupMenuMenu items, in its order. */
-export const HANDICAPS = [100, 90, 80, 70, 60, 50];
+export { HANDICAPS } from "./lobby";
 
 /** The menu label a slot-option value shows ("Computer (Normal)"). */
 export function labelOf(value: string): string {

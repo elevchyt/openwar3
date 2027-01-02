@@ -2,7 +2,7 @@ import { GROUP_KEYS, groupEntry, type ControlGroupEntry } from "./groupSummary";
 import type { MatchCheat } from "../data/cheats";
 import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
-import { aimsAtTree } from "../sim/targeting";
+import { aimsAtTree, isWardTarget } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { jassOwnerOf, SimWorld, TOWN_PORTAL_AIM, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
 import { TOWN_PORTAL_CODE, abilityReach } from "./rangeIndicator";
@@ -4306,10 +4306,16 @@ export class RtsController {
    *    "Cargo Hold (Ship)" `Sch5` (every transport ship: hbot/obot/nbot/etrs/ubot) and "Cargo
    *    Hold (Transport)" `Sch3` (the Goblin Zeppelin). `Abun` (Burrow) and `Aenc` (Gold Mine)
    *    are the same family but sit on BUILDINGS, which the first rule already dropped.
+   *  - **Not a WARD.** A Sentry, Healing or Serpent Ward, a Stasis Trap, a Goblin Land Mine: a
+   *    planted gadget that cannot walk, so an army order means nothing to it and it only takes
+   *    up room in the group. Both of the data's words for one are asked — `UnitBalance` `type`
+   *    "Ward" and `UnitData` `targType` "ward" — because the Meat Wagon's Plague Ward (`uplg`)
+   *    has only the second.
    */
   private isArmyUnit(u: SimUnit | undefined): u is SimUnit {
     if (!u || u.owner !== this.localPlayer || u.building || isOffField(u)) return false;
     if (u.isPeon) return false;
+    if (u.ward || isWardTarget(u)) return false; // planted, not led
     if (this.sim.atWork(u)) return false; // a Ghoul chopping lumber is economy for as long as it chops
     if (this.harvestOnly(u.typeId)) return false; // the Goblin Shredder
     if (this.sim.cargoHoldCode(u.typeId) === "Acar") return false; // zeppelin / transport ship

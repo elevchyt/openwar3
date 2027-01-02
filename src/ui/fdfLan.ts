@@ -445,6 +445,7 @@ export function toConfig(msg: StartMatch, me: number | undefined, mapExplored: b
     startY: s.startY,
     ...(s.placed ? { placed: true } : {}),
     ...(s.color === undefined ? {} : { color: s.color }),
+    ...(s.handicap === undefined ? {} : { handicap: s.handicap }),
     ...(s.peer === undefined ? {} : { peer: s.peer }),
     ...(s.aiDifficulty === undefined ? {} : { aiDifficulty: s.aiDifficulty }),
     ...(s.aiPlus === undefined ? {} : { aiPlus: s.aiPlus }),

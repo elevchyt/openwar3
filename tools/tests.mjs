@@ -189,6 +189,7 @@ export const SUITES = {
     { file: "sim-ward-targets-test.cjs", data: true },
     { file: "sim-targeted-as-test.cjs", data: true },
     { file: "rts-point-reticle-test.cjs", data: true },
+    { file: "rts-army-select-test.cjs", data: true },
     { file: "sim-megathread-facts-test.cjs", data: true },
     { file: "sim-possession-test.cjs", data: true },
     { file: "sim-rank-level-test.cjs", data: true },

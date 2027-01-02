@@ -30,6 +30,11 @@ export interface SlotConfig {
    * campaign chapter and the map's own neutral players keep.
    */
   color?: number;
+  /** The seat's HANDICAP in per cent, as its row's pulldown has it (`HANDICAPS`): "Units for this
+   *  player will have their maximum hit points adjusted by this percentage" (GlobalStrings'
+   *  HANDICAP_TIP). Applied as the sim's own `SetPlayerHandicap` before a unit exists
+   *  (SimWorld.unitHandicap). Absent reads as 100. */
+  handicap?: number;
   startX: number;
   startY: number;
   /** This seat was DEALT that start (world/startPlaces.ts), so it is where it starts whatever the
@@ -83,6 +88,10 @@ export interface SlotConfig {
    *  `race` the one of the four it stands beside. Absent, or 0 for one still to be rolled. */
   modRace?: number;
 }
+
+/** PlayerSlot.fdf's own HandicapPopupMenuMenu items, in its order — and so every handicap a
+ *  lobby may hand out (`editSlot` refuses any other off the wire). */
+export const HANDICAPS = [100, 90, 80, 70, 60, 50];
 
 /**
  * How a MELEE map's lobby opens a slot: its race and its team.

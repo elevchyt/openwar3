@@ -2,7 +2,7 @@ import { dealStarts, type StartRule } from "../world/startPlaces";
 import { MELEE_NORMAL } from "../ai/ids";
 import { MELEE } from "../data/gameplayConstants";
 import { resolveRace, type Race } from "../data/races";
-import { meleeSeat } from "../ui/lobby";
+import { HANDICAPS, meleeSeat } from "../ui/lobby";
 import { DEFAULT_ADVANCED, type AdvancedOptions } from "./advancedOptions";
 import type { PeerInfo, StartMatch } from "./protocol";
 import { nameComputerPlus } from "../ui/aiNames";
@@ -437,7 +437,8 @@ export function editSlot(setup: LobbySetup, index: number, req: Omit<LobbyReques
   const patch: Partial<LobbySlot> = {};
   if (req.race !== undefined) patch.race = req.race;
   if (req.team !== undefined) patch.team = req.team;
-  if (req.handicap !== undefined) patch.handicap = req.handicap;
+  // Off the wire, and it scales every hit point the seat owns: only what the menu offers.
+  if (req.handicap !== undefined && HANDICAPS.includes(req.handicap)) patch.handicap = req.handicap;
   if (Object.keys(patch).length) {
     const slots = setup.slots.slice();
     slots[index] = { ...slot, ...patch };
@@ -550,6 +551,7 @@ export function buildStart(
         ...(advanced.randomRaces || s.race === "random" ? { random: true } : {}),
         team: s.team,
         color: s.color,
+        ...(s.handicap === 100 ? {} : { handicap: s.handicap }),
         startX: starts.get(s.id)?.startX ?? s.startX,
         startY: starts.get(s.id)?.startY ?? s.startY,
         ...(starts.has(s.id) ? { placed: true } : {}),

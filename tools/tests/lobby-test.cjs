@@ -491,6 +491,11 @@ const ME = { id: 2, name: "Joiner", host: false };
     check("…at the difficulty the row was left on", start.slots[2].aiDifficulty, 2); // MELEE_NORMAL
     setup = { ...setup, slots: setup.slots.map((s, i) => (i === 2 ? { ...s, ai: 3 } : s)) };
     check("…and Computer (Insane) crosses as MELEE_INSANE", buildStart(setup, 7).slots[2].aiDifficulty, 3);
+    // The handicap (it used to stop at the lobby: the row was drawn and the match never heard).
+    check("a row left on 100 % says nothing about its handicap", buildStart(setup, 7).slots.map((s) => s.handicap), [undefined, undefined, undefined]);
+    const weak = editSlot(applyRequest(setup, 2, { k: "lobbyreq", handicap: 50 }), 2, { handicap: 70 });
+    check("a player's handicap and a computer's both cross to the match", buildStart(weak, 7).slots.map((s) => s.handicap), [undefined, 50, 70]);
+    check("…and one the menu does not offer is refused", [1000, 0, "50", NaN].map((h) => applyRequest(setup, 2, { k: "lobbyreq", handicap: h })), [null, null, null, null]);
     check("a human's row carries no difficulty at all", buildStart(setup, 7).slots[0].aiDifficulty, undefined);
 
     // A Computer+ plays under a name the HOST rolls ("AI_WarmTheory", ui/aiNames.ts), carried

@@ -3855,6 +3855,10 @@ export class MapViewerScene {
     // A map's config() then writes that default back over it, so the pick is applied a
     // second time between config() and main() (runMapScript's lobby → Runtime.applyLobby).
     for (const s of config.slots) if (s.color !== undefined && s.color !== s.id) this.rts!.setPlayerColor(s.id, s.color);
+    // …and its handicap, for the same reason in the same place: every unit it will own is born
+    // with the scaled pool. No map's config() writes one, so once is enough; a script's own
+    // `SetPlayerHandicap` lands on top.
+    for (const s of config.slots) if (s.handicap !== undefined) this.rts!.simWorld.setPlayerHandicap(s.id, s.handicap / 100);
     // Seed the alliance matrix from those teams (7.22) BEFORE the map script runs, so the
     // script's own SetPlayerAlliance calls land on top of it rather than under it — and seed
     // it with what the map says a force GRANTS, which on a custom map is not "everything"
