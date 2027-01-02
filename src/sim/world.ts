@@ -1866,9 +1866,10 @@ export type QueuedOrder = (
   | { kind: "dropitem"; slot: number; itemId: number; x: number; y: number }
   // A carried item a SCRIPT pressed while the unit could not act, kept for the moment it can
   // (SimWorld.holdItemWhileStunned).
-  // …or one a PLAYER pressed while the unit was casting (keepOrder); `itemTarget` as in useItem.
-  | { kind: "useitem"; itemId: number; targetId: number; x: number; y: number; itemTarget?: number; held: true }
-  // The orders that are commands of their own and are never shift-queued: in a queue only when
+  // …or one a PLAYER pressed while the unit was casting (keepOrder), or with Shift held, which puts
+  // it behind the unit's other orders (Authority, `useitem`); `itemTarget` as in useItem.
+  | { kind: "useitem"; itemId: number; targetId: number; x: number; y: number; itemTarget?: number }
+  // The orders that are commands of their own and are not shift-queued: in a queue only when
   // given to a unit in the middle of a cast (SimWorld.keepOrder). A carried item is named by its
   // entity id, as `dropitem` names it.
   | { kind: "garrison"; hostId: number }
@@ -3291,8 +3292,8 @@ export interface SimUnit {
    *  Only `hkee` and `hcas` carry it in Units\UnitAbilities.slk, and Blizzard.j's
    *  MeleeStartingUnitsHuman hands it to the melee START's Town Hall and nothing else
    *  (`UnitAddAbilityBJ('Amic', townHall)` + `UnitMakeAbilityPermanentBJ`), which is exactly
-   *  the tooltip's "Keep, Castle or **starting** Town Hall". An expansion hall has no bell
-   *  and so is no muster point. */
+   *  the tooltip's "Keep, Castle or **starting** Town Hall". Of a player's own halls only the
+   *  OLDEST rings and takes them back, which is the developer's rule (`isMusterHall`). */
   militiaCall: number;
   /** The settling GESTURE of an Ancient that is planting itself, or null.
    *
@@ -5227,6 +5228,10 @@ const REPAIR_REACH = 50;
 const BUILDER_STAND_GAP = 48;
 /** …and how far off it he may work with other builders filling the wall in front of him. Ours. */
 const BUILDER_CROWD_REACH = 96;
+/** …and how near the site a builder PARKED on his walk is taken to be stuck behind them. Ours. */
+const BUILDER_JAM_REACH = 256;
+/** `footprintRadius` per decoded texture: SimWorld.siteHalf asks it for every worker on every tick. */
+const WALL_HALF = new WeakMap<Footprint, number>();
 /** How often one unit is asked off a pending build site (seconds) — see clearBuildSite. */
 const SITE_NUDGE_COOLDOWN = 0.5;
 /** Directions tried round a depot for a side clear of a pending build site (depotApproach). */
@@ -8829,7 +8834,7 @@ export class SimWorld {
    * How far a worker is from the EDGE of a building — chebyshev to its centre, less the
    * building's own extent and the worker's body. Zero means "standing against it".
    *
-   * Measured against the STAMPED FOOTPRINT where that is known (buildHalfExtent), not against
+   * Measured against the STAMPED FOOTPRINT where that is known (siteHalf), not against
    * `collision`: the collision column is a shove radius and is routinely SMALLER than the
    * square the building actually occupies — a Barracks stamps 12×12 cells (192 either side of
    * centre) and collides at 144. Since a builder now walks up to the stamp and stops
@@ -8843,11 +8848,21 @@ export class SimWorld {
     return Math.max(Math.abs(w.x - b.x), Math.abs(w.y - b.y)) - half - w.radius;
   }
 
-  /** Half the ground `b` stands on, centre to edge (siteGap). An UPROOTED Ancient has lifted its
+  /** Half the ground `b` stands on, centre to WALL (siteGap). An UPROOTED Ancient has lifted its
    *  stamp off the grid (toggleRoot) and is only its own body while it walks, so it is worked at
-   *  from beside the body rather than from the edge of a square it is not standing on. */
+   *  from beside the body rather than from the edge of a square it is not standing on.
+   *
+   *  The BLOCKED core of the stamp, as `approachExtent` and `hostExtent` read it, and not the whole
+   *  texture: `16x16Simple.tga` (Town Hall), `12x12Simple` (Barracks) and `10x10Simple` (Altar) have a
+   *  border two cells wide that is only unbuildable. Measured from the texture's edge a Peasant was
+   *  "at the wall" 64 units early, and hammered at a Town Hall from out on the grass. */
   private siteHalf(b: SimUnit): number {
-    return b.uprooted ? b.radius : Math.max(b.radius, this.buildHalfExtent(b.typeId));
+    if (b.uprooted) return b.radius;
+    const fp = b.pathStamp?.fp;
+    if (!fp) return Math.max(b.radius, this.buildHalfExtent(b.typeId));
+    let half = WALL_HALF.get(fp);
+    if (half === undefined) WALL_HALF.set(fp, (half = footprintRadius(fp)));
+    return half || b.radius; // nothing of it blocks: its own hull
   }
 
   /** Put a worker that is standing INSIDE the structure it has just started onto a free block
@@ -10903,9 +10918,9 @@ export class SimWorld {
           const builder = this.units.get(id)!;
           // At the wall, by the reach of the worker's own Repair row (`Ahrp` Rng1 = 50), which is the
           // hammer he builds with. A second row, a body further out, counts only while there is no
-          // getting nearer: he has just tried (`repathT`, or `waitT` on his walk), and will again.
+          // getting nearer: he has just tried (`repathT`), free faces of the wall included, and will again.
           const gap = this.siteGap(builder, u);
-          const nearby = !builder.moving && (gap <= this.repairReach(builder) || (gap < BUILDER_CROWD_REACH && (builder.repathT > 0 || builder.waitT > 0)));
+          const nearby = !builder.moving && (gap <= this.repairReach(builder) || (gap < BUILDER_CROWD_REACH && builder.repathT > 0));
           // Orc peon that has walked up to the site now vanishes inside to build
           // (hidden). Once inside it sits at the centre, so it reads as "present".
           if (nearby && buildsFromInside(builder) && !builder.insideBuild) this.enterBuildSite(builder, u);
@@ -10913,7 +10928,7 @@ export class SimWorld {
             if (!builder.insideBuild) builder.desiredFacing = Math.atan2(u.y - builder.y, u.x - builder.x); // face the site while hammering
             present++;
             hammering.push(builder);
-          } else if (!builder.moving && builder.order === "idle" && builder.waitT <= 0 && builder.repathT <= 0) {
+          } else if (!builder.moving && builder.repathT <= 0 && (builder.order === "idle" ? builder.waitT <= 0 : builder.order === "move" && builder.waitT > 0 && gap < BUILDER_JAM_REACH)) {
             // Holding the job, standing still, and NOT at the site: the walk ended short —
             // shoved off, a spread point that was a ring too far out, a route given up on —
             // and nothing else will ever take it up again, because a builder is skipped by
@@ -10921,9 +10936,16 @@ export class SimWorld {
             // Walk it up to the building's box, as tickRepair walks a repairer whose walk
             // ended short. On the same cooldown, so a site nothing can reach costs one A*
             // every ATTACK_GIVEUP_COOLDOWN rather than one a tick. (A builder still PARKED
-            // on its move order — waitT running — is resumeRoute's, not ours.)
+            // on its move order — waitT running — is resumeRoute's, not ours, until he is stuck
+            // behind the other builders at the site itself: eight sent to a Barracks left one
+            // parked at the back for good.)
+            //
+            // To a free stretch of wall he can really get to, first: with the near face taken, the
+            // plain walk to the box ended where he already stood while three faces were empty.
             builder.order = "move";
-            if (!this.walkToBuilding(builder, u, BUILDER_STAND_GAP)) builder.order = "idle";
+            builder.waitT = 0;
+            const spot = this.besideBuilding(builder, u, BUILDER_STAND_GAP);
+            if (!(spot && this.pathTo(builder, spot[0], spot[1], undefined, false, undefined, false, true)) && !this.walkToBuilding(builder, u, BUILDER_STAND_GAP)) builder.order = "idle";
             builder.repathT = ATTACK_GIVEUP_COOLDOWN;
           }
         }
@@ -11107,6 +11129,11 @@ export class SimWorld {
     this.noteConstruct(u.id, "finish"); // EVENT_(PLAYER_)UNIT_CONSTRUCT_FINISH
     this.stats.gained(u.owner, this.scoreValue(u.typeId), true); // Buildings Produced (matchStats.ts)
     this.autoEntangle(u);
+    const owed = this.bellOwed.get(u.owner);
+    if (owed && owed.race === u.race && this.isStandingHall(u)) {
+      this.bellOwed.delete(u.owner);
+      if (!this.hasBell(u)) this.addAbility(u.id, owed.id);
+    }
   }
 
   /** A Tree of Life that finishes growing within Entangle's reach of a FREE gold mine wraps it
@@ -12117,11 +12144,11 @@ export class SimWorld {
       u.nodeRetries = 0;
       if (u.order === "move") this.stop(u.id);
       this.resumeMilitiaJob(u);
-    } else if (u.worker && u.militiaJob && (u.order === "idle" || (u.order === "attack" && !u.attackOrdered)) && !u.orderQueue.length) {
-      // …and one nobody sent back, standing about or in a fight of his own picking, returns to it too:
-      // he is a Peasant with a job. One the player has given something to do finishes that. No file says
-      // what the original does here; ours, at the developer's request.
-      this.resumeMilitiaJob(u);
+    } else if (u.worker) {
+      // …and one nobody sent back stays where he is and does nothing unasked. Only Back to Work
+      // returns him to his old job (the developer's rule): militia taken out to found an expansion
+      // used to turn round and walk home to the mine the moment their time was up.
+      u.militiaJob = null;
     }
     if (def?.code === "Aphx") {
       u.hp = u.maxHp; // a Phoenix hatches whole (tryEgg)
@@ -12218,18 +12245,48 @@ export class SimWorld {
    *     call UnitAddAbilityBJ('Amic', townHall)
    *     call UnitMakeAbilityPermanentBJ(true, 'Amic', townHall)
    *
-   * which is exactly the tooltip's "Keep, Castle or **starting** Town Hall". An expansion Town
-   * Hall has no bell and is no muster point, and asking the ability rather than the id is what
-   * gets that right for free — including in a custom map that hands the bell to something else.
+   * which is exactly the tooltip's "Keep, Castle or **starting** Town Hall", and asking the
+   * ability rather than the id gets a custom map that hands the bell to something else for free.
+   *
+   * ONE hall per player, though, and that is the developer's rule rather than the data's: of
+   * several halls with a bell (an expansion grown into a Keep) only the OLDEST answers, and when
+   * it falls the next oldest takes the bell over (`passBell`). Ids are handed out in order, so the
+   * lowest is the one founded first.
    */
   private isMusterHall(b: SimUnit): boolean {
-    return (
-      b.hp > 0 &&
-      !!b.building &&
-      b.building.constructionLeft <= 0 && // a foundation has no bell to ring yet
-      b.abilities.some((a) => a.code === "Amic" && a.level >= 1)
-    );
+    if (!this.hasBell(b)) return false;
+    if (!this.isStandingHall(b)) return true; // a map's own bell, on something that is no town hall
+    for (const o of this.units.values()) {
+      if (o.id < b.id && o.owner === b.owner && o.building && this.hasBell(o) && this.isStandingHall(o)) return false;
+    }
+    return true;
   }
+
+  /** A finished building with Call to Arms on it (a foundation has no bell to ring yet). */
+  private hasBell(b: SimUnit): boolean {
+    return b.hp > 0 && !!b.building && b.building.constructionLeft <= 0 && b.abilities.some((a) => a.code === "Amic" && a.level >= 1);
+  }
+
+  /** Is this the bell of a hall that is not its owner's muster hall? Its button is off the card, and
+   *  the press is refused for a hotkey and a computer alike (`castUseError`). */
+  bellSilent(u: SimUnit, code: string): boolean {
+    return code === "Amic" && !this.isMusterHall(u);
+  }
+
+  /** A town hall with the bell has fallen: the oldest of the halls left standing is the player's
+   *  base now, and has it. With none finished yet, the next one to go up does (`bellOwed`). */
+  private passBell(fallen: SimUnit): void {
+    const bell = fallen.building ? fallen.abilities.find((a) => a.code === "Amic" && a.level >= 1) : undefined;
+    if (!bell || this.unitReg?.get(fallen.typeId)?.buffType !== STAFF_PICK_CATEGORIES[0]) return;
+    let heir: SimUnit | null = null;
+    for (const o of this.units.values()) {
+      if (o.id === fallen.id || o.owner !== fallen.owner || o.race !== fallen.race || !this.isStandingHall(o)) continue;
+      if (!heir || o.id < heir.id) heir = o;
+    }
+    if (!heir) this.bellOwed.set(fallen.owner, { id: bell.id, race: fallen.race });
+    else if (!this.hasBell(heir)) this.addAbility(heir.id, bell.id);
+  }
+  private bellOwed = new Map<number, { id: string; race: string }>();
 
   /** The nearest hall of the unit's OWN that can arm it, or null when there is none left —
    *  a human whose Keep has just been razed cannot call to arms, and neither half of the
@@ -22175,6 +22232,8 @@ export class SimWorld {
     if (this.bellyFull(u, code)) return SILENT_REFUSAL;
     // …nor a second War Club with a tree already in hand (see clubInHand) — off the card too.
     if (this.clubInHand(u, code)) return SILENT_REFUSAL;
+    // …nor Call to Arms at a hall that is not the player's oldest (isMusterHall) — off the card too.
+    if (this.bellSilent(u, code)) return SILENT_REFUSAL;
     if (this.cannotLand(u, def, def.levelData[Math.min(ab.level, def.levelData.length) - 1])) return "Cantland";
     // …nor a net out of ethereal hands: a banished Raider's button is dark ("Everything about
     // Ensnare", 1:52). The net alone — a Spirit Walker casts in Ethereal Form.
@@ -22494,6 +22553,7 @@ export class SimWorld {
     if (code === "Aens" && u.ethereal) return false; // …and a banished Raider's net
     if (code === "Auco" && u.ethereal) return false; // …and "Troll Batriders can no longer use Unstable Concoction while Banished" (patch 1.17)
     if (this.flareBarsShift(u, code)) return false; // …and a flaring dragon's Phase Shift
+    if (this.bellSilent(u, code)) return false; // …and Call to Arms at a hall that is not the player's oldest
     // …and a night ability by day (barredByDay): the card's grey button, kept at the door.
     if (this.barredByDay(u, code)) return false;
     // Entangle pressed on a WALKING tree, which is the only card it is on (UPROOTED_ONLY).
@@ -37958,6 +38018,7 @@ export class SimWorld {
     // …and a field he laid burns on as his.
     if (this.blowsPending(u.id)) this.missileCasters.set(u.id, u);
     this.noteDeadStats(u);
+    this.passBell(u);
     this.units.delete(u.id); // Map delete during values() iteration is safe
     this.unitsVersion++; // see unitsInOrder
     this.missilesFlyOn(u);

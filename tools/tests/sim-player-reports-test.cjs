@@ -181,7 +181,9 @@ console.log("Back to Work");
   t.world.issueOrder(1, { kind: "stop" });
   t.p.altFormLeft = 0.5;
   run(t.world, 2);
-  check("…and one nobody sent back, standing about when it runs out, does too", [t.p.typeId, t.p.order], ["hpea", "harvest"]);
+  // "Workers automatically went back to mining/harvesting after militia expired when I did not command
+  // them to do so" (a player's video): only Return to Work, by command, sends one back to his job.
+  check("…and one nobody sent back stays where he stood when it ran out", [t.p.typeId, t.p.order, t.p.militiaJob], ["hpea", "idle", null]);
 }
 {
   // Five sent back to their trees from the far side of a long wood, with a grove right beside them. Each

@@ -97,7 +97,7 @@ import { loadLightningRegistry } from "../data/lightning";
 import { ageAfter, rewindFrame, seekFrame, specialFxPhaseAt, type SpecialFxClips } from "./specialFxClock";
 import { pickEffectSequence, yawPitchRollQuat } from "./effectAnim";
 import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance, leavesForm, SHOP_MACHINERY_CODES } from "../data/abilities";
-import { exitApp, isDesktopApp } from "../assets/nativeInstall";
+import { confineMouse, exitApp, isDesktopApp } from "../assets/nativeInstall";
 import { loadCommandStrings, disabledIconPath, isButtonIcon, MISSING_ICON_URL, iconFileCandidates, type CommandStrings } from "../data/commandStrings";
 import { resolveTipRefs } from "../data/tipRefs";
 import { loadItemRegistry, type ItemRegistry } from "../data/items";
@@ -13715,6 +13715,7 @@ export class MapViewerScene {
     const now = performance.now();
     this.rangeSince = rings.length ? this.rangeSince || now : 0;
     const alpha = Math.min(1, (now - this.rangeSince) / RANGE_FADE_MS);
+    this.hud?.setMinimapReach(rings.filter((r) => r.onMinimap), alpha);
     for (const r of rings) {
       this.ringSplats!.add(r.key, r.x, r.y, r.radius + 8, RING_TEX_UNIT, { tint: RANGE_TINT, range: r.radius, alpha });
       live.add(r.key);
@@ -15408,7 +15409,7 @@ export class MapViewerScene {
           // An unavailable pocket wears the icon's DIS* twin, never a tint (see disabledArt).
           s ? { icon: s.icon ? this.inventoryIcon(s.icon, s.disabled) : null, name: s.name, desc: s.desc, charges: s.charges, cooldownLeft: s.cooldownLeft, cooldownFrac: s.cooldownFrac, usable: s.usable, pawnable: s.pawnable, sellGold: s.sellGold, sellLumber: s.sellLumber, disabled: s.disabled, patronView: s.patronView } : null,
         ),
-      useInventory: (slot, clicked) => {
+      useInventory: (slot, clicked, queued) => {
         // A shop's patron's pockets, shown while the SHOP is selected (rts.inventorySlots): to
         // be looked at, never pressed — not even the click sound.
         if (this.rts?.inventorySlots()[slot]?.patronView) return;
@@ -15444,7 +15445,7 @@ export class MapViewerScene {
             return;
           }
         }
-        this.rts?.useInventorySlot(slot);
+        this.rts?.useInventorySlot(slot, queued);
         this.hud?.setArmed(!!this.rts?.orderMode); // armed if this began a point-use targeting
       },
       pocketTakesPress: (slot) => !!this.rts?.pocketTakesPress(slot),
@@ -17380,6 +17381,13 @@ export class MapViewerScene {
     this.announce(text);
   }
 
+  /** The player has the match itself in hand: it runs, and nothing lies over it. While it is so the
+   *  desktop app keeps the mouse in the window (electron/mouseConfine.mjs). In a LAN match a panel
+   *  stops nothing, and frees the mouse all the same. */
+  private playingNow(): boolean {
+    return !this.paused && !this.startHeld && !this.loadingScreenUp && !this.modalUp && !anyModalOpen();
+  }
+
   /**
    * Dress the interface for however the world now stands. Called once a frame — the pause has
    * five writers between the script, the panels, the menu and the wire, and a sync that has to
@@ -19030,6 +19038,8 @@ export class MapViewerScene {
       // WAR CLUB likewise: one tree at a time, and no button while it is in hand
       // (SimWorld.clubInHand) — it comes back when the last strike puts the club down.
       if (this.rts.simView.clubInHand(su, ab.code)) continue;
+      // CALL TO ARMS is the player's oldest main hall's alone (SimWorld.isMusterHall).
+      if (this.rts.simView.bellSilent(su, ab.code)) continue;
       // GATHER and REPAIR are a WORKER'S buttons, and `worker` is the one thing that says a
       // unit still has that job (see SimWorld.morphUnit). The MILITIA is why this is asked:
       // `hmil`'s abilList is `Ahar,Amil,Ahrp` and its `Builds` is the Peasant's whole list, so
@@ -19359,7 +19369,7 @@ export class MapViewerScene {
           void this.showBuildGhost(def);
           return;
         }
-        this.rts.castNoTarget(code); // planted → pull up, here and now
+        this.rts.castNoTarget(code, queued); // planted → pull up, here and now
         return;
       }
       // A CARGO HOLD's buttons are orders to the hold, not casts (docs/transports.md). Load
@@ -19395,7 +19405,7 @@ export class MapViewerScene {
         ?? this.rts.selectedSimUnit()?.abilities.find((a) => a.code === code);
       const target = (pressed ? (pressed.def ?? this.abilities.get(pressed.id))?.target : undefined) ?? KNOWN_ABILITIES[code]?.target;
       if (target === "none") {
-        this.rts.castNoTarget(code); // Thunder Clap / Divine Shield / Avatar — fire now
+        this.rts.castNoTarget(code, queued); // Thunder Clap / Divine Shield / Avatar — no click to wait for
       } else if (target === "unit" || target === "point") {
         // armCast can REFUSE the press — a spell with no mana behind it answers "Not enough
         // mana." here rather than arming a reticle for a cast that can't happen (issue #110).
@@ -21796,6 +21806,7 @@ export class MapViewerScene {
       this.tickSuspend();
       this.syncPauseUi();
       if (anyModalOpen()) this.emptyHand();
+      confineMouse(this.playingNow());
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.
       const wdt = this.paused ? 0 : dt * this.speedRate;
       perfLog.begin("ui.camera");
@@ -22538,6 +22549,7 @@ export class MapViewerScene {
         frame(t);
       } finally {
         if (!stepping) this.raf = requestAnimationFrame(loop);
+        else confineMouse(false); // nothing is left running to let go of it
       }
     };
     this.raf = requestAnimationFrame(loop);
@@ -22545,6 +22557,7 @@ export class MapViewerScene {
 
   stop(): void {
     cancelAnimationFrame(this.raf);
+    confineMouse(false); // the mouse is the player's again the moment there is no match
     this.raf = 0;
     this.last = 0;
     this.bgPump?.terminate();

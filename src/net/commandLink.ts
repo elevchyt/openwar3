@@ -86,7 +86,7 @@ const SHAPES: { [C in Command as C["c"]]: ShapeOf<C, "c"> } = {
   garrison: { unitId: "id", buildingId: "id" },
   drink: { unitId: "id", wellId: "id" },
   getitem: { unitId: "id", itemId: "id" },
-  useitem: { unitId: "id", slot: "int", targetId: "id", x: "num", y: "num", itemId: "id?" },
+  useitem: { unitId: "id", slot: "int", targetId: "id", x: "num", y: "num", itemId: "id?", queued: "bool?" },
   dropitem: { unitId: "id", slot: "int", x: "num", y: "num", queued: "bool?" },
   sellitem: { unitId: "id", slot: "int", shopId: "id" },
   giveitem: { unitId: "id", slot: "int", targetId: "id" },

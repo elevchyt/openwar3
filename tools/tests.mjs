@@ -234,6 +234,7 @@ export const SUITES = {
     "sim-creep-sleep-test.cjs",
     "sim-shredder-test.cjs",
     "sim-player-reports-test.cjs",
+    { file: "sim-town-hall-test.cjs", data: true },
     { file: "sim-player-states-test.cjs", data: true },
     { file: "sim-creep-spells-test.cjs", data: true },
     { file: "sim-creep-behaviour-test.cjs", data: true },
@@ -467,6 +468,11 @@ export const SUITES = {
   // Alt+F4 in a match is a question, and Exit Program is the answer (electron/windowClose.mjs).
   windowclose: {
     tests: ["window-close-test.mjs"],
+  },
+
+  // When the desktop app keeps the mouse in its window (electron/mouseConfine.mjs).
+  mouseconfine: {
+    tests: ["mouse-confine-test.mjs"],
   },
 
   // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.

@@ -77,6 +77,7 @@ function scene(typeId, spells, mana = 1000, armed = false) {
     w, u, auth, fired: [],
     foe: () => spawn(UNITS.get("hfoo"), 2300, 2000, 1, [], 5000),
     cast: (code, x = 2300, y = 2000, targetId = 0) => auth.execute(0, { c: "cast", unitId: u.id, code, targetId, x, y, queued: false }),
+    shift: (code) => auth.execute(0, { c: "cast", unitId: u.id, code, targetId: 0, x: 0, y: 0, queued: true }),
     order: (order, group) => auth.execute(0, { c: "order", unitId: u.id, order, queued: false, group }),
     run(sec) {
       for (let t = 0; t < sec; t += DT) {
@@ -295,6 +296,33 @@ const BLIZZARD = "AHbz", RAIN = "ANrf", ELEMENTAL = "AHwe", BOLT = "AHtb", CLAP 
   m.w.stop(m.u.id); m.w.dropStaleQueue(m.u.id, true); // a script's "stop", as the authority gives it
   m.run(0.2);
   check("a script that stops the channel does not lose the move", m.u.order, "move");
+}
+{
+  // "issue any command (like move, attack etc), then hold shift and press thunderclap. He'll do the
+  // thunderclap ability immediately ignoring the first command" (a player's report, 2027-01-02).
+  // The HUD dropped Shift for every ability with no target (RtsController.castNoTarget); these are
+  // the three ways such a spell runs: through the cast pipeline, on the spot, and as a whirl.
+  for (const [name, type, code] of [
+    ["Thunder Clap", "Hmkg", CLAP], ["War Stomp", "Otch", "AOws"], ["Roar", "edoc", "Aroa"], ["Fan of Knives", "Ewar", "AEfk"],
+    ["Howl of Terror", "Npbm", "ANht"], ["Avatar", "Hmkg", AVATAR], ["Divine Shield", "Hpal", SHIELD], ["Bladestorm", "Obla", "AOww"],
+  ]) {
+    console.log(`\nShift + ${name} behind a move`);
+    const s = scene(type, [code]);
+    s.order({ kind: "move", x: 2600, y: 2000 });
+    check("it is taken", s.shift(code), true);
+    s.w.queueOrder(s.u.id, { kind: "move", x: 2600, y: 2300 });
+    s.run(0.5);
+    check("…and waits: he is still walking", [s.codes(), s.u.order, s.u.x < 2400], [[], "move", true]);
+    let at = null;
+    for (let i = 0; i < 400 && at === null; i++) { s.run(DT); if (s.codes().length) at = s.u.x; }
+    check("it goes off where the move ended", [s.codes(), Math.abs(at - 2600) < 40], [[code], true]);
+    s.run(8);
+    check("…once, and the move queued behind it follows", [s.codes(), s.u.orderQueue.length, Math.hypot(s.u.x - 2600, s.u.y - 2300) < 40], [[code], 0, true]);
+  }
+  console.log("\nShift with nothing to wait for");
+  const s = scene("Hmkg", [CLAP]);
+  s.shift(CLAP); s.run(1);
+  check("the clap comes at once", s.codes(), [CLAP]);
 }
 {
   console.log("\nan attack nobody could carry out leaves the cast alone");

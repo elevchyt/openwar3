@@ -37,6 +37,20 @@ renderer bundle is the same either way.
 A 32-bit renderer cannot have the 4 GiB V8 heap the 64-bit one is given, so `electron/main.mjs`
 states 1536 MiB for `ia32` instead.
 
+### One native library, and only this system's
+
+The mouse is kept in the window by `ClipCursor` ([`electron/mouseConfine.mjs`](../electron/mouseConfine.mjs),
+[pause.md](pause.md)), called through `koffi`, whose prebuilt library is a package per system and
+architecture. All four we use are dependencies, so every build would carry all four; the last line of
+`build.files` in `package.json` leaves out the ones that are not for the build's own `${os}` and `${arch}`.
+Two traps there: `${platform}` is the machine that BUILDS, so a Windows build made on Linux got the Linux
+library; and a `files` list under `win` or `linux` is a second list that starts from the whole
+repository, not an addition to the first.
+
+`ClipCursor` is shared with every program and dropped by the system when it likes, so it is laid again
+ten times a second while it is wanted. It was checked under Wine, 64- and 32-bit, and not yet on a real
+Windows.
+
 ## The installer takes a folder of its own
 
 `packaging/windows-installer.nsh` is an `include` into electron-builder's assisted installer. It

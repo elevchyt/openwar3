@@ -51,6 +51,25 @@ measured.
 This replaced "Confine Mouse", an option that locked the pointer and drew the cursor in the page.
 It trailed the hand by a frame or two and did not solve the player's problem.
 
+## The mouse stays in the window while a match is played
+
+[`electron/mouseConfine.mjs`](../electron/mouseConfine.mjs), for a desk with two monitors; when it is
+held and when it is free is in [pause.md](pause.md). Electron has no call for it, so the shell asks
+the X server itself through `koffi` (an FFI library, prebuilt per platform, the third runtime
+dependency): four XFixes pointer BARRIERS round the window. They belong to our connection, so a crash
+leaves none behind. A big enough jump of the mouse out of a corner gets past them, so the mouse's place
+is read again every 100 ms and a stray one is brought back.
+
+**Nothing on Wayland**: the barriers of an XWayland server hold nothing, and a game started there with
+`"displayBackend": "wayland"` has no X server at all. The 32-bit AppImage carries the i386 library and
+has not been tried; a library that will not load is a line in the log and a mouse that is free.
+`"confineMouse": false` in `settings.json` turns it off. `pnpm app:lan` has it off, or its two windows
+would fight over the mouse.
+
+To try it without touching the desktop: a nested `Xephyr :77` with a window manager in it, the app
+inside, and `xdotool mousemove_relative` in small steps. `xdotool mousemove` WARPS, and no barrier
+stops a warp. `tools/tests/mouse-confine-test.mjs` covers the decisions with the system stubbed.
+
 ## NixOS: `appimage-run`
 
 Read this before touching [`electron/appImage.mjs`](../electron/appImage.mjs).

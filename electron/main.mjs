@@ -35,6 +35,7 @@ import { createSaveStore } from "./saveStore.mjs";
 import { createMapDataStore } from "./mapDataStore.mjs";
 import { arrangeDataDir } from "./dataDir.mjs";
 import { holdClose } from "./windowClose.mjs";
+import { confineMouse, mouseScreen } from "./mouseConfine.mjs";
 import { takeOver } from "./singleInstance.mjs";
 import { X11_ARG, wantsX11 } from "./linuxDisplay.mjs";
 import { restartProgram } from "./appImage.mjs";
@@ -555,6 +556,14 @@ function createWindow(url) {
   // A close is the page's to answer first: a match asks "Exit Program?", and a LAN player says
   // goodbye (electron/windowClose.mjs).
   holdClose(win, { ipc: ipcMain, graceMs: CLOSE_GRACE_MS, sure: () => quitting });
+  // The mouse stays in the window while a match is being played (electron/mouseConfine.mjs). Not in
+  // `pnpm app:lan`, whose two windows are one person's to go between.
+  if (readSettings().confineMouse !== false && !process.env.OW3_LAN_TEST) {
+    const warn = (msg) => console.warn(`[mouse] ${msg}`);
+    void mouseScreen(win, { warn }).then((screen) => {
+      if (!win.isDestroyed()) confineMouse(win, { ipc: ipcMain, screen, warn });
+    });
+  }
   // Holding a close cancels a QUIT that was closing it (Electron aborts `app.quit()` when a
   // window refuses to close), so a quit that met the hold is asked for again once it is through.
   win.on("closed", () => {

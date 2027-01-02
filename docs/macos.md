@@ -102,3 +102,5 @@ Apple Developer account or secret is involved. Two consequences are built around
   `electron/main.mjs`).
 - **Closing the window quits.** Not the Mac's document-app convention: a process left running
   with no window kept a host's relay and LAN beacon up, and their room open.
+- **The mouse is not kept in the window.** Windows and Linux on X11 hold it there during a match
+  ([pause.md](pause.md)); nothing does on a Mac yet.

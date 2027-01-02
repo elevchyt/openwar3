@@ -637,7 +637,11 @@ const AOE_TARGET_TINT = [0.25, 1.0, 0.25] as const;
 export type Ranged = { def: AbilityDef; rank: number } | { slot: number } | { attack: "attack" | "attackground" };
 
 /** One circle of "Show range indicators": a stable key for the overlay, a centre and a radius. */
-export interface RangeRing { key: string; x: number; y: number; radius: number }
+export interface RangeRing {
+  key: string; x: number; y: number; radius: number;
+  /** Drawn on the MINIMAP as well: a Town Portal's halls, which are rarely where the hero is. */
+  onMinimap?: boolean;
+}
 
 /** A row whose `Rng1` is the table's "anywhere on the map" — 99999 on every one that says it
  *  (Units\AbilityData.slk: the Town Portal, Mass Teleport, Far Sight, Blink, the reveals). */
@@ -4126,7 +4130,7 @@ export class RtsController {
       if (err !== null) return this.refuseOrder(err); // stays armed, exactly as on the map
       this.orderMode = null;
       this.armedItem = null;
-      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: armed.slot, targetId: simId, x: 0, y: 0 });
+      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: armed.slot, targetId: simId, x: 0, y: 0, queued });
       return true;
     }
     if (this.orderMode === "attack") {
@@ -9028,7 +9032,7 @@ export class RtsController {
         if (!tree) return this.refuseOrder("Targettree"); // "Must target a tree."
         this.orderMode = null;
         this.armedItem = null;
-        if (this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: aimedItem.slot, targetId: 0, x: tree.x, y: tree.y })) this.flashTree(tree);
+        if (this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: aimedItem.slot, targetId: 0, x: tree.x, y: tree.y, queued })) this.flashTree(tree);
         return true;
       }
       const point = aimedItem.mode === "usepoint";
@@ -9049,7 +9053,7 @@ export class RtsController {
       this.armedItem = null;
       this.execute(this.localPlayer, {
         c: "useitem", unitId: id, slot: aimedItem.slot, targetId: picked ?? 0,
-        x: hit?.[0] ?? 0, y: hit?.[1] ?? 0,
+        x: hit?.[0] ?? 0, y: hit?.[1] ?? 0, queued,
       });
       return true;
     }
@@ -9383,7 +9387,7 @@ export class RtsController {
       }
       this.orderMode = null;
       this.armedItem = null;
-      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: hall.id, x: hall.x, y: hall.y });
+      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: hall.id, x: hall.x, y: hall.y, queued });
       return "ordered";
     }
     return null;
@@ -9425,7 +9429,7 @@ export class RtsController {
       }
       this.orderMode = null;
       this.armedItem = null;
-      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: 0, x: wx, y: wy });
+      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: item.slot, targetId: 0, x: wx, y: wy, queued });
       return "ordered";
     }
     return null;
@@ -9746,14 +9750,19 @@ export class RtsController {
    *  here — the armed path already asks `castRefusal` before it spends the click, and this
    *  one never did: a Chemical Rage with no mana was silently eaten. The command card
    *  greys such a button rather than disabling it precisely because WC3 answers the press
-   *  with "Not enough mana." (issue #98), so the answer has to actually arrive. */
-  castNoTarget(code: string): void {
+   *  with "Not enough mana." (issue #98), so the answer has to actually arrive.
+   *
+   *  `queued` (Shift held) puts it on the END of each caster's queue, as Shift does for every other
+   *  order: a Mountain King told to walk somewhere and then Shift + Thunder Clap claps when he gets
+   *  there. Shift was dropped here, so every ability with no target went off at once and the order
+   *  before it was lost. */
+  castNoTarget(code: string, queued = false): void {
     const err = this.castRefusal(code, 0);
     if (err !== null) {
       this.refuseOrder(err);
       return;
     }
-    this.castFromSelection(code, 0, 0, 0, false, false);
+    this.castFromSelection(code, 0, 0, 0, queued, false);
   }
 
   // --- inventory (hero items) ----------------------------------------------
@@ -9858,8 +9867,9 @@ export class RtsController {
   /** Left-click an inventory slot. If a move/drop is armed (right-click), this click
    *  completes it as a slot-to-slot move/swap. Otherwise it's a USE: fire a
    *  self-target consumable now, or arm a point-target one (blink) for a ground click.
-   *  Left-click on a passive item does nothing (dropping/moving is right-click). */
-  useInventorySlot(slot: number): void {
+   *  Left-click on a passive item does nothing (dropping/moving is right-click).
+   *  `queued` (Shift held) puts the use behind what the hero is doing, as for a spell. */
+  useInventorySlot(slot: number, queued = false): void {
     const id = this.primary;
     if (id === null || !this.controls(id)) return;
     // Complete an armed move by dropping the carried item into this slot (swap).
@@ -9887,7 +9897,7 @@ export class RtsController {
       if (armedDef && this.sim.aimsAtItems(armedDef)) {
         this.armedItem = null;
         this.orderMode = null;
-        if (!this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: armed.slot, targetId: 0, x: u.x, y: u.y, itemId: held.id })) this.refuseOrder("Targetunit");
+        if (!this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: armed.slot, targetId: 0, x: u.x, y: u.y, itemId: held.id, queued })) this.refuseOrder("Targetunit");
         return;
       }
     }
@@ -9938,7 +9948,7 @@ export class RtsController {
       }
       this.armedItem = null;
       this.orderMode = null;
-      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot, targetId: selfTarget, x: u.x, y: u.y });
+      this.execute(this.localPlayer, { c: "useitem", unitId: id, slot, targetId: selfTarget, x: u.x, y: u.y, queued });
       return;
     }
     if (aim && aimed) {
@@ -9958,7 +9968,7 @@ export class RtsController {
       this.refuseOrder(refusal);
       return;
     }
-    this.execute(this.localPlayer, { c: "useitem", unitId: id, slot, targetId: 0, x: u.x, y: u.y });
+    this.execute(this.localPlayer, { c: "useitem", unitId: id, slot, targetId: 0, x: u.x, y: u.y, queued });
   }
 
   /** The "Tiny" building item in `slot` of the unit in command, as the structure it would
@@ -10980,13 +10990,17 @@ export class RtsController {
   }
 
   /** A Scroll of Town Portal reaches the whole map, so what it shows is WHERE it may be aimed, and so
-   *  where the army can land: a circle round each of the player's own finished town halls. */
+   *  where the army can land: a circle round each finished town hall the scroll takes, the player's
+   *  own and an ally's (SimWorld.nearestHall). It goes on the minimap too. The circle is wider than
+   *  the default view, and the hero holding the scroll is usually on the other side of the map, so on
+   *  the ground alone the player would hover it and see nothing. */
   private portalHalls(): RangeRing[] {
     const out: RangeRing[] = [];
     for (const b of this.sim.units.values()) {
-      if (b.owner !== this.localPlayer || !this.sim.isStandingHall(b)) continue;
+      if (b.owner !== this.localPlayer && !this.alliances.coAllied(this.localPlayer, b.owner)) continue;
+      if (!this.sim.isStandingHall(b)) continue;
       const at = this.indicatorRing(b.id);
-      if (at) out.push({ key: `range-${b.id}`, x: at.x, y: at.y, radius: TOWN_PORTAL_AIM });
+      if (at) out.push({ key: `range-${b.id}`, x: at.x, y: at.y, radius: TOWN_PORTAL_AIM, onMinimap: true });
     }
     return out;
   }

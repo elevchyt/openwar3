@@ -273,8 +273,10 @@ answers how far, `RtsController.rangeRings` round whom, and the ring is drawn by
   Roar, a Scroll of Healing); a summon's `Area1` is only where the bodies are set down. **A passive**
   shows a circle when it is an aura or a detector.
 * **A global ability has none** (`Rng1` 99999: Far Sight, Mass Teleport, the reveals). The Scroll of
-  Town Portal is global too, and shows a circle round each of the player's own finished town halls:
-  the ground it may be aimed at, and so where the army can land (`TOWN_PORTAL_AIM`, 1000, docs/items.md).
+  Town Portal is global too, and shows a circle round each finished town hall it takes, the
+  player's own and an ally's: the ground it may be aimed at, and so where the army can land
+  (`TOWN_PORTAL_AIM`, 1000, docs/items.md). Those circles are on the MINIMAP as well (`RangeRing.onMinimap`),
+  because one is wider than the default view and the hero is usually far from it.
 * **Attack** and **Attack Ground** show the weapon's range plus the unit's own radius, hovered or armed.
 * The learn page shows the rank the point would buy. Somebody else's pockets show nothing.
 
@@ -284,7 +286,7 @@ answers how far, `RtsController.rangeRings` round whom, and the ring is drawn by
 
 Options → Gameplay → **"Control Groups on HUD"** (OFF by default), the row under that, is ours too:
 `ControlGroupsHudCheckBox`, in both panels. Ten slots stand along the console's top edge, 1 to 9 and
-then 0, each with the group's key, the icon of its first unit and how many are in it.
+then 0, each with the group's key, the icon of its first unit and, for two or more, how many are in it.
 [`src/game/groupSummary.ts`](../src/game/groupSummary.ts) answers what a slot says,
 `RtsController.controlGroups` for whom, and [`src/ui/controlGroupBar.ts`](../src/ui/controlGroupBar.ts)
 draws it. The frame is the game's own `CargoBackdrop` pocket.

@@ -545,7 +545,7 @@ export interface HudDriver {
   /** The primary selected hero's 6 inventory slots (null = empty; [] = no inventory). */
   inventory(): Array<HudInvSlot | null>;
   /** Left-click / numpad an inventory slot: use it (or arm its drop/give targeting). */
-  useInventory(slot: number, /** by the mouse, so an armed order is aimed AT the item */ clicked?: boolean): void;
+  useInventory(slot: number, /** by the mouse, so an armed order is aimed AT the item */ clicked?: boolean, /** Shift: behind what the hero is doing */ queued?: boolean): void;
   /** Does a LEFT press on this pocket do anything now (use its item, set a carried one down, name
    *  it as an aimed order's target)? One that does not — Gloves of Haste — never sinks. */
   pocketTakesPress(slot: number): boolean;
@@ -1691,6 +1691,8 @@ export class GameHud {
   private mmW = MINIMAP_SIZE; // dots-canvas backing store, sized to the map's aspect
   private mmH = MINIMAP_SIZE;
   private camRect?: HTMLDivElement; // the white camera box over the map picture (#112)
+  private camClip?: HTMLDivElement; // …and the box that clips it, and the range circles beside it
+  private reachRings: HTMLDivElement[] = [];
   private minimapDrag: number | null = null; // pointerId of a held left-press dragging the camera
   /** The Ally Color Mode button in the socket right of the minimap (buildAllyColorButton).
    *  Absent with no install mounted: the socket is part of the console ART. */
@@ -2515,7 +2517,7 @@ export class GameHud {
     const slot = numpad && e.key === numpad[1] ? INVENTORY_NUMPAD.indexOf(Number(numpad[1])) : -1;
     if (slot >= 0) {
       e.preventDefault();
-      this.driver.useInventory(slot);
+      this.driver.useInventory(slot, false, e.shiftKey);
       return;
     }
     // Ctrl+C locks the camera onto the selected friendly unit and keeps it there — a toggle,
@@ -2573,7 +2575,7 @@ export class GameHud {
       const pocket = gridInventorySlot(e.code);
       if (pocket >= 0) {
         e.preventDefault();
-        this.driver.useInventory(pocket);
+        this.driver.useInventory(pocket, false, e.shiftKey);
         return;
       }
       const slot = gridCommandSlot(e.code);
@@ -3482,6 +3484,8 @@ export class GameHud {
     this.camRect = document.createElement("div");
     this.camRect.className = "hud-minimap-cam";
     camClip.appendChild(this.camRect);
+    this.reachRings = []; // the old minimap's went with it
+    this.camClip = camClip;
     view.appendChild(camClip);
 
     // The frame is sized in percentages of the console art, so its pixel size moves
@@ -4061,6 +4065,28 @@ export class GameHud {
     el.style.height = `${(r.h / h) * 100}%`;
   }
 
+  /** The range circles that belong on the minimap too ("Show range indicators": a Town Portal's
+   *  halls), in the camera box's own percentages of the map picture. */
+  setMinimapReach(rings: ReadonlyArray<{ x: number; y: number; radius: number }>, alpha: number): void {
+    const [ox, oy, w, h] = this.driver.mapBounds();
+    const shown = w > 0 && h > 0 ? rings : [];
+    while (this.reachRings.length > shown.length) this.reachRings.pop()!.remove();
+    shown.forEach((r, i) => {
+      let el = this.reachRings[i];
+      if (!el) {
+        if (!this.camClip) return;
+        el = this.reachRings[i] = document.createElement("div");
+        el.className = "hud-minimap-reach";
+        this.camClip.appendChild(el);
+      }
+      el.style.left = `${((r.x - r.radius - ox) / w) * 100}%`;
+      el.style.top = `${(1 - (r.y + r.radius - oy) / h) * 100}%`;
+      el.style.width = `${((2 * r.radius) / w) * 100}%`;
+      el.style.height = `${((2 * r.radius) / h) * 100}%`;
+      el.style.opacity = String(alpha);
+    });
+  }
+
   /** Contain-fit the map picture inside the minimap frame and centre it: scale it up
    *  until one axis touches the frame, never stretching the other past its aspect.
    *  CSS can't express this (`aspect-ratio` loses to an explicit width/height once
@@ -4404,7 +4430,7 @@ export class GameHud {
       // pocket stays put and says nothing. The right button still picks it up, and sinks it.
       onPress(
         btn,
-        () => this.driver.useInventory(i, true),
+        (e) => this.driver.useInventory(i, true, e.shiftKey),
         (e) => this.driver.moveInventory(i, e.shiftKey),
         null,
         (button) => button !== 0 || this.driver.pocketTakesPress(i),

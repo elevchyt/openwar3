@@ -43,7 +43,7 @@ export type Command =
   /** Walk over and pick up a ground item. */
   | { c: "getitem"; unitId: number; itemId: number }
   /** Use a carried item. Point-target items carry x/y; instant ones use the holder's own. */
-  | { c: "useitem"; unitId: number; slot: number; targetId: number; x: number; y: number; /** an ITEM target — the click on an inventory button while the item is being aimed (SimWorld.useItem) */ itemId?: number }
+  | { c: "useitem"; unitId: number; slot: number; targetId: number; x: number; y: number; /** an ITEM target — the click on an inventory button while the item is being aimed (SimWorld.useItem) */ itemId?: number; /** Shift: behind the unit's other orders; optional so older replays still read */ queued?: boolean }
   /** Drop a carried item on the ground (the unit walks there first). `queued` (Shift — held at
    *  the inventory right-click or at the ground click) puts the drop behind whatever the unit is
    *  doing, so any number of drops chain; optional so older replays still read. */

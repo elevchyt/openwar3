@@ -1531,6 +1531,14 @@ body.observer-hud { --console-drop: 0px; --groups-lift: 0px; }
   box-sizing: border-box;
   border: 1px solid #fff;
 }
+/* A Town Portal's halls while "Show range indicators" is on: RANGE_TINT, as on the ground. */
+.hud-minimap-reach {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid rgb(107 255 115);
+  border-radius: 50%;
+  background: rgb(107 255 115 / 0.22);
+}
 /* A WC3 command-button icon used as a button — the idle-worker badge, the builder button on a
    construction panel. The BLP already carries the gold frame the game draws around every
    command button, so NOTHING here draws one: a border of ours would be a second frame around
@@ -2412,6 +2420,7 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   background: linear-gradient(#0009, #000e);
   color: #fff;
 }
+.hud-group-count[hidden] { display: none; }
 .hud-group-count > span {
   font-size: calc(var(--p) * 7.8);
   line-height: 1;

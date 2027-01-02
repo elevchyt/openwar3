@@ -218,6 +218,20 @@ Note this is a deliberate departure: WC3 does **not** dim the map under the Esc 
 comment on `EscMenu`'s invisible scrim). The dim is tied to the world being STOPPED, not to a
 panel being up.
 
+## The mouse, on a desk with two monitors
+
+While a match is being PLAYED the desktop app keeps the mouse in its window, because the edge the
+camera scrolls at is otherwise a door to the next screen (a player's request; the original has nothing
+like it). `MapViewerScene.playingNow` is the whole rule, asked every frame: a match that has begun, no
+panel or dialog up, nobody's pause. So the mouse is free in the main menu and every menu behind it, on
+the loading and score screens, under F9 to F12 and under a pause, and whenever another window has the
+focus. A new modal joins it by being one (`deadPanels`), not by a line of its own.
+
+A world can start again with the mouse on the other monitor: Resume by key, or another player's. The
+shell then puts it down just inside the nearest edge, far enough in that the camera does not scroll
+off at once, and only if the game has the focus. Which systems can do it: [linux.md](linux.md),
+[windows.md](windows.md), [macos.md](macos.md).
+
 ## Over the wire
 
 Two messages, in `src/game/matchLink.ts`, and the split is the same one chat and commands make:

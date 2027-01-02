@@ -723,7 +723,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   channel's END. Spells keep their place; of the other orders the newest wins. **Stop** alone calls the
   cast off and forgets the lot. A caster still WALKING into range is re-tasked at once, and one whose
   target gets away lets the spell go for the order that waits. It comes before auto-acquire (a map may
-  stop the channel itself between ticks). Once a channel is RUNNING an order still breaks it; a
+  stop the channel itself between ticks). SHIFT queues every press behind the orders before it, a
+  no-target spell's and an item's too (`castNoTarget(code, queued)`, `useitem`'s `queued`): a new kind of
+  press takes the flag from its click and its key. Once a channel is RUNNING an order still breaks it; a
   computer's order is refused in a wind-up and a script's breaks it, as before. A new kind of order
   goes through `keepOrder` in `Authority.applyOrder` (`tools/tests/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
@@ -820,8 +822,17 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   [`docs/hotkeys.md`](docs/hotkeys.md) "Showing how far a button reaches") takes every distance from
   [`src/game/rangeIndicator.ts`](src/game/rangeIndicator.ts). A new ability whose reach is not its
   `Rng1`/`Area1` gets its rule there, and a global one never has a circle.
+- **The mouse in the window:** read [`docs/pause.md`](docs/pause.md) "The mouse, on a desk with two
+  monitors" before touching [`electron/mouseConfine.mjs`](electron/mouseConfine.mjs) or
+  `MapViewerScene.playingNow`. The desktop app holds the mouse in its window while a match is PLAYED
+  and nowhere else: every menu, dialog, pause and loading screen frees it. Windows and X11 only, off
+  with `"confineMouse": false` in `settings.json`.
+- **Call to Arms is ONE hall's** (the developer's rule): the player's oldest main hall rings and takes
+  militia back, and the next oldest inherits the bell when it falls (`SimWorld.isMusterHall`,
+  `passBell`). Only Back to Work sends a Militia to his old job; one whose time runs out does what he
+  was last told, or stands.
 - **Control groups on the HUD:** the optional row of slots on the console's top edge (off by default,
-  docs/hotkeys.md "Showing the control groups"). An empty group is a GAP, never a placeholder, and
+  docs/hotkeys.md "Showing the control groups"). An empty group is a GAP, never a placeholder, a group of one shows no count, and
   whatever else rests on that edge takes `--groups-lift`. F10's Gameplay panel SCROLLS at the size of
   its siblings (`GameplayPanelBox`): a new row goes in, and the panel never grows.
 - **Tooltips:** read [`docs/tooltips.md`](docs/tooltips.md) before touching the slab a command button raises, the

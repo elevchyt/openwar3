@@ -65,6 +65,8 @@ export interface SimView {
   bellyFull(u: SimUnit, code: string): boolean;
   /** A War Club button on a Giant already swinging a tree (SimWorld.clubInHand) — off the card. */
   clubInHand(u: SimUnit, code: string): boolean;
+  /** Call to Arms at a hall that is not its owner's oldest (SimWorld.isMusterHall) — off the card. */
+  bellSilent(u: SimUnit, code: string): boolean;
   barredByDay(u: SimUnit, code: string): boolean;
   flareBarsShift(u: SimUnit, code: string): boolean;
   learnable(u: SimUnit, abilityId: string): boolean;

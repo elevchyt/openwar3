@@ -41,6 +41,8 @@ interface NativeBridge {
     set(on: boolean): Promise<void>;
   };
   relaunch?(): Promise<void>;
+  /** A match is being played: keep the mouse in the window. Absent on an older shell and on Android. */
+  confineMouse?(on: boolean): void;
   /** The no-WebGL screen's two calls (src/ui/noWebgl.ts). Absent on an older shell. */
   gpu?: {
     report(probe: string): Promise<GpuReport>;
@@ -118,6 +120,15 @@ export const nativeVsync = async (): Promise<boolean | null> => {
 export const setNativeVsync = async (on: boolean): Promise<void> => { await bridge()?.vsync?.set(on); };
 /** Quit and start the desktop app again (electron/main.mjs `ow3:relaunch`). */
 export const relaunchNative = (): void => void bridge()?.relaunch?.();
+
+let confined = false;
+/** Keep the mouse in the window, or let it go. Asked every frame of a match; the shell is told when
+ *  it changes. Nothing happens in a browser tab, which can only hide the mouse to hold it. */
+export function confineMouse(on: boolean): void {
+  if (on === confined) return;
+  confined = on;
+  bridge()?.confineMouse?.(on);
+}
 
 /** What the shell did with a GPU report: the `.logs/` file it wrote (null if it could not), and
  *  whether software rendering was already on for THIS launch. `renderer` and `experimentalFailed`

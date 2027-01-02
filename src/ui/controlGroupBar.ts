@@ -4,7 +4,7 @@ import { chordLabel, generalBindings } from "../data/generalBinds";
 /**
  * Options → Gameplay → "Control Groups on HUD" (off by default): a row of ten slots along the
  * console's top edge, one per control group, each with the group's key, the picture of its first
- * unit and how many are in it. Ours: the original has nothing like it. The frame is the game's own
+ * unit and, for two or more, how many are in it. Ours: the original has nothing like it. The frame is the game's own
  * `CargoBackdrop` slot (ui/hud.ts CONSOLE_ART.cargoSlot), the same gilded pocket its training queue
  * is made of, and the layout is the developer's pick out of ten drawn for them.
  *
@@ -81,6 +81,10 @@ export class ControlGroupBar {
       const bound = generalBindings()?.get(`group${s.key}`);
       write(s.cap, bound ? chordLabel(bound) : s.key);
       s.cap.classList.toggle("long", s.cap.textContent!.length > 1);
+      // One unit, or one building, needs no count: the number and its dark bar are for a group of
+      // two or more (the developer's rule).
+      const strip = s.count.parentElement!;
+      if (strip.hidden !== e.count < 2) strip.hidden = e.count < 2;
       write(s.count, String(e.count));
       s.btn.classList.toggle("selected", e.selected);
     }

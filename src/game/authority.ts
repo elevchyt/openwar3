@@ -1210,6 +1210,11 @@ export class Authority {
         return ok;
       }
       case "useitem": {
+        if (cmd.queued) {
+          // Named by its ENTITY, as a queued drop is: the pockets may be rearranged before its turn.
+          const held = this.sim.units.get(cmd.unitId)?.inventory[cmd.slot];
+          return !!held && this.applyOrder(player, cmd.unitId, { kind: "useitem", itemId: held.id, targetId: cmd.targetId, x: cmd.x, y: cmd.y, ...(cmd.itemId ? { itemTarget: cmd.itemId } : {}) }, true);
+        }
         const ok = this.commands(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0, false, this.waits(player));
         // Using an item is an ORDER, and it is the slot's: 852008–852013 (SPECIAL_ORDERS). A map
         // that wants to know an item is being used before its effect lands has only this to go

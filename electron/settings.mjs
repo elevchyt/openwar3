@@ -11,6 +11,8 @@
 // one a player may have to edit BY HAND, when the rung they picked leaves no window to change it
 // in — so it is always written out by name. A fourth is only ever written by hand:
 // `"displayBackend": "wayland"` keeps a Wayland session's native window (electron/linuxDisplay.mjs).
+// So is `"confineMouse": false`, which lets the mouse leave the window in the middle of a match
+// (electron/mouseConfine.mjs).
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

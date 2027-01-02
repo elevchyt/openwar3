@@ -48,6 +48,9 @@ contextBridge.exposeInMainWorld("ow3native", {
       }
     });
   },
+  /** A match is being played, so the mouse is to stay in the window; false = a menu, a pause or no
+   *  match, and it may leave. What the shell does about it: electron/mouseConfine.mjs. */
+  confineMouse: (on) => ipcRenderer.send("ow3:confine-mouse", on === true),
   /** Exit Program: the shell closes the window, so the close is held for `onClosing` as the X's is.
    *  A page that closes ITSELF (`window.close()`) is destroyed on the spot, with no `close` event. */
   exit: () => ipcRenderer.send("ow3:exit"),
