@@ -8,6 +8,7 @@ import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { fitBeside, fitLine, NAME_MIN_SCALE, unfitLine, type ListItem } from "./fdf/widgets";
 import { reachabilityLine, type LanLobby, type LobbyState } from "../net/lobby";
+import { clipPlayerName, MAX_PLAYER_NAME } from "../data/playerName";
 import { cleanName, makeName } from "../net/wordFilter";
 import { RefreshCw, createElement as lucideIcon } from "lucide";
 import { setGameTip } from "./gameTip";
@@ -178,6 +179,8 @@ export async function mountLanScreen(
     onBuild: (s) => {
       const refresh = s.frame("PlayerNameRefreshButton");
       if (refresh) dressNameRefreshButton(refresh);
+      const typed = s.frame("PlayerNameEditBox")?.querySelector("input");
+      if (typed) typed.maxLength = MAX_PLAYER_NAME;
       // A name is judged when the player has done typing it, not letter by letter.
       s.frame("PlayerNameEditBox")?.addEventListener("focusout", () => { if (alive) remember(); });
       render(s, lobby.snapshot);
@@ -375,8 +378,9 @@ const PLAYER_NAME_MIGRATED_KEY = "openwar3.playerName.madeV1";
 const STOCK_NAME = "Player";
 
 /**
- * The name this machine plays under, cleaned (one remembered from before the word filter may
- * need it, and the made-up name is then the one remembered) — what the create screen announces
+ * The name this machine plays under, cleaned (one remembered from before the word filter, or from
+ * before names were held to `MAX_PLAYER_NAME`, may need it, and what it becomes is then the one
+ * remembered) — what the create screen announces
  * its room as, and what a joiner appears as in the lobby's rows. Kept in localStorage, as WC3
  * keeps it between sessions, so every LAN screen reads the same answer without threading it
  * between them.
@@ -393,7 +397,7 @@ export function savedPlayerName(): string {
     saved = localStorage.getItem(PLAYER_NAME_KEY);
     migrated = localStorage.getItem(PLAYER_NAME_MIGRATED_KEY) !== null;
   } catch { /* no storage */ }
-  if (!saved || (saved === STOCK_NAME && !migrated)) {
+  if (!saved || !clipPlayerName(saved) || (saved === STOCK_NAME && !migrated)) {
     const made = makeName(Math.random);
     if (made === STOCK_NAME) return STOCK_NAME;
     writePlayerName(made);

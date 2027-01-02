@@ -302,8 +302,9 @@ try {
     const core = new RelayCore();
     const conn = () => { const c = { got: [], send: (m) => c.got.push(m) }; core.connect(c); return c; };
     const hostC = conn();
-    core.handle(hostC, { t: "create", name: "Big", playerName: "Host", mapPath: MAP_PATH, maxPlayers: 99 });
+    core.handle(hostC, { t: "create", name: "Big", playerName: "ArthasMenethilTheSecond", mapPath: MAP_PATH, maxPlayers: 99 });
     const { id: roomId, maxPlayers } = hostC.got.find((m) => m.t === "created").room;
+    check("a player's name is cut to 15 characters", hostC.got.find((m) => m.t === "created").you.name === "ArthasMenethilT");
     check("a room never seats more than 24", maxPlayers === 24);
     const joiners = Array.from({ length: 24 }, (_, i) => {
       const c = conn();

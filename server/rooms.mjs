@@ -62,8 +62,9 @@ const peerInfo = (p) => ({ id: p.id, name: p.name, host: p.host });
  */
 const text = (v, max, fallback = "") => (typeof v === "string" && v.length > 0 ? v.slice(0, max) : fallback);
 
-/** Lengths for the strings above. A WC3 player name is 15 characters; the rest are generous. */
-const NAME_MAX = 32;
+/** Lengths for the strings above. A player name is 15 characters, the client's own limit
+ *  (`MAX_PLAYER_NAME`, src/data/playerName.ts); the rest are generous. */
+const NAME_MAX = 15;
 const ROOM_NAME_MAX = 64;
 const MAP_NAME_MAX = 128;
 const MAP_PATH_MAX = 512;

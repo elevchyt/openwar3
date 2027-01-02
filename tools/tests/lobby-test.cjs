@@ -509,6 +509,7 @@ const ME = { id: 2, name: "Joiner", host: false };
     const names = plus.filter((s) => s.controller === "computer").map((s) => s.name);
     check("every Computer+ seat crosses with an AI_ name", names.every((n) => /^AI_[A-Z][a-z]+[A-Z][a-z]+$/.test(n)), true);
     check("…no two alike", new Set(names).size, names.length);
+    check("…none over 15 characters, prefix and all", Array.from({ length: 300 }, () => buildStart(four, 7).slots.map((s) => s.name ?? "")).flat().filter((n) => n.length > 15), []);
     check("…and a person keeps their own", plus[0].name, "Alice");
     // Never a duplicate, even when every roll comes out the same (a stuck random, or word lists
     // that failed to load and make every roll "Player").
@@ -516,6 +517,7 @@ const ME = { id: 2, name: "Joiner", host: false };
     const ai = (id, playerName) => ({ id, controller: "computer", aiPlus: true, ...(playerName ? { playerName } : {}) });
     const stuck = nameComputerPlus([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((id) => ai(id)), () => 0).map((s) => s.playerName.toLowerCase());
     check("eleven seats on a stuck random still get eleven names", new Set(stuck).size, 11);
+    check("…the numbered ones within 15 too", stuck.filter((n) => n.length > 15), []);
     const kept = nameComputerPlus([{ id: 0, controller: "user", playerName: "ai_" + stuck[0].slice(3) }, ai(1)], () => 0);
     check("…and none takes a name already in the match, case aside", kept[1].playerName.toLowerCase() !== kept[0].playerName.toLowerCase(), true);
     // A row the MAP types as a computer (the grey, locked one) is not named, here or on a LAN start.

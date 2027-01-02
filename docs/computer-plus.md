@@ -15,7 +15,7 @@ still towers, still masses, and still runs a build order a new player cannot ans
 ## Its name
 
 A Computer+ seat plays under a made name, `AI_` and the word filter's own two-word name
-(`makeName`, the one a nameless LAN player gets): "AI_WarmTheory", not "Computer+ (Normal)" — the
+(`makeName`, the one a nameless LAN player gets), 15 characters at most with the prefix: "AI_WarmTheory", not "Computer+ (Normal)" — the
 developer's request. It is rolled ONCE, where the match's config is built
 ([`src/ui/aiNames.ts`](../src/ui/aiNames.ts) `nameComputerPlus`, called by the Custom Game screen,
 the LAN host's `buildStart` and the dev boot), and rides on the slot as its `playerName` (on a LAN

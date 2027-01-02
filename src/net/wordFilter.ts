@@ -15,13 +15,11 @@
 // arrives (`cleanServerMessage`), since the other end may be an older client. A received name's
 // replacement is therefore a function of the NAME, so every machine in the room calls that
 // player the same thing.
+import { clipPlayerName, MAX_PLAYER_NAME } from "../data/playerName";
 import type { PeerInfo, RoomInfo, ServerMessage } from "./protocol";
 
 /** What stands where a bad word stood. */
 export const CENSORED = "@#%!";
-
-/** The longest name made here — a player row has room for little more. */
-const MADE_NAME_MAX = 15;
 
 /**
  * The entries a name is searched for ANYWHERE, inside a longer run of letters. Only those that
@@ -119,8 +117,9 @@ export function isBadName(name: string): boolean {
     }));
 }
 
-/** A positive word and a noun: "WarmTheory". */
-export function makeName(random: () => number): string {
+/** A positive word and a noun: "WarmTheory", at most `max` letters (fewer where something is put in
+ *  front of it, ui/aiNames.ts). */
+export function makeName(random: () => number, max = MAX_PLAYER_NAME): string {
   const f = filter;
   if (!f?.positive.length || !f.nouns.length) return "Player";
   const pick = (list: string[]): string => capital(list[Math.min(list.length - 1, Math.floor(random() * list.length))]);
@@ -129,7 +128,7 @@ export function makeName(random: () => number): string {
     const b = pick(f.nouns);
     const name = a + b;
     // Judged as a whole: two good words can meet in a bad one.
-    if (a !== b && name.length <= MADE_NAME_MAX && !isBadName(name)) return name;
+    if (a !== b && name.length <= max && !isBadName(name)) return name;
   }
   return "Player";
 }
@@ -144,10 +143,13 @@ function seededBy(name: string): () => number {
   };
 }
 
-/** The name if it may stand, else a made one — the SAME one for the same name everywhere, unless
- *  `random` is given (a player's own name, which is remembered rather than made again). */
-export function cleanName(name: string, random: () => number = seededBy(name)): string {
-  return isBadName(name) ? makeName(random) : name;
+/** The name, cut to `MAX_PLAYER_NAME`, if it may stand, else a made one — the SAME one for the same
+ *  name everywhere, unless `random` is given (a player's own name, which is remembered rather than
+ *  made again). Cut FIRST, so what is judged is what is shown, and a name the relay has already cut
+ *  gets the same replacement as one an older relay passed on whole. */
+export function cleanName(name: string, random?: () => number): string {
+  const cut = clipPlayerName(name);
+  return isBadName(cut) ? makeName(random ?? seededBy(cut)) : cut;
 }
 
 const cleanPeer = (p: PeerInfo): PeerInfo => ({ ...p, name: cleanName(p.name) });

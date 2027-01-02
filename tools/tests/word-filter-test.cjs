@@ -84,6 +84,15 @@ for (let i = 0; i < 20000; i++) {
 }
 check("20000 made names: two words, PascalCase, at most 15 letters, none of them bad", wrong, null);
 check("…and hardly two alike", seen.size > 18000, true);
+{
+  let long = null;
+  const short = new Set();
+  for (let i = 0; i < 5000; i++) { const n = F.makeName(Math.random, 12); short.add(n); if (n.length > 12 || n === "Player") long = n; }
+  check("a shorter limit is kept to, and never falls back on \"Player\"", [long, short.size > 4500], [null, true]);
+}
+check("a name over 15 characters is cut", F.cleanName("ArthasMenethilTheSecond"), "ArthasMenethilT");
+check("…never through an emoji, nor ending in a space", [F.cleanName("ArthasMenethil\u{1F600}"), F.cleanName("Arthas of Lord aeron")], ["ArthasMenethil", "Arthas of Lord"]);
+check("a bad one becomes the same whether or not the relay cut it first", F.cleanName("fuckfacefuckfacefuck"), F.cleanName("fuckfacefuckfacefuck".slice(0, 15)));
 check("a seeded name spreads", new Set(Array.from({ length: 200 }, (_, i) => F.cleanName("fuck" + i))).size > 195, true);
 console.log("        e.g. " + [...seen].slice(0, 24).join(", "));
 

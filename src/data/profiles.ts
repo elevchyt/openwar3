@@ -17,6 +17,8 @@
 // (data/options.ts) — and reads are best-effort for the same reason: a disabled or corrupt
 // store should leave a player at the "no profiles yet" screen, not break the menu.
 
+import { clipPlayerName, MAX_PLAYER_NAME } from "./playerName";
+
 const STORAGE_KEY = "openwar3.profiles";
 
 /** Every key whose value belongs to a PROFILE rather than to the install. `deleteProfile`
@@ -32,16 +34,6 @@ const PROFILE_OWNED = [
   // which is what keeps the two sweeps below exact-match (see data/gameCache.ts).
   "openwar3.gamecache",
 ];
-
-/**
- * How long a profile name may be.
- *
- * OURS, not the game's: nothing in the FDF or GlobalStrings states a limit — `NewProfileEditBox`
- * declares only a size (0.18 × 0.04) and inherits StandardEditBoxTemplate, which sets no
- * `EditTextLength`. This is the width of that box in characters at its own font size, so a name
- * that fits the field is a name that fits the list under it.
- */
-export const MAX_PROFILE_NAME = 24;
 
 export interface Profile {
   name: string;
@@ -75,7 +67,7 @@ function read(): ProfileStore {
     const active = typeof parsed.active === "string" && profiles.some((p) => p.name === parsed.active)
       ? parsed.active
       : null;
-    return { profiles, active };
+    return shortenNames(ls, { profiles, active });
   } catch {
     return empty(); // private mode, corrupt JSON — "no profiles yet" is the right answer
   }
@@ -89,6 +81,49 @@ function write(store: ProfileStore): void {
   } catch {
     /* quota exceeded / storage disabled — the session still works, it just won't be remembered */
   }
+}
+
+/**
+ * Migration: a profile made while a name could be 24 characters long is renamed to one that fits
+ * `MAX_PLAYER_NAME`, and everything it owns moves to the new name's keys with it, since a profile
+ * IS its name there. Done on the first read that finds one, so no boot path can get ahead of it.
+ *
+ * Two long names may be cut to the same one, or to a profile that already exists: the later one
+ * ends in a number instead ("Arthas Menethi2"). The data is COPIED before the list is written and
+ * the old keys go last, so a tab closed halfway, or a store with no room for the copies, leaves the
+ * profiles as they were, to be tried again on the next read.
+ */
+function shortenNames(ls: Storage, store: ProfileStore): ProfileStore {
+  if (store.profiles.every((p) => p.name.length <= MAX_PLAYER_NAME)) return store;
+  const taken = store.profiles.map((p) => p.name).filter((n) => n.length <= MAX_PLAYER_NAME);
+  const renamed = new Map<string, string>();
+  for (const { name } of store.profiles) {
+    if (name.length <= MAX_PLAYER_NAME) continue;
+    let short = clipPlayerName(name);
+    for (let n = 2; taken.some((t) => sameName(t, short)); n++) {
+      short = clipPlayerName(name, MAX_PLAYER_NAME - `${n}`.length) + n;
+    }
+    taken.push(short);
+    renamed.set(name, short);
+  }
+  const now = (name: string): string => renamed.get(name) ?? name;
+  const out: ProfileStore = {
+    profiles: store.profiles.map((p) => ({ ...p, name: now(p.name) })),
+    active: store.active === null ? null : now(store.active),
+  };
+  const moves = [...renamed].flatMap(([from, to]) => PROFILE_OWNED.map((base) => [`${base}.${from}`, `${base}.${to}`]));
+  try {
+    for (const [from, to] of moves) {
+      const raw = ls.getItem(from);
+      if (raw !== null) ls.setItem(to, raw);
+    }
+    ls.setItem(STORAGE_KEY, JSON.stringify(out));
+  } catch {
+    for (const [, to] of moves) ls.removeItem(to);
+    return store;
+  }
+  for (const [from] of moves) ls.removeItem(from);
+  return out;
 }
 
 /** Names are compared case-insensitively: "Arthas" and "arthas" are one profile, as two
@@ -119,7 +154,7 @@ export function activeProfile(): string | null {
  * what the slot row showed before profiles were read here.
  */
 export function profilePlayerName(): string {
-  return activeProfile() ?? "Player";
+  return clipPlayerName(activeProfile() ?? "Player");
 }
 
 /** Put `name` in play. Silently ignored for a profile that doesn't exist. */
@@ -133,7 +168,7 @@ export function selectProfile(name: string): void {
 /** Is `name` usable for a NEW profile? Empty names and duplicates are the two the screen
  *  guards against — PROFILE_NEEDS_A_NAME is the game's own word for the first. */
 export function canCreateProfile(name: string): boolean {
-  const trimmed = name.trim();
+  const trimmed = clipPlayerName(name);
   return trimmed.length > 0 && !read().profiles.some((p) => sameName(p.name, trimmed));
 }
 
@@ -142,10 +177,10 @@ export function canCreateProfile(name: string): boolean {
  * also what makes the "no profiles yet" case resolve itself: the screen you are stuck on is
  * the one that gets you out of it.
  *
- * Returns the stored name (trimmed), or null if it was empty or already taken.
+ * Returns the stored name (trimmed, and cut to `MAX_PLAYER_NAME`), or null if it was empty or already taken.
  */
 export function createProfile(name: string, now = Date.now()): string | null {
-  const trimmed = name.trim().slice(0, MAX_PROFILE_NAME);
+  const trimmed = clipPlayerName(name);
   if (!trimmed || !canCreateProfile(trimmed)) return null;
   const store = read();
   store.profiles.push({ name: trimmed, created: now });

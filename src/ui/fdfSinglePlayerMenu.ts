@@ -2,8 +2,9 @@ import type { DataSource } from "../vfs/types";
 import type { ChromeClips, PanelSide } from "../render/menuScene";
 import {
   activeProfile, adoptOrphanedData, canCreateProfile, createProfile, deleteProfile,
-  loadProfiles, MAX_PROFILE_NAME, selectProfile,
+  loadProfiles, selectProfile,
 } from "../data/profiles";
+import { MAX_PLAYER_NAME } from "../data/playerName";
 import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
@@ -176,9 +177,9 @@ export function mountSinglePlayerMenu(
 
     const box = s.editBox("NewProfileEditBox");
     if (box) {
-      // The FDF sets no EditTextLength; the cap is ours (data/profiles.ts MAX_PROFILE_NAME).
+      // The FDF sets no EditTextLength; the cap is ours (data/playerName.ts).
       const input = s.frame("NewProfileEditBox")?.querySelector("input");
-      if (input) input.maxLength = MAX_PROFILE_NAME;
+      if (input) input.maxLength = MAX_PLAYER_NAME;
       box.onChange = () => refresh(s);
       box.onSubmit = () => create();
     }

@@ -523,6 +523,12 @@ store still holding the old stock "Player" is traded for one ONCE (`openwar3.pla
 marks it done, so a player who later types "Player" keeps it). Nothing is stored while the word
 lists are missing. The refresh-cw button right of the name box rolls another and keeps it at once.
 
+A name is at most **15 characters** (`MAX_PLAYER_NAME`, src/data/playerName.ts): the box takes no
+more, `cleanName` cuts a longer one wherever it comes from (a stored one is cut and remembered, an
+older client's as it arrives), and the relay cuts at the same length. A single-player profile has the
+same limit; one made when it was 24 is renamed on the first read, with its campaign progress and
+game caches (`shortenNames`, src/data/profiles.ts).
+
 Both ends ask: every name from a relay goes through `cleanServerMessage`, so an older client's is
 replaced too, by a name that FOLLOWS from it (every machine in the room shows the same one). In a
 match the AUTHORITY censors the copy it hands to the players (`saidLine`), and the screen censors

@@ -26,6 +26,7 @@ global.localStorage = {
 };
 
 const P = require(join(REPO, ".sim-build", "src", "data", "profiles.js"));
+const { MAX_PLAYER_NAME } = require(join(REPO, ".sim-build", "src", "data", "playerName.js"));
 const C = require(join(REPO, ".sim-build", "src", "data", "campaignProgress.js"));
 
 console.log("a fresh install has no profiles and none in play");
@@ -51,9 +52,10 @@ console.log("\nnames are trimmed, capped, and unique case-insensitively");
   check("an empty name is refused", P.createProfile("   ", 2), null);
   check("…and so is the empty string", P.canCreateProfile(""), false);
   check("surrounding space is trimmed", P.createProfile("  Jaina  ", 2), "Jaina");
-  const long = "x".repeat(P.MAX_PROFILE_NAME + 10);
-  check("a long name is capped", P.createProfile(long, 3).length, P.MAX_PROFILE_NAME);
-  P.deleteProfile("x".repeat(P.MAX_PROFILE_NAME));
+  const long = "x".repeat(MAX_PLAYER_NAME + 10);
+  check("a long name is capped", P.createProfile(long, 3).length, 15);
+  check("…and a second one cut to the same name is refused", P.canCreateProfile(long + "y"), false);
+  P.deleteProfile("x".repeat(MAX_PLAYER_NAME));
   check("listed oldest first", P.loadProfiles().map((p) => p.name), ["Arthas", "Jaina"]);
 }
 
@@ -112,6 +114,44 @@ console.log("\nEasy is not a difficulty any screen offers");
   check("a stored Easy reads back as Normal", C.loadDifficulty(), "normal");
   C.saveDifficulty("hard");
   check("…and the two that ARE offered still round-trip", C.loadDifficulty(), "hard");
+}
+
+// Names could be 24 characters long once (data/profiles.ts `shortenNames`).
+console.log("\na profile with a longer name is renamed, and keeps everything it owns");
+{
+  const seed = () => {
+    store.clear();
+    store.set("openwar3.profiles", JSON.stringify({ active: "Arthas Menethil the Second", profiles: [
+      { name: "Arthas Menethil the First", created: 1 }, { name: "Arthas Menethil the Second", created: 2 },
+      { name: "Jaina", created: 3 }, { name: "Uther Lightbringer", created: 4 }, { name: "uther lightbrin", created: 5 }] }));
+    store.set("openwar3.campaigns.Arthas Menethil the First", JSON.stringify({ human: 2 }));
+    store.set("openwar3.campaigns.Arthas Menethil the Second", JSON.stringify({ human: 5 }));
+    store.set("openwar3.gamecache.Arthas Menethil the Second", '{"campaigns.w3v":{}}');
+    store.set("openwar3.campaigns.Jaina", JSON.stringify({ orc: 1 }));
+    store.set("openwar3.campaigns.uther lightbrin", JSON.stringify({ orc: 3 }));
+  };
+  seed();
+  // A store with no room for the copies: nothing is lost, and nothing half done is left.
+  const before = JSON.stringify([...store]);
+  const { setItem } = global.localStorage;
+  global.localStorage.setItem = (k, v) => { if (k.startsWith("openwar3.gamecache")) throw new Error("quota"); setItem(k, v); };
+  check("with no room it is left as it was", [P.activeProfile(), JSON.stringify([...store]) === before], ["Arthas Menethil the Second", true]);
+  check("…though a match still shows a name that fits", P.profilePlayerName(), "Arthas Menethil");
+  global.localStorage.setItem = setItem;
+
+  check("the one in play stays in play", P.activeProfile(), "Arthas Menethi2");
+  check("cut to 15, no two alike, short ones untouched", P.loadProfiles().map((p) => p.name),
+    ["Arthas Menethil", "Arthas Menethi2", "Jaina", "Uther Lightbri2", "uther lightbrin"]);
+  check("its progress came along", C.loadProgress(), { human: 5 });
+  check("…and its game cache", store.get("openwar3.gamecache.Arthas Menethi2"), '{"campaigns.w3v":{}}');
+  P.selectProfile("Arthas Menethil");
+  check("the other one has its own", C.loadProgress(), { human: 2 });
+  P.selectProfile("uther lightbrin");
+  check("the profile whose name was wanted keeps its own", C.loadProgress(), { orc: 3 });
+  check("no key is left under an old name", [...store.keys()].filter((k) => /the First|the Second|Lightbringer/.test(k)), []);
+  const after = JSON.stringify([...store]);
+  P.loadProfiles();
+  check("a second read changes nothing", JSON.stringify([...store]) === after, true);
 }
 
 console.log("\na corrupt store reads as a fresh install rather than throwing");
