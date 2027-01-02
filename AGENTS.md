@@ -382,7 +382,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   **GRAPHICS CARD** (ours, under it; `electron/graphicsCard.mjs`) is a launch switch too: which of a
   laptop's two cards draws, greyed with one. On Linux the dedicated card means drawing through
   VULKAN (the usual PRIME variables leave Chromium with no WebGL), and a card that does not reach the
-  menu undoes itself.
+  menu undoes itself. Vulkan honours GLSL precision: a vertex shader's sampler with no `highp` rounds
+  bones to 16 bits and bodies jitter.
   **GAMMA** is a filter on the ROOT element (style.css), the one element CSS exempts from the
   fixed-containing-block trap, so it brightens the menus and the HUD as the hardware ramp did —
   on `#map` alone the slider looked dead on the Options screen.

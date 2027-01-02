@@ -43,7 +43,11 @@ void main() {
 }`;
 
 const FRAG_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float; // one texture over the whole map: 16 bits of uv are four steps to a texel
+#else
 precision mediump float;
+#endif
 uniform sampler2D uTex;
 uniform float uStrength;
 varying vec2 vUv;

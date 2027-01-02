@@ -6864,7 +6864,7 @@ index 235f29101256617d34587316e8f40984a8f95685..b7b5f291c82c8f695b1a94019f0a46c7
  }
  
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-index 49733805785c0ef269901d8928e47a953ada93a9..022a9d2bbc1a63b7ced84663d24852ba302969b2 100644
+index 49733805785c0ef269901d8928e47a953ada93a9..67b5b454448862558ed3e5f1d53fb9d4fc2953a9 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 @@ -5,13 +5,40 @@ const transforms_glsl_1 = require("./transforms.glsl");
@@ -6909,7 +6909,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..022a9d2bbc1a63b7ced84663d24852ba
  
  attribute vec3 a_position;
  attribute vec3 a_normal;
-@@ -23,8 +50,63 @@ varying vec4 v_color;
+@@ -23,8 +50,66 @@ varying vec4 v_color;
  varying vec4 v_uvTransRot;
  varying float v_uvScale;
  varying vec3 v_lightDir;
@@ -6927,11 +6927,14 @@ index 49733805785c0ef269901d8928e47a953ada93a9..022a9d2bbc1a63b7ced84663d24852ba
 +varying vec3 v_ffpLight;
  
 +#ifdef CROWD
-+uniform sampler2D u_boneMap;
++// OpenWar3: a sampler with no precision is LOWP, and what is read through one is rounded to 16 bits
++// by a driver that honours the hint (NVIDIA's through Vulkan, a phone's): a bone 300 units out then
++// moves in steps of 0.25 and the body jitters. Every sampler a position comes from says highp.
++uniform highp sampler2D u_boneMap;
 +uniform float u_boneRow; // 1 / the texture's rows; a row holds 256 matrices of 4 texels
 +// The clips that stay on the card (mdx/ow3clips.js): a bone is three texels, its matrix by rows,
 +// 1024 bones a row; a frame is the model's bones end to end, and the next frame follows it.
-+uniform sampler2D u_clips;
++uniform highp sampler2D u_clips;
 +uniform float u_clipRow;    // 1 / its rows
 +uniform float u_clipStride; // the model's bones
 +void clipRows(float bone, out vec4 r0, out vec4 r1, out vec4 r2) {
@@ -6973,7 +6976,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..022a9d2bbc1a63b7ced84663d24852ba
  ${transforms_glsl_1.default}
  
  void main() {
-@@ -35,12 +117,51 @@ void main() {
+@@ -35,12 +120,51 @@ void main() {
      transformVertexGroups(position, normal);
    }
  
@@ -7026,6 +7029,19 @@ index 49733805785c0ef269901d8928e47a953ada93a9..022a9d2bbc1a63b7ced84663d24852ba
  
    gl_Position = u_VP * vec4(position, 1.0);
  }
+diff --git a/dist/cjs/viewer/handlers/shaders/bonetexture.glsl.js b/dist/cjs/viewer/handlers/shaders/bonetexture.glsl.js
+index c864efb0f7958a0b6728d6e712d030c77b18e114..a78d187dfa3b4d767476a3e81d62b18330833dc2 100644
+--- a/dist/cjs/viewer/handlers/shaders/bonetexture.glsl.js
++++ b/dist/cjs/viewer/handlers/shaders/bonetexture.glsl.js
+@@ -1,7 +1,7 @@
+ "use strict";
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const shader = `
+-uniform sampler2D u_boneMap;
++uniform highp sampler2D u_boneMap;
+ uniform float u_vectorSize;
+ uniform float u_rowSize;
+ 
 diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
 index 438d3906c45a40dbd929eea9918d6c749c6e43f2..0675fc982c0b31228fe743e6e1b42a1ada598d20 100644
 --- a/dist/cjs/viewer/handlers/w3x/doodad.js
@@ -8407,9 +8423,18 @@ index c2a27060799ff26b5c86ccedd0bedda2d6a54746..0ace06f50aa5d46f61bd8644d9af7eba
  }
  `;
 diff --git a/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js b/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
-index 797d91b4335ebc7297fff0e109c98443bd35487c..dcd50854e257464b5b16b548ccc86bf735a95e6d 100644
+index 797d91b4335ebc7297fff0e109c98443bd35487c..8ec9e9818a47107d356d3fac074f7f1557f4af1a 100644
 --- a/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
 +++ b/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
+@@ -2,7 +2,7 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const shader = `
+ uniform mat4 u_VP;
+-uniform sampler2D u_heightMap;
++uniform highp sampler2D u_heightMap;
+ uniform vec2 u_pixel;
+ uniform vec2 u_centerOffset;
+ 
 @@ -17,29 +17,85 @@ varying vec2 v_uv;
  varying float v_texture;
  varying vec3 v_position;
@@ -8629,11 +8654,15 @@ index 70449d8d52f46ac83662d302c94dcee8e29147e7..1d52176a424a55e65c036f4a2d24cc67
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/w3x/shaders/ground.vert.js b/dist/cjs/viewer/handlers/w3x/shaders/ground.vert.js
-index 26a5b4c8758bfb80c62f458fbc4a85293c18060b..9730aacef01488b6ae521e889addc11d39e01831 100644
+index 26a5b4c8758bfb80c62f458fbc4a85293c18060b..34e3223e6a65b032866056df215b3e408ddba05e 100644
 --- a/dist/cjs/viewer/handlers/w3x/shaders/ground.vert.js
 +++ b/dist/cjs/viewer/handlers/w3x/shaders/ground.vert.js
-@@ -5,7 +5,12 @@ uniform mat4 u_VP;
- uniform sampler2D u_heightMap;
+@@ -2,10 +2,15 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const shader = `
+ uniform mat4 u_VP;
+-uniform sampler2D u_heightMap;
++uniform highp sampler2D u_heightMap;
  uniform vec2 u_size;
  uniform vec2 u_offset;
 -uniform bool u_extended[14];
@@ -8773,10 +8802,17 @@ index 6f31791753b2bf146060b8adfb44767cc468be55..b1bb5154a032f74d93e0b7fe4e876a7d
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/w3x/shaders/water.vert.js b/dist/cjs/viewer/handlers/w3x/shaders/water.vert.js
-index 3839c8af5d3f624640e87bec6d447483f9d706bf..5f1ae14a98b5bf0791333865a04bf3021aa6393e 100644
+index 3839c8af5d3f624640e87bec6d447483f9d706bf..14f15b336c2630069714a860529bbb5f45b66c1c 100644
 --- a/dist/cjs/viewer/handlers/w3x/shaders/water.vert.js
 +++ b/dist/cjs/viewer/handlers/w3x/shaders/water.vert.js
-@@ -7,6 +7,7 @@ uniform sampler2D u_waterHeightMap;
+@@ -2,11 +2,12 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const shader = `
+ uniform mat4 u_VP;
+-uniform sampler2D u_heightMap;
+-uniform sampler2D u_waterHeightMap;
++uniform highp sampler2D u_heightMap;
++uniform highp sampler2D u_waterHeightMap;
  uniform vec2 u_size;
  uniform vec2 u_offset;
  uniform float u_offsetHeight;
@@ -8899,7 +8935,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..c5fce56724a37a77790128ed5784f3d7
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..4c107cacf455cdaf9cc5fe3d5abd0e1a362bb6ae 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..aaf800ae3eb5c3d49833a859cc23597fa726d689 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,9 @@ const gl_matrix_1 = require("gl-matrix");

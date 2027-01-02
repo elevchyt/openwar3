@@ -52,6 +52,7 @@ export const SUITES = {
     "render-faded-prop-test.cjs",
     "render-clips-test.cjs",
     "render-crowd-test.cjs",
+    "render-shader-precision-test.cjs",
     "render-splats-test.cjs",
     "render-furniture-walk-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },

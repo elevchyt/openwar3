@@ -826,6 +826,14 @@ Measured on that laptop, 32 Orcs against 32 Humans on screen, 165 Hz panel, Reso
 One NVIDIA run of four sat at 1 fps until the fight began and then ran normally; an empty shader
 cache did not bring it back, and the cause is not known.
 
+**Precision is real there.** Through Vulkan the NVIDIA driver honours GLSL's precision hints, which
+desktop OpenGL ignores. A sampler with no precision is `lowp`, so the bone matrices read through one
+came back rounded to 16 bits: 300.123 read as off by 0.122 (steps of 0.25), against 0.000 with
+`highp`. The Warden and the Tree of Life jittered by one or two pixels on a still camera (0.4.97).
+So every sampler a VERTEX shader reads says `highp` (`render-shader-precision-test.cjs`), and so
+does a fragment shader whose texture coordinates span the whole map. A screenshot taken on
+OpenGL cannot show this; phones honour the hints too.
+
 **A card that does not work undoes itself.** A new choice is on trial (`graphicsCardTrial`) until
 the main menu is up: a launch that never got there sends the next one back to Automatic, and a page
 that finds no WebGL on a chosen card goes back and restarts at once. A card that has worked is not
