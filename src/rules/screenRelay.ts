@@ -17,7 +17,7 @@ import type { EngineHooks, QuestObj, Runtime, TextTagObj } from "../jass/runtime
  *  alike up to the end of `main()`; after it the page keeps a table of its own. */
 type Thing = "effect" | "weather" | "splat" | "image" | "bolt" | "destructible" | "fog";
 
-interface Row {
+export interface Row {
   /** The hook answers the id of a new one of these… */
   makes?: Thing;
   /** …or its first argument is the id of one… */
@@ -32,25 +32,33 @@ interface Row {
   /** This moves the player's camera, or their selection: what the page says of its own is stale
    *  until it has done it too (`ScreenRecorder.newer`). */
   hand?: "camera" | "selection";
+  /** This is ONE PLAYER'S: what is in front of them, what they may touch, what is in their ears. A
+   *  player who JOINED a match is told of it by the host (game/mapScreen.ts `view`). The answer
+   *  names the switch this call sets, which one that comes back is told again, or "" for what
+   *  happens once. `a:b` is a switch of its own that setting `a` puts back. */
+  seat?: (args: unknown[]) => string;
+  /** Which argument is a unit that has to be there first. */
+  unit?: number;
 }
 
 const slot = (name: string) => () => name;
+const once = slot("");
 
 /** The unit fields that are a picture (`RtsController.applyFieldOverrides`, and the height). */
 const LOOK_FIELDS = new Set(["scalingValue", "selectionScale", "animationRunSpeed", "flyHeight"]);
 
 export const SCREEN_HOOKS: Partial<Record<keyof EngineHooks, Row>> = {
   // --- the camera, the cinematic panel, the selection ---
-  applyCamera: { hand: "camera" }, setCameraTargetUnit: { hand: "camera" }, resetToGameCamera: { hand: "camera" }, stopCamera: { hand: "camera" },
-  cameraRotateMode: { hand: "camera" }, setCameraPosition: { hand: "camera" }, setCameraNoise: {}, setCameraBounds: {}, setSpacebarPoint: {},
-  showInterface: {}, enableUserControl: { hand: "selection" }, enableUserUi: {}, enableSelection: { hand: "selection" },
-  selectUnit: { hand: "selection" }, clearSelection: { hand: "selection" },
-  displayCineFilter: { pageOnly: true }, setCinematicScene: { pageOnly: true }, unitAddIndicator: { pageOnly: true },
+  applyCamera: { hand: "camera", seat: once }, setCameraTargetUnit: { hand: "camera", seat: once, unit: 0 }, resetToGameCamera: { hand: "camera", seat: once }, stopCamera: { hand: "camera", seat: once },
+  cameraRotateMode: { hand: "camera", seat: once }, setCameraPosition: { hand: "camera", seat: once }, setCameraNoise: { seat: (a) => `noise:${String(a[0])}` }, setCameraBounds: { seat: slot("bounds") }, setSpacebarPoint: { seat: once },
+  showInterface: { seat: slot("interface") }, enableUserControl: { hand: "selection", seat: slot("control") }, enableUserUi: { seat: slot("ui") }, enableSelection: { hand: "selection", seat: (a) => `select:${String(a[0])}` },
+  selectUnit: { hand: "selection", seat: once, unit: 0 }, clearSelection: { hand: "selection", seat: once },
+  displayCineFilter: { pageOnly: true, seat: slot("filter") }, setCinematicScene: { pageOnly: true, seat: once }, unitAddIndicator: { pageOnly: true, seat: once, unit: 0 },
   // --- sound: the thread has a board nobody hears, which knows how long everything lasts ---
-  playSound: {}, stopSound: {}, moveSound: {},
-  setMapMusic: { pageOnly: true }, clearMapMusic: { pageOnly: true }, playMusic: { pageOnly: true }, stopMusic: { pageOnly: true },
-  resumeMusic: { pageOnly: true }, playThematicMusic: { pageOnly: true }, endThematicMusic: { pageOnly: true }, setMusicVolume: { pageOnly: true },
-  setVolumeGroup: { pageOnly: true }, resetVolumeGroups: { pageOnly: true },
+  playSound: { seat: once }, stopSound: { seat: once }, moveSound: { seat: once },
+  setMapMusic: { pageOnly: true, seat: slot("mapMusic") }, clearMapMusic: { pageOnly: true, seat: slot("mapMusic") }, playMusic: { pageOnly: true, seat: slot("music") }, stopMusic: { pageOnly: true, seat: slot("music") },
+  resumeMusic: { pageOnly: true, seat: slot("music") }, playThematicMusic: { pageOnly: true, seat: once }, endThematicMusic: { pageOnly: true, seat: once }, setMusicVolume: { pageOnly: true, seat: slot("musicVolume") },
+  setVolumeGroup: { pageOnly: true, seat: (a) => `volume:${String(a[0])}` }, resetVolumeGroups: { pageOnly: true, seat: slot("volume") },
   // --- things put into the world to be looked at ---
   addSpecialEffect: { makes: "effect" }, addSpecialEffectTarget: { makes: "effect" },
   destroyEffect: { of: "effect", ends: true }, removeEffect: { of: "effect", ends: true },
@@ -66,10 +74,10 @@ export const SCREEN_HOOKS: Partial<Record<keyof EngineHooks, Row>> = {
   setDestructableLife: { of: "destructible" }, setDestructableInvulnerable: { of: "destructible" }, setDestructableAnimation: { of: "destructible" },
   removeDestructable: { of: "destructible" }, showDestructable: { of: "destructible" },
   // --- the land, the light and the fog, which the page works out for itself ---
-  setTerrainType: {}, setWaterBaseColor: {}, setSkyModel: {}, setTerrainFog: {}, resetTerrainFog: {}, enableOcclusion: {}, enableWorldFogBoundary: {},
-  setDoodadAnimation: {}, setSingleDoodadAnimation: {}, changeMinimapTerrainTex: {}, setTerrainPathable: {}, setBlight: {},
+  setTerrainType: {}, setWaterBaseColor: { seat: slot("water") }, setSkyModel: { seat: slot("sky") }, setTerrainFog: { seat: slot("haze") }, resetTerrainFog: { seat: slot("haze") }, enableOcclusion: { seat: slot("occlusion") }, enableWorldFogBoundary: { seat: slot("boundary") },
+  setDoodadAnimation: {}, setSingleDoodadAnimation: {}, changeMinimapTerrainTex: { seat: slot("minimap") }, setTerrainPathable: {}, setBlight: {},
   createFogModifier: { makes: "fog" }, fogModifierStart: { of: "fog" }, fogModifierStop: { of: "fog" }, destroyFogModifier: { of: "fog", ends: true },
-  setFogState: {}, fogEnable: {}, fogMaskEnable: {}, cripplePlayer: {},
+  setFogState: {}, fogEnable: { seat: slot("fog") }, fogMaskEnable: { seat: slot("mask") }, cripplePlayer: {},
   // --- how a unit looks ---
   setUnitScale: { look: slot("scale") }, setUnitVertexColor: { look: slot("tint") }, setUnitTimeScale: { look: slot("rate") },
   setUnitFlyHeight: { look: slot("height") }, setUnitColor: { look: slot("colour") }, setUnitBlendTime: { look: slot("blend") },
@@ -84,8 +92,8 @@ export const SCREEN_HOOKS: Partial<Record<keyof EngineHooks, Row>> = {
   setItemDroppable: {}, setItemPawnable: {}, setItemDropOnDeath: {}, setTypeSlots: {}, setAllTypeSlots: {},
   setPlayerTechMaxAllowed: {}, setPlayerAbilityAvailable: {}, setPlayerAlliance: {},
   // --- the console and the game around the match ---
-  setAllyColorFilter: {}, enableMinimapFilterButtons: {}, setReservedHeroButtons: {}, disableRestartMission: {}, setGameDifficulty: {},
-  forceUiKey: { pageOnly: true }, displayLoadDialog: { pageOnly: true }, displayChatMessage: { pageOnly: true },
+  setAllyColorFilter: { seat: slot("allyColor") }, enableMinimapFilterButtons: { seat: slot("minimapButtons") }, setReservedHeroButtons: { seat: slot("heroButtons") }, disableRestartMission: {}, setGameDifficulty: {},
+  forceUiKey: { pageOnly: true, seat: once }, displayLoadDialog: { pageOnly: true }, displayChatMessage: { pageOnly: true },
   endGame: { pageOnly: true }, restartGame: { pageOnly: true }, changeLevel: { pageOnly: true }, forceCampaignSelect: { pageOnly: true },
   customCampaignButton: { pageOnly: true }, saveGame: { pageOnly: true }, loadGame: { pageOnly: true },
 };
@@ -109,6 +117,9 @@ export const RULES_HOOKS = new Set<string>([
   "queueUnitOrder", "clearUnitOrders",
   "displayText", "clearText", "pingMinimap", "hideOriginFrames", "setConsoleBackdropVisible", "preloadWrite",
 ]);
+
+/** The hooks a player who JOINED the match is told of (`Row.seat`). */
+export const SEAT_HOOKS: ReadonlyMap<string, Row> = new Map(Object.entries(SCREEN_HOOKS).filter(([, row]) => row.seat));
 
 /** One call on its way: the hook, what it was given, the id it answered, and for a destructible the
  *  body and the tree the world gave it. */

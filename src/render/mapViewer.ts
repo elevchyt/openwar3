@@ -41,7 +41,7 @@ import type { ReplayKeyframes } from "../game/replayKeyframes";
 import { saveFileName, saveSink } from "../game/save/saveSink";
 import { mapDataSink } from "../game/mapDataSink";
 import { keepGameCache } from "../data/gameCache";
-import { ScreenPlayer, ScreenRecorder, type ScreenCall, type ScreenTables } from "../rules/screenRelay";
+import { ScreenPlayer, ScreenRecorder, SEAT_HOOKS, type ScreenCall, type ScreenTables } from "../rules/screenRelay";
 import { PreloadDisk, mapDataText } from "../game/preloadFiles";
 import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
@@ -73,7 +73,7 @@ import type { Instance as RtsInstance } from "../game/rts";
 import { rangeIndicatorsOn } from "../game/rangeIndicator";
 import { parseCheat } from "../data/cheats";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
-import { MapScreens, MapScreenView } from "../game/mapScreen";
+import { MapScreens, MapScreenView, SeatView, type ViewHooks } from "../game/mapScreen";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
 import { SoundBoard } from "../audio/sounds";
@@ -1784,6 +1784,8 @@ export class MapViewerScene {
   private mapScreens: MapScreens | null = null;
   /** CLIENT: what the map has on ours. The script behind it runs on the host alone. */
   private mapScreenView: MapScreenView | null = null;
+  /** …and what it does to our camera, our panel and our ears. */
+  private seatView: SeatView | null = null;
   /** Seats whose game is already over — `RemovePlayer` (a defeat, a leave) — so a defeated
    *  player hanging up afterwards is not made to leave a second time (`peerLeft`). */
   private playersOut = new Set<number>();
@@ -5741,16 +5743,22 @@ export class MapViewerScene {
     if (this.rts && script) {
       if (setup.isHost) {
         this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false);
+        script.rt.screens.onView = (seat, hook, args) => this.mapScreens?.view(seat, hook, args);
         this.rts.onPlayerBack = (seat) => this.mapScreens?.owe(seat);
         this.rts.onMapFrame = (seat, frame, event) => {
           if (this.mapScreens?.pressed(seat, frame, event)) script.fireFrameEvent(frame, event, seat);
         };
       } else {
         const view = (this.mapScreenView = new MapScreenView());
+        this.seatView = new SeatView(
+          () => script.rt.hooks as unknown as ViewHooks | undefined,
+          (id) => this.rts?.simWorld?.units.has(id) ?? false,
+        );
         this.rts.onMapScreen = (msg) => {
           view.take(msg, (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")));
           for (const line of msg.m ?? []) line ? this.showScriptLine(line[0], line[1]) : this.clearScriptLines();
           for (const ping of msg.p ?? []) this.showPing(ping);
+          if (msg.v) this.seatView?.take(msg.v);
           // The two of them that are this screen's rather than a frame's (compat/frames.ts).
           if (view.frames && msg.f && !msg.f.more) {
             const hidden = view.frames.model.originHidden === true;
@@ -6565,9 +6573,10 @@ export class MapViewerScene {
   }
 
   /** The names of the hook entries that write THIS MACHINE'S SCREEN — `Object.keys` of the
-   *  table itself, so it cannot drift (see `localViewHooks`). */
+   *  table itself, so it cannot drift (see `localViewHooks`) — and the rest of what is one player's
+   *  own, the music and the fog's switches among it, which a host tells the others of. */
   private localViewHookNames(): string[] {
-    return Object.keys(this.localViewHooks());
+    return [...new Set([...Object.keys(this.localViewHooks()), ...SEAT_HOOKS.keys()])];
   }
 
   /** A line the map's script has for the player sitting here. */
@@ -21190,6 +21199,7 @@ export class MapViewerScene {
       this.rts?.playDeathCries(); // …which may have taken the body of a unit that died this step
       this.mapScreens?.tick(this.simDt); // …and what that drew on the other players' screens
       this.mapScreenView?.advance(this.simDt);
+      this.seatView?.advance(this.simDt);
       perfLog.end("script");
       // …and only NOW the frame's picture: every model placed where the step AND the script
       // that ran on it left its unit, so a unit a trigger moves is drawn where the camera that
@@ -21361,6 +21371,7 @@ export class MapViewerScene {
     this.rts?.playDeathCries();
     this.mapScreens?.tick(this.simDt);
     this.mapScreenView?.advance(this.simDt);
+    this.seatView?.advance(this.simDt);
     perfLog.end("script");
     perfLog.begin("sim");
     rts.syncDrawn(this.simDt, 1);
@@ -22716,6 +22727,7 @@ export class MapViewerScene {
     this.linkSeats = [];
     this.mapScreens = null;
     this.mapScreenView = null;
+    this.seatView = null;
     this.playersOut.clear();
     this.announcedGone.clear();
     this.goneLines.clear();

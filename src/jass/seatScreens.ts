@@ -169,6 +169,17 @@ export class SeatScreens {
     return rt.audience !== null && this.remote.has(rt.audience) ? [rt.audience] : [];
   }
 
+  /** HOST of a live match: a call on the camera, the letterbox, the sound… of a player who is
+   *  elsewhere, for their machine to make (game/mapScreen.ts). Set once `main()` is behind us, which
+   *  every machine ran for itself. */
+  onView: ((seat: number, hook: string, args: unknown[]) => void) | null = null;
+
+  /** The script just made that call, and these are the players it was for. */
+  view(rt: Runtime, hook: string, args: unknown[]): void {
+    if (!this.onView) return;
+    for (const seat of this.audience(rt, this.hostAlone(rt))) this.onView(seat, hook, args);
+  }
+
   changed(handleId: number, seats: Iterable<number>): void {
     if (this.mirror !== null) this.note(handleId, [this.mirror]); // told nothing twice: a feed sends what differs
     this.note(handleId, seats);

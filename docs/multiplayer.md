@@ -751,6 +751,28 @@ to its seat asking for all of it again; a rejoin does the same.
 **What the client draws.** `MapScreenView`, instead of its own script's boards. Folding a board
 with its corner button stays the player's own.
 
+**The camera, the letterbox, the fade, the sound, the selection** are no board, and for these the
+CALL is sent and made again on the player's own machine (`v` in `scr`, on the step it was made).
+A map that opens on a cinematic puts the letterbox up inside `main()`, which every machine runs,
+and takes it down after a `TriggerSleepAction`, which only the host's script gets past: on Test of
+Balance a joined player sat behind the black bars, with no control, for the whole match. Which
+hooks these are is one list, the rows of `SCREEN_HOOKS` with a `seat`
+([`src/rules/screenRelay.ts`](../src/rules/screenRelay.ts)); a new hook that is one player's own
+view, ears or hands gets one, and then three things follow by themselves:
+
+- the host makes it for its own player alone, and never in another player's pass of a
+  `GetLocalPlayer` block (`Runtime.localViewHooks`);
+- whoever else it was for is told (`SeatScreens.view` → `MapScreens.view`), from the moment the
+  link is up, since `main()` ran everywhere. A client makes no call that is not on the list;
+- a SWITCH (`seat` answers its name) is kept as it stands and told again to a player who comes
+  back; what happens once (`""`: a camera move, a sound) is not.
+
+A call that names a unit the client has not been shown yet waits for it up to two seconds
+(`SeatView`): a map makes a hero and selects it in one breath, and the hero is in the next snapshot.
+
+**The Observers bench** has passes of a `GetLocalPlayer` block like anybody at another machine
+(`Runtime.othersWatching`), ahead of the players', so a line is not echoed to it a second time.
+
 **The map's own frames** (`BlzCreateFrame`: panels, bars, buttons) go the same way. Every setter in
 [`src/compat/frames.ts`](../src/compat/frames.ts) writes the copies `writes` gives it and notes the
 handle as changed (`screens.changed`), since a map holds up to eighteen thousand of them and none
@@ -805,13 +827,16 @@ depend on who is watching, through locals, upvalues, fields, helpers and corouti
 - What a script reads off the console (a portrait's hit points) is the host's console.
 - A player who comes back is sent the whole screen again, but what a custom map's own triggers did
   when they left is not undone.
-- An observer gets the common copy; there is no pass of a `GetLocalPlayer` block for one.
+- `GetCameraField`, `GetCameraTargetPositionX`… answer with the HOST's camera, in any player's pass.
+- What the script puts into the world to be looked at after `main()` (an effect, lightning, weather, a
+  unit's scale or tint, floating text, a quest) is not sent to a joined player: those rows of
+  `SCREEN_HOOKS` reach the page of a match played alone and nobody else.
 
 Pinned by [`tools/tests/map-screen-test.cjs`](../tools/tests/map-screen-test.cjs) and the last section of
 [`tools/tests/jass-lua-test.cjs`](../tools/tests/jass-lua-test.cjs). Checked with two real clients on Risk
 Europe (Lua: the 26-row board, its late updates, the countdown, shared and private frames), Survival
 Chaos (JASS: a board per player and a timer window) and Direct Strike (JASS: a draft panel per
-player, and a joined player's reroll).
+player, and a joined player's reroll), and on Test of Balance (JASS: the opening cinematic).
 
 ## Where we are
 

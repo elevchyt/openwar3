@@ -291,7 +291,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   or a multiboard, leaderboard, timer-dialog, frame or text native. Only the host pumps a map's script, so it keeps each other player's copy of the
   boards and custom frames, sends them the picture and takes their clicks back. A new setter writes
   through `rt.screens.writes`, never onto the handle's object directly, or the other players never
-  see it. A LUA map runs once, as the host: what it draws because of who is watching
+  see it. Its camera, letterbox, fade, sound and selection calls are SENT, off one list: a new hook that is
+  one player's own view or ears gets a `seat` in `SCREEN_HOOKS` (`src/rules/screenRelay.ts`), or a joined
+  player is stuck with what `main()` left them. A LUA map runs once, as the host: what it draws because of who is watching
   (`src/compat/lua/localFlow.ts`) is withheld, since another player's panel is worse than none.
 - **Start locations:** a melee map DEALS its starts out, allies next to each other (its own w3i ally
   priorities, `src/world/startPlaces.ts`), once, by whoever builds the match (Custom Game screen or

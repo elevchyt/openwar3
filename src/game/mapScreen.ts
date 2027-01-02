@@ -9,15 +9,25 @@
 // second but says the same thing costs nothing, one that changed a number costs that cell, and
 // nobody is told more than `INTERVAL` apart. Lines of text are the exception — each is said once
 // and in order — so they leave on the step they were written.
+//
+// So is what is no board at all: the camera, the letterbox, the fade, the music, who is selected
+// (`SEAT_HOOKS`, rules/screenRelay.ts). Those ARE the script's calls, made again on the player's own
+// machine. A map that opens on a cinematic puts the letterbox up inside `main()`, which every
+// machine runs, and takes it down after a wait, which only the host's does: until they were sent, a
+// joined player sat behind the black bars for the whole match (Test of Balance).
 
 import type { Runtime, LeaderboardObj, MinimapPing, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
 import { FrameFeed, FrameMirror, mayPress, type FramesMessage } from "../compat/frameWire";
+import { SEAT_HOOKS } from "../rules/screenRelay";
 
 /** Seconds between two looks at a player's screen. OURS: a scoreboard read four times a second is
  *  as live as one that is redrawn every frame, and a map that rewrites one every 0.03 s is common. */
 const INTERVAL = 0.25;
 /** How far a countdown may drift from the client's own count of it before it is corrected. */
 const CLOCK_SLACK = 0.4;
+/** Seconds a call waits for the unit it names, which a client is shown a snapshot later than the
+ *  script made it. OURS: after that it is one they may not see. */
+const UNIT_WAIT = 2;
 
 /** index, value, icon, width, 1 = show value | 2 = show icon, colour. */
 export type BoardCell = [index: number, value: string, icon: string, width: number, show: number, color: number];
@@ -41,7 +51,10 @@ export interface MapScreenMessage {
   m?: ([text: string, seconds: number] | null)[];
   /** Minimap pings, said once each like a line (`PingMinimap`, natives/cinematic.ts). */
   p?: MinimapPing[];
+  /** Calls on their own camera, panel, ears and selection, in order (`SEAT_HOOKS`). */
+  v?: ViewCall[];
 }
+export type ViewCall = [hook: string, args: unknown[]];
 
 export function isMapScreenMessage(data: unknown): data is MapScreenMessage {
   return typeof data === "object" && data !== null && (data as { k?: unknown }).k === "scr";
@@ -86,6 +99,9 @@ export class MapScreens {
   private readonly told = new Map<number, Told>();
   private readonly lines = new Map<number, ([string, number] | null)[]>();
   private readonly pings = new Map<number, MinimapPing[]>();
+  private readonly calls = new Map<number, ViewCall[]>();
+  /** The switches as each player's stand, by name, the last one set last: for one who comes back. */
+  private readonly switches = new Map<number, Map<string, ViewCall>>();
   private clock = 0;
   private wait = 0;
 
@@ -119,6 +135,22 @@ export class MapScreens {
     q.push(ping);
   }
 
+  /** The script worked this player's camera, letterbox, sound… (`SeatScreens.view`). */
+  view(seat: number, hook: string, args: unknown[]): void {
+    const row = SEAT_HOOKS.get(hook);
+    if (!row || !this.rt.screens.serves(seat)) return;
+    const call: ViewCall = [hook, structuredClone(args)];
+    let q = this.calls.get(seat);
+    if (!q) this.calls.set(seat, (q = []));
+    q.push(call);
+    const key = row.seat!(args);
+    if (!key) return;
+    let set = this.switches.get(seat);
+    if (!set) this.switches.set(seat, (set = new Map()));
+    for (const k of [...set.keys()]) if (k === key || k.startsWith(`${key}:`)) set.delete(k);
+    set.set(key, call);
+  }
+
   private queue(seat: number): ([string, number] | null)[] {
     let q = this.lines.get(seat);
     if (!q) this.lines.set(seat, (q = []));
@@ -127,7 +159,9 @@ export class MapScreens {
 
   /** This player came back, with a screen that missed whatever was sent meanwhile: all of it again. */
   owe(seat: number): void {
-    if (this.rt.screens.serves(seat)) this.told.set(seat, nothing());
+    if (!this.rt.screens.serves(seat)) return;
+    this.told.set(seat, nothing());
+    this.calls.set(seat, [...(this.switches.get(seat)?.values() ?? [])]);
   }
 
   tick(dt: number): void {
@@ -135,18 +169,21 @@ export class MapScreens {
     this.wait -= dt;
     const look = this.wait <= 0;
     if (look) this.wait = this.rt.screens.mirror === null ? INTERVAL : 0; // next door, and drawn live as ever
-    if (!look && this.lines.size === 0 && this.pings.size === 0) return;
+    if (!look && this.lines.size === 0 && this.pings.size === 0 && this.calls.size === 0) return;
     for (const seat of this.rt.screens.served()) {
       const msg: MapScreenMessage = { k: "scr" };
       const lines = this.lines.get(seat);
       if (lines) msg.m = lines;
       const pings = this.pings.get(seat);
       if (pings) msg.p = pings;
+      const calls = this.calls.get(seat);
+      if (calls?.length) msg.v = calls;
       if (look) this.compose(seat, msg);
       if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing());
     }
     this.lines.clear();
     this.pings.clear();
+    this.calls.clear();
   }
 
   private compose(seat: number, msg: MapScreenMessage): void {
@@ -277,5 +314,46 @@ export class MapScreenView {
 
   secondsOf(d: TimerDialogObj): number {
     return this.clocks.get(d.handleId)?.secs ?? 0;
+  }
+}
+
+export type ViewHooks = Record<string, ((...args: unknown[]) => unknown) | undefined>;
+
+/** CLIENT: the calls the host made on our camera, our panel and our ears, made here. */
+export class SeatView {
+  private waiting: Array<{ call: ViewCall; unit: number; left: number }> = [];
+
+  constructor(private readonly hooks: () => ViewHooks | undefined, private readonly seen: (unitId: number) => boolean) {}
+
+  take(calls: ViewCall[]): void {
+    for (const call of calls) {
+      const [hook, args] = call;
+      const row = SEAT_HOOKS.get(hook);
+      if (!row || !Array.isArray(args)) continue; // nothing but a player's own view is taken from the wire
+      // What is still waiting for its unit has been overtaken: a camera sent elsewhere, a selection
+      // emptied or the same unit put out of it.
+      this.waiting = this.waiting.filter((w) => {
+        if (w.call[0] === "setCameraTargetUnit") return row.hand !== "camera";
+        return !(w.call[0] === "selectUnit" && (hook === "clearSelection" || (hook === "selectUnit" && args[0] === w.unit)));
+      });
+      const unit = row.unit === undefined ? -1 : Number(args[row.unit]);
+      if (unit >= 0 && !this.seen(unit)) this.waiting.push({ call, unit, left: UNIT_WAIT });
+      else this.make(call);
+    }
+  }
+
+  advance(dt: number): void {
+    if (!this.waiting.length) return;
+    const ready = this.waiting.filter((w) => this.seen(w.unit));
+    this.waiting = this.waiting.filter((w) => !ready.includes(w) && (w.left -= dt) > 0);
+    for (const w of ready) this.make(w.call);
+  }
+
+  private make([hook, args]: ViewCall): void {
+    try {
+      this.hooks()?.[hook]?.(...args);
+    } catch (err) {
+      console.warn(`[map screen] ${hook}:`, err); // one bad call must not cost the rest of the message
+    }
   }
 }

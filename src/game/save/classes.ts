@@ -52,7 +52,7 @@ export function registerSaveClasses(): void {
     // The SCRIPT: parsed from the map's own file, which the loaded match parses again.
     "functions", "natives", "nativeReturns", "nativeArity", "hostFunctions", "trigStrings", "recordOnlySpawnFns",
     // The engine bridge, and its muzzled twin — the renderer's and the sim's, not the script's.
-    "engineHooks", "muzzled", "worldWritingHooks", "localViewHooks",
+    "engineHooks", "muzzled", "relayed", "worldWritingHooks", "localViewHooks",
     // A cache of `triggerRegs` (Runtime.regsFor) — rebuilt on the first dispatch after a load.
     "regIndex", "regVersion",
     // The other players' copies of the boards, held by the host of a live multiplayer game alone

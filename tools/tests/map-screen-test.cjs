@@ -11,7 +11,7 @@ const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build", "src");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { buildInterpreter } = require(join(BUILD, "jass", "headless.js"));
-const { MapScreens, MapScreenView } = require(join(BUILD, "game", "mapScreen.js"));
+const { MapScreens, MapScreenView, SeatView } = require(join(BUILD, "game", "mapScreen.js"));
 const { frameModel } = require(join(BUILD, "compat", "frames.js"));
 const { MatchLink } = require(join(BUILD, "game", "matchLink.js"));
 
@@ -549,6 +549,194 @@ console.log("\nover the link");
   h.onPeerData(8, { k: "scrfr", f: 31, e: 1 });
   h.onPeerData(3, { k: "scrfr", f: "31", e: 1 });
   check("from whoever the relay says, and nobody without a seat", pressed, [[5, 31, 1]]);
+}
+
+// --- the camera, the letterbox, the fade, the sound ------------------------------------------------
+// A map that opens on a cinematic puts the letterbox up inside `main()`, which every machine runs,
+// and takes it down after a wait, which only the host's script does. Test of Balance does, and a
+// joined player sat behind the black bars for the whole match.
+const CINE = `
+globals
+    force everyone = null
+    unit hero = null
+endglobals
+// blizzard.j's own shape (CinematicModeExBJ): the gate is a force.
+function Cinematic takes boolean on, force f returns nothing
+    if IsPlayerInForce(GetLocalPlayer(), f) then
+        if on then
+            call ShowInterface(false, 0.5)
+            call EnableUserControl(false)
+            call FogEnable(false)
+        else
+            call ShowInterface(true, 0.5)
+            call EnableUserControl(true)
+            call FogEnable(true)
+        endif
+    endif
+endfunction
+function Intro takes nothing returns nothing
+    call Cinematic(true, everyone)
+    call TriggerSleepAction(1.00)
+    call DisplayCineFilter(true)
+    call Cinematic(false, everyone)
+endfunction
+function main takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    set everyone = CreateForce()
+    call ForceAddPlayer(everyone, Player(0))
+    call ForceAddPlayer(everyone, Player(5))
+    call ForceAddPlayer(everyone, Player(9))
+    call TriggerAddAction(t, function Intro)
+    call TriggerExecute(t)
+endfunction
+function LookFor takes integer seat returns nothing
+    if GetLocalPlayer() == Player(seat) then
+        call SetCameraPosition(100.0 + seat, 0.0)
+        call StopMusic(false)
+    endif
+endfunction
+function LookAll takes nothing returns nothing
+    call SetCameraPosition(1.0, 2.0)
+endfunction
+function Volumes takes nothing returns nothing
+    call VolumeGroupSetVolume(ConvertVolumeGroup(1), 0.5)
+    call VolumeGroupSetVolume(ConvertVolumeGroup(2), 0.5)
+    call VolumeGroupReset()
+    call VolumeGroupSetVolume(ConvertVolumeGroup(2), 0.25)
+endfunction
+function Draft takes integer seat returns nothing
+    set hero = CreateUnit(Player(seat), 'Hpal', 0, 0, 0)
+    if GetLocalPlayer() == Player(seat) then
+        call ClearSelection()
+        call SelectUnit(hero, true)
+    endif
+endfunction
+`;
+const SEAT_CALLS = ["showInterface", "enableUserControl", "fogEnable", "displayCineFilter", "setCameraPosition", "stopMusic", "setVolumeGroup", "resetVolumeGroups", "clearSelection", "selectUnit"];
+
+/** A whole match of `CINE`: the host, and a machine for each of the others (a watcher on the bench
+ *  too), every one of which has run `main()` for itself, and only the host anything after it. */
+function cinema({ bench = [], seats = [0, 5, 9] } = {}) {
+  const machine = (me) => {
+    const log = [], units = new Set();
+    let id = 40;
+    const hooks = Object.fromEntries(SEAT_CALLS.map((n) => [n, (...a) => void log.push([n, ...a.filter((x) => typeof x !== "object")])]));
+    hooks.createUnit = () => { units.add(++id); return id; };
+    const interp = buildInterpreter([CINE], { hooks, localViewHooks: SEAT_CALLS });
+    interp.rt.applyLobby(seats.map(seat), me, bench);
+    return { interp, log, units };
+  };
+  const host = machine(0);
+  const away = [...seats.filter((p) => p !== 0), ...bench];
+  for (const p of away) host.interp.rt.screens.remote.add(p);
+  const machines = new Map(away.map((p) => [p, machine(p)]));
+  const all = [host, ...machines.values()];
+  for (const m of all) m.interp.callFunction("main", []);
+  const views = new Map([...machines].map(([p, m]) => [p, new SeatView(() => m.interp.rt.hooks, (u) => m.units.has(u))]));
+  const wire = [];
+  const screens = new MapScreens(host.interp.rt, (p, msg) => {
+    const got = JSON.parse(JSON.stringify(msg));
+    wire.push([p, got]);
+    if (got.v) views.get(p).take(got.v);
+    return true;
+  });
+  host.interp.rt.screens.onView = (p, hook, args) => screens.view(p, hook, args);
+  const run = (secs) => {
+    for (let t = 0; t < secs - 1e-9; t += 0.05) {
+      host.interp.advanceTime(0.05);
+      screens.tick(0.05);
+      for (const v of views.values()) v.advance(0.05);
+    }
+  };
+  const call = (name, ...n) => host.interp.callFunction(name, n.map((v) => ({ k: "int", n: v })));
+  const clear = () => { for (const m of all) m.log.length = 0; wire.length = 0; };
+  return { machines, wire, screens, run, call, clear, logs: () => all.map((m) => [...m.log]) };
+}
+
+console.log("\na cinematic begun in main() ends on every machine");
+{
+  const m = cinema();
+  const up = [["showInterface", false, 0.5], ["enableUserControl", false], ["fogEnable", false]];
+  const down = [["displayCineFilter"], ["showInterface", true, 0.5], ["enableUserControl", true], ["fogEnable", true]];
+  check("every machine puts the letterbox up itself", m.logs(), [up, up, up]);
+  m.clear();
+  m.run(0.5);
+  check("…and nothing of that is sent again", m.wire.filter(([, w]) => w.v).length, 0);
+  m.run(1);
+  check("after the wait it comes down on all three, once each and in order", m.logs(), [down, down, down]);
+}
+{
+  const m = cinema({ bench: [16] });
+  m.clear();
+  m.run(1.5);
+  check("…and for somebody on the Observers bench", m.machines.get(16).log.filter(([n]) => n === "showInterface"), [["showInterface", true, 0.5]]);
+  const alone = cinema({ bench: [16], seats: [0] });
+  alone.clear();
+  alone.run(1.5);
+  check("…who may be the only other person there", alone.machines.get(16).log.length, 4);
+}
+
+console.log("\none player's camera and music are theirs");
+{
+  const m = cinema();
+  m.run(1.5);
+  m.clear();
+  m.call("LookFor", 5);
+  m.run(0.1);
+  check("player 5's move no screen but their own", m.logs(), [[], [["setCameraPosition", 105, 0], ["stopMusic", false]], []]);
+  m.clear();
+  m.call("LookFor", 0);
+  m.run(0.1);
+  check("the host's are not sent", m.logs(), [[["setCameraPosition", 100, 0], ["stopMusic", false]], [], []]);
+  m.clear();
+  m.call("LookAll");
+  m.run(0.1);
+  const all = [["setCameraPosition", 1, 2]];
+  check("one for everybody is everybody's", m.logs(), [all, all, all]);
+}
+
+console.log("\na hero made and selected in one breath");
+{
+  const m = cinema();
+  m.run(1.5);
+  m.clear();
+  m.call("Draft", 5);
+  m.run(0.3);
+  check("is not selected before that machine has been shown it", m.logs(), [[], [["clearSelection"]], []]);
+  m.machines.get(5).units.add(41);
+  m.run(0.1);
+  check("…and is as soon as it has", m.machines.get(5).log, [["clearSelection"], ["selectUnit", 41, true]]);
+  m.clear();
+  m.call("Draft", 9);
+  m.run(3);
+  m.machines.get(9).units.add(42);
+  m.run(0.1);
+  check("one that never comes is given up", m.machines.get(9).log, [["clearSelection"]]);
+}
+
+console.log("\nwho comes back is told how the switches stand");
+{
+  const m = cinema();
+  m.run(1.5);
+  m.call("LookFor", 5);
+  m.call("Volumes");
+  m.run(0.1);
+  m.clear();
+  m.screens.owe(5);
+  m.run(0.1);
+  check("the last of each, in order, and no camera move over again", m.machines.get(5).log, [
+    ["displayCineFilter"], ["showInterface", true, 0.5], ["enableUserControl", true], ["fogEnable", true],
+    ["stopMusic", false], ["resetVolumeGroups"], ["setVolumeGroup", 2, 0.25],
+  ]);
+  check("nobody else is", m.machines.get(9).log, []);
+}
+
+console.log("\na client makes no call that is not a player's own view");
+{
+  const made = [];
+  const v = new SeatView(() => ({ killUnit: () => made.push("killUnit"), stopCamera: () => made.push("stopCamera") }), () => true);
+  v.take([["killUnit", [1]], ["constructor", []], ["stopCamera", []]]);
+  check("only the camera's is made", made, ["stopCamera"]);
 }
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

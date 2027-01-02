@@ -2425,6 +2425,15 @@ export class Runtime {
     return out.sort((a, b) => a - b);
   }
 
+  /** Whose passes of a `GetLocalPlayer` block follow ours: everybody else with a screen, and first
+   *  the people on a LAN game's Observers bench, whose machines take our word for what the script
+   *  draws like any other. First, because a line handed to a second seat is echoed to the watchers
+   *  who were not told it by name (`watcherEcho`). */
+  othersWatching(): number[] {
+    const bench = [...this.watchers].filter((p) => this.screens.remote.has(p));
+    return [...bench, ...this.viewers()].filter((p, i, all) => p !== this.localPlayer && all.indexOf(p) === i);
+  }
+
   /**
    * Deliver one broadcast once per recipient, each evaluated AS that recipient.
    *
@@ -2602,6 +2611,10 @@ export class Runtime {
    * the only thing wrong with it is the address on the envelope. Warning about it would print
    * on every melee start of every map.
    *
+   * Refused HERE, that is. The player it is for has a machine of their own, and a host tells it
+   * (`SeatScreens.view`): no client runs the script after `main()`, so a letterbox a map put up
+   * there and took down a second later stayed up on every joined player's screen for good.
+   *
    * Named by the owner rather than derived here, for the same reason `worldWritingHooks` is:
    * the interpreter must not learn which of its natives reach a renderer.
    */
@@ -2609,19 +2622,34 @@ export class Runtime {
 
   private engineHooks: EngineHooks | null = null;
   private muzzled: EngineHooks | null = null;
+  /** The table of a host with players elsewhere: a local-view call is made here and told to them. */
+  private relayed: EngineHooks | null = null;
 
   /** The engine bridge. Under `presentationOnly` this is a twin with every world-writing entry
    *  replaced by a stub, so a refusal costs nothing at the call site: every native already
    *  writes `hooks?.x?.(…) ?? fallback`, and an entry that answers `undefined` takes the same
    *  path as one the host never implemented. */
   get hooks(): EngineHooks | null {
-    if (!this.presentationOnly) return this.engineHooks;
+    if (!this.presentationOnly) return this.screens.onView ? (this.relayed ??= this.buildRelayed()) : this.engineHooks;
     if (!this.muzzled) this.muzzled = this.buildMuzzled();
     return this.muzzled;
   }
   set hooks(h: EngineHooks | null) {
     this.engineHooks = h;
-    this.muzzled = null; // rebuilt on demand against the new table
+    this.muzzled = this.relayed = null; // rebuilt on demand against the new table
+  }
+
+  private buildRelayed(): EngineHooks | null {
+    if (!this.engineHooks) return null;
+    const out: Record<string, unknown> = { ...this.engineHooks };
+    for (const k of this.localViewHooks) {
+      const run = out[k] as ((...args: unknown[]) => unknown) | undefined;
+      if (run) out[k] = (...args: unknown[]) => {
+        this.screens.view(this, k, args); // first: `playSound` writes on the sound it is given
+        return run(...args);
+      };
+    }
+    return out as EngineHooks;
   }
 
   private buildMuzzled(): EngineHooks | null {
@@ -2629,10 +2657,11 @@ export class Runtime {
     if (!h) return null;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(h)) {
-      // A local-view write is dropped without a word — see localViewHooks for why it is not a
-      // map's fault. Checked first so a hook that is somehow in both sets stays quiet.
+      // A local-view write is dropped HERE without a word — see localViewHooks for why it is not a
+      // map's fault — and told to the player it is for. Checked first so a hook that is somehow in
+      // both sets stays quiet.
       if (this.localViewHooks.has(k)) {
-        out[k] = () => undefined;
+        out[k] = (...args: unknown[]) => this.screens.view(this, k, args);
         continue;
       }
       if (!this.worldWritingHooks.has(k)) {

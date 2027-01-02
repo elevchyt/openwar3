@@ -1077,7 +1077,7 @@ export class Interpreter {
             // Nor inside OUR pass of one: the others' passes of the outer block reach this one
             // themselves, and a block meant for us alone must not run as them from in here.
             if (!own) return JNULL;
-            r.ps = [...this.rt.viewers()].filter((p) => p !== this.rt.localPlayer); // the local one already ran, as itself, with writes allowed
+            r.ps = this.rt.othersWatching(); // the local one already ran, as itself, with writes allowed
             r.pi = 0;
             r.pt = -2;
             r.ph = 2;
@@ -1173,7 +1173,7 @@ export class Interpreter {
       return;
     }
     if (this.aiScript) return;
-    const others = seat === null ? rt.viewers().filter((p) => p !== rt.localPlayer) : [];
+    const others = seat === null ? rt.othersWatching() : [];
     if (seat === null && others.length === 0) return; // nobody else is watching anything
     let at = held?.get(key);
     if (!at) (mine ? (frame.seats ??= new Map()) : rt.seatVars).set(key, (at = new Map()));
@@ -1191,7 +1191,7 @@ export class Interpreter {
   private seatsOf(e: Expr, readsBefore: number, frame: Frame): Map<number, JassValue> | undefined {
     const { rt } = this;
     if (rt.localViewerReads === readsBefore || this.aiScript || rt.audience !== null || rt.ownPass) return undefined;
-    const others = rt.viewers().filter((p) => p !== rt.localPlayer);
+    const others = rt.othersWatching();
     if (others.length === 0) return undefined;
     const pure = this.onlyReads(e);
     return new Map(others.map((p) => [p, pure ? this.asSeat(p, () => this.eval(e, frame)) : JNULL]));
@@ -1268,7 +1268,7 @@ export class Interpreter {
    * clicker's machine does after a sleep in such a handler is not run anywhere, as before.
    */
   private restAsOthers(stmts: Stmt[], at: number, frame: Frame): void {
-    const others = this.rt.viewers().filter((p) => p !== this.rt.localPlayer);
+    const others = this.rt.othersWatching();
     if (others.length === 0) return;
     const rest = stmts.slice(at);
     const returned = this.returned;
@@ -1310,7 +1310,7 @@ export class Interpreter {
 
   /** Make such a call for us and then for each other player, its arguments worked out as them. */
   private callPerSeat(s: Extract<Stmt, { kind: "call" }>, args: JassValue[], frame: Frame): void {
-    const others = this.rt.viewers().filter((p) => p !== this.rt.localPlayer);
+    const others = this.rt.othersWatching();
     this.asOwn(() => this.callFunction(s.name, args));
     for (const p of others) this.asSeat(p, () => this.callFunction(s.name, s.args.map((a) => this.eval(a, frame))));
   }
