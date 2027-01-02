@@ -141,9 +141,17 @@ export function mountFdfMainMenu(
       // OURS: no string table in the install spells either edition out.
       const edition = s.frame("EditionButton");
       if (edition && gameMods().length) dressGameSwitch(edition, vfs);
-      else if (edition) setGameTip(edition, isRoc() ? "The Frozen Throne" : "Reign of Chaos");
+      else if (edition) setGameTip(edition, editionTip());
     },
   });
+}
+
+/** What the edition button says when it is pointed at. It names the game it goes to, and that the
+ *  player already HAS it: an install without The Frozen Throne is refused at the door, yet a player
+ *  on the Reign of Chaos menu asked how to import the expansion. */
+function editionTip(): string {
+  const to = isRoc() ? "The Frozen Throne" : "Reign of Chaos";
+  return `Switch to |cffffcc00${to}|r|nIts campaigns, units and maps are in your game files already.`;
 }
 
 /**

@@ -23,6 +23,10 @@ scene/panels/logo reload as the other game's (`MenuScene.reloadEdition`), the gl
 wind swap (`GlueAudio.swapEdition`), and the new main menu arrives on its chrome Birth as the
 black lifts. The choice is remembered (`localStorage` `openwar3.edition`).
 
+Its tooltip (`editionTip`) also says the other game is in the player's files already. An install without
+The Frozen Throne is refused at the door, so there is never anything to import, but a player who had
+played only Reign of Chaos here asked how to import it.
+
 With a whole-GAME mod enabled in Options → Mods the button opens a list instead: the two editions, then
 the mod (docs/mods.md). `setGame` in `src/data/edition.ts` is the one door for all of them.
 

@@ -8758,12 +8758,25 @@ export class SimWorld {
     // builder list (multiple workers speed-build a single structure).
     this.detachBuilder(workerId);
     const byItem = !!w.buildPending?.item;
+    const raising = w.buildPending?.defId === b.typeId; // it has just put the foundation down (tickPendingBuild)
     w.buildPending = null; // its walk-to-build intent is now realised
     w.constructing = buildingId;
     if (!b.building.builderIds.includes(workerId)) b.building.builderIds.push(workerId);
     w.noCollision = false;
     w.stuckT = 0;
     w.stuckRetries = 0;
+    // Undead acolyte: the summoning is done the moment the foundation is down, from wherever it was
+    // laid. He was already found to be AT his site, and that is measured to the edge of the texture,
+    // while the wall is two cells further in on a Crypt or an Altar (siteHalf): asked for the wall as
+    // well, an Acolyte who had come straight at one was 96 away, was sent to walk up to it like a
+    // Peasant, and the building stopped for good when he was called off.
+    // A "Tiny" building item does the same for whoever carried it (issue #190): "when placed
+    // down, the building essentially starts being built by itself rapidly".
+    if (byItem) b.building.tiny = true;
+    if (byItem || (raising && summonsBuildings(w))) {
+      this.summonSite(w, b);
+      return;
+    }
     if (this.siteGap(w, b) > this.repairReach(w)) {
       // Far from the site (e.g. resuming a halted build): walk there. Progress
       // stays paused until the worker arrives (tickBuildings' nearby check). A
@@ -8797,27 +8810,9 @@ export class SimWorld {
       this.enterBuildSite(w, b);
       return;
     }
-    // Undead acolyte: the summoning is done the moment it gets here. Hand the structure
-    // its own clock and let the Acolyte go (summonsBuildings) — it keeps standing where it
-    // is, as the real game leaves it, but it holds no job and takes any order at once.
-    // A "Tiny" building item does the same for whoever carried it (issue #190): "when placed
-    // down, the building essentially starts being built by itself rapidly".
-    if (byItem) b.building.tiny = true;
-    if (summonsBuildings(w) || byItem) {
-      b.building.selfBuilds = true;
-      this.detachBuilder(workerId);
-      // …but step OUT from under it first. The Acolyte walked to the site's centre (the
-      // building did not exist to path around while it was walking), and the footprint is
-      // stamped the instant the structure rises — so the summoner is left standing inside its
-      // own foundation, on cells nothing can walk off. Every consequence of that reads as a
-      // different bug: it kneels in the middle of the model, a repair order aimed at the new
-      // building starts from the centre, and the Acolyte cannot leave. The Peasant has always
-      // done this (below); the difference is only that the Undead branch returns before it.
-      this.stepOffFootprint(w);
-      w.order = "idle";
-      w.moving = false;
-      w.path = [];
-      w.desiredFacing = Math.atan2(b.y - w.y, b.x - w.x); // …facing what it raised
+    // An acolyte put onto a site that is standing still, and already at its wall.
+    if (summonsBuildings(w)) {
+      this.summonSite(w, b);
       return;
     }
     // Human peasant: snap to the nearest free tile outside the building's (now
@@ -8828,6 +8823,24 @@ export class SimWorld {
     w.moving = false;
     w.path = [];
     w.desiredFacing = Math.atan2(b.y - w.y, b.x - w.x); // face the build site
+  }
+
+  /** Hand a structure its own clock and let the Acolyte go (summonsBuildings): it keeps standing
+   *  where it is, as the real game leaves it, but it holds no job and takes any order at once. */
+  private summonSite(w: SimUnit, b: SimUnit): void {
+    b.building!.selfBuilds = true;
+    this.detachBuilder(w.id);
+    // …but step OUT from under it first. A site may be laid on top of the Acolyte himself, and the
+    // footprint is stamped the instant the structure rises — so the summoner is left standing
+    // inside its own foundation, on cells nothing can walk off. Every consequence of that reads as
+    // a different bug: it kneels in the middle of the model, a repair order aimed at the new
+    // building starts from the centre, and the Acolyte cannot leave. The Peasant does the same
+    // (assignBuilder).
+    this.stepOffFootprint(w);
+    w.order = "idle";
+    w.moving = false;
+    w.path = [];
+    w.desiredFacing = Math.atan2(b.y - w.y, b.x - w.x); // …facing what it raised
   }
 
   /**
@@ -10924,6 +10937,11 @@ export class SimWorld {
           // Orc peon that has walked up to the site now vanishes inside to build
           // (hidden). Once inside it sits at the centre, so it reads as "present".
           if (nearby && buildsFromInside(builder) && !builder.insideBuild) this.enterBuildSite(builder, u);
+          // An Acolyte sent to a site standing still has reached it: it needs nobody from here on.
+          if (nearby && summonsBuildings(builder)) {
+            this.summonSite(builder, u);
+            break;
+          }
           if (nearby) {
             if (!builder.insideBuild) builder.desiredFacing = Math.atan2(u.y - builder.y, u.x - builder.x); // face the site while hammering
             present++;
@@ -10949,7 +10967,8 @@ export class SimWorld {
             builder.repathT = ATTACK_GIVEUP_COOLDOWN;
           }
         }
-        if (present > 0) {
+        if (b.selfBuilds) b.stalled = false; // summoned just now: its clock runs from the next step
+        else if (present > 0) {
           b.stalled = false;
           // Extra builders past the first speed the build but burn extra
           // resources (HUMAN only — speedBuilds()). If the owner can't pay this

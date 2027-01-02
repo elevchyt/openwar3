@@ -315,6 +315,7 @@ export const SUITES = {
     "sim-minimap-test.cjs",
     "sim-ally-color-test.cjs",
     "sim-audio-nostack-test.cjs",
+    "sim-map-music-test.cjs",
     "sim-audio-loop-reach-test.cjs",
     "sim-options-test.cjs",
     { file: "game-range-indicator-test.cjs", data: true },

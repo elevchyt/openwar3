@@ -28,6 +28,7 @@ const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
+const { stampFootprint } = require(join(REPO, ".sim-build", "src", "sim", "destructibles.js"));
 const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
 
 let failed = 0;
@@ -237,6 +238,49 @@ console.log("An Acolyte summons and WALKS AWAY — nothing can interrupt an Unde
   for (let t = 0; t < 11 / 0.05; t++) world.tick(0.05);
   check("it finishes with the Acolyte long gone", zig.building.constructionLeft === 0);
   check("…at full hit points", zig.hp === zig.maxHp, `${Math.round(zig.hp)}/${zig.maxHp}`);
+}
+
+console.log("…from whichever side he came, and whatever border the building's texture has");
+{
+  // `12x12Simple` (Crypt) and `10x10Simple` (Altar) have a border two cells wide that is walkable and
+  // only unbuildable; `6x6SimpleSolid` (Ziggurat) has none. An Acolyte walks up to the EDGE of the
+  // texture, so straight on he is 96 from a Crypt's wall: he used to be sent on to it like a Peasant,
+  // and the building stood still for good when he was given something else to do on the way.
+  for (const [name, cells, rim] of [["Crypt", 12, 2], ["Altar of Darkness", 10, 2], ["Ziggurat", 6, 0]]) {
+    const blocked = [];
+    for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) blocked.push(x >= rim && x < cells - rim && y >= rim && y < cells - rim);
+    const fp = { w: cells, h: cells, blocked, buildBlocked: blocked.map(() => true) };
+    let clock = 0, done = 0;
+    for (let k = 0; k < 8; k++) {
+      const world = newWorld();
+      world.initStash(0, 500, 500);
+      world.buildHalfExtent = () => (cells * 32) / 2; // the renderer reads the texture in game
+      const aco = world.add(acolyte(2, 2048 + Math.cos((k * Math.PI) / 4) * 900, 2048 + Math.sin((k * Math.PI) / 4) * 900));
+      world.issueBuildNew(2, "uzig", 2048, 2048, 0, 0, true);
+      for (let t = 0; t < 200 && (t < 2 || aco.moving); t++) world.tick(0.05);
+      // What mapViewer's tickPendingBuild does when he gets there.
+      const site = world.add(base({ id: 1, typeId: "uzig", x: 2048, y: 2048, hp: 60, maxHp: 600, speed: 0, radius: 48, isBuilding: true, name }), RISING(2048, 2048, 10));
+      stampFootprint(world.grid, fp, 2048, 2048);
+      world.setPathStamp(1, fp, 2048, 2048);
+      world.assignBuilder(2, 1);
+      if (site.building.selfBuilds && aco.constructing === 0) clock++;
+      for (let t = 0; t < 10; t++) world.tick(0.05);
+      world.issueMove(2, 100, 100); // …and he is called off half a second later
+      for (let t = 0; t < 11 / 0.05; t++) world.tick(0.05);
+      if (site.building.constructionLeft === 0) done++;
+    }
+    check(`a ${name} has its own clock the moment it is laid, from all eight sides`, clock === 8, `${clock}/8`);
+    check("…and finishes with him sent away at once", done === 8, `${done}/8`);
+  }
+
+  // A site standing still (one from a game saved before this) is set going by the Acolyte sent to it.
+  const world = newWorld();
+  const site = world.add(base({ id: 1, typeId: "uzig", x: 2000, y: 2000, hp: 60, maxHp: 600, speed: 0, radius: 48, isBuilding: true, name: "Ziggurat" }), RISING(2000, 2000, 30));
+  world.add(acolyte(2, 2900, 2000));
+  world.assignBuilder(2, 1);
+  check("sent to a halted site from afar he walks there first", !site.building.selfBuilds && world.units.get(2).moving);
+  for (let t = 0; t < 8 / 0.05; t++) world.tick(0.05);
+  check("…and lets it go when he arrives", site.building.selfBuilds === true && world.units.get(2).constructing === 0 && site.building.stalled === false);
 }
 
 console.log("Haunted Gold Mine (`Abgm` 10 gold/s at DataC = 5 miners, in a DataD = 200 ring)");

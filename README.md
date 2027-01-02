@@ -25,7 +25,9 @@ beside Reforged. Whatever the build, the game data is brought to the current bal
 ## Quick start
 
 Download the desktop app from [Releases](../../releases), run it, and point it at your Warcraft III
-folder. It remembers the folder. Windows and Linux update in the app; on [macOS](docs/macos.md)
+folder. It remembers the folder. That folder holds both games, so there is nothing to import for The
+Frozen Throne: the emblem button beside Single Player on the main menu switches between it and Reign
+of Chaos, campaigns included. Windows and Linux update in the app; on [macOS](docs/macos.md)
 it tells you when a new release is out and you install the new DMG yourself.
 
 From source:

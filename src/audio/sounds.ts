@@ -1822,7 +1822,10 @@ export class SoundBoard {
         return;
       }
       this.thematic = t;
-      if (t) {
+      if (!t) {
+        // It would not play. The map music it was holding off has its channel back.
+        if (!this.musicPaused) this.startMusicTrack();
+      } else {
         t.src.onended = () => {
           if (this.thematic === t) {
             this.thematic = null;
@@ -1835,7 +1838,12 @@ export class SoundBoard {
 
   /** Whether a theme holds the channel now, or is on its way to (cued, decoding). */
   thematicActive(): boolean {
-    return !!this.thematic || !!this.pendingThematic || (this.thematicGen >= 0 && this.thematicGen === this.musicGen);
+    return !!this.thematic || !!this.pendingThematic || this.thematicCueing();
+  }
+
+  /** A theme has claimed the channel and its file is still being decoded. */
+  private thematicCueing(): boolean {
+    return this.thematicGen >= 0 && this.thematicGen === this.musicGen;
   }
 
   /** StopMusic has the playlist off the air (it comes back by itself — see stopMusic). */
@@ -1845,7 +1853,9 @@ export class SoundBoard {
 
   endThematicMusic(): void {
     this.pendingThematic = null; // one cued behind the loading screen is ended before it starts
-    if (!this.thematic) return;
+    const cueing = this.thematicCueing();
+    if (!this.thematic && !cueing) return;
+    if (cueing) this.musicGen++; // …and one still decoding must not start up after it was ended
     this.fadeOutTrack(this.thematic, true);
     this.thematic = null;
     if (!this.musicPaused) this.startMusicTrack();
@@ -1887,7 +1897,10 @@ export class SoundBoard {
    *  plays the list through, looping — `random` reshuffles instead of stepping). */
   private startMusicTrack(offsetSec = 0): void {
     const path = this.musicList[this.musicIndex];
-    if (!path || this.thematic) return;
+    // A theme holds the channel from the moment it is CUED, not from when its mp3 has decoded: a
+    // chapter's intro says `PlayThematicMusic(…)` and `SetMapMusic("music", …)` in one breath, and
+    // the playlist is to wait for the theme's end rather than take the channel from under it.
+    if (!path || this.thematic || this.thematicCueing()) return;
     // Behind a loading screen the list is cued and LEFT cued — nothing here is touched, so
     // `startPendingMusic` finds exactly the state it looks for and starts the track when the
     // screen comes down (setLoadingGate). The map cues its music from `main()`, which is why

@@ -37,8 +37,8 @@ export interface MapSkin {
 }
 
 /** Parse the file. `resolve` turns a `TRIGSTR_nnn` into the map's own text (the same lookup a
- *  trigger's strings take); a value that is not one passes through. Keys are kept as written —
- *  both tables they override are looked up by exact key. Unknown sections are ignored. */
+ *  trigger's strings take); a value that is not one passes through. Keys are kept as written
+ *  (a skin key is matched whatever its case, `keyValue`; a string key exactly). Unknown sections are ignored. */
 export function parseMapSkin(src: string, resolve: (s: string) => string = (s) => s): MapSkin {
   const out: MapSkin = { skins: new Map(), strings: new Map(), errors: new Map() };
   let into: Map<string, string> | null = null;
@@ -76,7 +76,23 @@ export function mapSkinOverlay(): MapSkin | null {
 
 /** The map's own value for a war3skins key, or undefined. */
 export function mapSkinValue(key: string): string | undefined {
-  return overlay?.skins.get(key);
+  return keyValue(overlay?.skins, key);
+}
+
+/** Each section's keys folded to lower case, built the first time one is asked by another spelling. */
+const folded = new WeakMap<ReadonlyMap<string, string>, Map<string, string>>();
+
+/** One war3skins section's value for a key, WHATEVER THE CASE it is asked in. Nearly every campaign
+ *  chapter opens with `ClearMapMusicBJ()` and then `SetMapMusicIndexedBJ("music", 0)`, while the file
+ *  spells the key `Music_V0`. Matched by its exact letters the playlist was not found, and the chapter
+ *  fell silent when its opening theme ended. */
+export function keyValue(section: ReadonlyMap<string, string> | undefined, key: string): string | undefined {
+  if (!section) return undefined;
+  const exact = section.get(key);
+  if (exact !== undefined) return exact;
+  let index = folded.get(section);
+  if (!index) folded.set(section, (index = new Map([...section].map(([k, v]) => [k.toLowerCase(), v]))));
+  return index.get(key.toLowerCase());
 }
 
 /** The map's own wording of a CommandStrings [Errors] line, or undefined. */
